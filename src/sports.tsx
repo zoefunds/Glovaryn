@@ -6,15 +6,10 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, fixturesOffers, leagues, legLabel, lookupOffer, offerGroups, readFixture, readFixtures, readFootballDecision, readOffer, sportsHub, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
+import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
 
-function initials(name: string) {
-  const words = name.trim().split(/\s+/);
-  return (words.length > 1 ? words.map(word => word[0]).join('') : words[0].slice(0, 3)).slice(0, 3).toUpperCase();
-}
-
-function Team({ name, away = false }: { name: string; away?: boolean }) {
-  return <span className="team"><span aria-hidden="true" className={`team-mark ${away ? 'away' : ''}`}>{initials(name)}</span><strong>{name}</strong></span>;
+function Team({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
+  return <span className="team"><ClubCrest key={id} name={name} id={id} away={away} /><strong>{name}</strong></span>;
 }
 
 function Score({ fixture }: { fixture: Fixture }) {
@@ -49,7 +44,7 @@ export function SportsBoard({ session }: { session: Session }) {
       <div className="signal-panel pitch-panel">
         <div className="signal-top"><span><CircleDot size={14} /> NEXT ON THE PITCH</span><span className="signal-source">{featured ? leagues[featured.league].name : 'Football'}</span></div>
         <div className="pitch-art" aria-hidden="true"><span className="pitch-mid" /><BrandMark className="pitch-watermark" /><span className="pitch-box left" /><span className="pitch-box right" /></div>
-        <div className="pitch-center">{featured ? <><Team name={featured.home} /><Score fixture={featured} /><Team name={featured.away} away /></> : <p>{query.error ? 'Fixture feed unavailable' : query.data ? 'No fixtures published yet' : 'Loading fixtures…'}</p>}</div>
+        <div className="pitch-center">{featured ? <><Team name={featured.home} id={featured.homeId} /><Score fixture={featured} /><Team name={featured.away} id={featured.awayId} away /></> : <p>{query.error ? 'Fixture feed unavailable' : query.data ? 'No fixtures published yet' : 'Loading fixtures…'}</p>}</div>
         <div className="signal-bottom">{featured ? <><span><Clock3 size={14} /> {dateLabel(featured.kickoff)}</span><a href={`#/sports/${featured.id}`}>View match <ArrowUpRight size={15} /></a></> : <span>Awaiting fixture listings</span>}</div>
       </div>
     </section>
@@ -67,7 +62,7 @@ export function SportsBoard({ session }: { session: Session }) {
       {query.data && !visible.length && <Empty kind="search" title="No fixtures in this view"><p>Try another league, status, or page.</p></Empty>}
       <div className="card-grid">{visible.map(fixture => <a className="market-card fixture-card" key={fixture.id} href={`#/sports/${fixture.id}`}>
         <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={fixturePhase(fixture, session.now)} /></div>
-        <div className="fixture-card-teams"><Team name={fixture.home} /><Score fixture={fixture} /><Team name={fixture.away} away /></div>
+        <div className="fixture-card-teams"><Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away /></div>
         <div className="card-footer"><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><ArrowUpRight size={16} /></div>
       </a>)}</div>
       {query.data && (page > 0 || query.data.count > 24n) && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={query.data.count <= BigInt(page + 1) * 24n}>Next</button></div>}
@@ -139,7 +134,11 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     <a className="breadcrumb" href="#/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
     <div className="panel fixture-title">
       <div className="section-label"><BrandMark /> {leagues[fixture.league].name}</div>
-      <h1>{fixture.home} <em>vs</em> {fixture.away}</h1>
+      <div className="match-heading">
+        <ClubCrest key={fixture.homeId} name={fixture.home} id={fixture.homeId} />
+        <h1>{fixture.home} <em>vs</em> {fixture.away}</h1>
+        <ClubCrest key={fixture.awayId} name={fixture.away} id={fixture.awayId} away />
+      </div>
       <div className="fixture-title-meta"><span className="date"><Clock3 size={14} /> {dateLabel(fixture.kickoff)}</span><State status={fixturePhase(fixture, session.now)} />
         {upcoming && <span className="date">Staking closes in {duration(Number(fixture.kickoff) - 300 - session.now)}</span>}
         {fixture.result === 1 && <Score fixture={fixture} />}</div>
@@ -193,15 +192,16 @@ function Settlement({ fixture, session }: { fixture: Fixture; session: Session }
 }
 
 function ActivityFeed({ market, session }: { market: Market; session: Session }) {
-  const activity = useQuery(`stakes-${market.id}`, () => readActivity(market.id), session.refresh, 45000);
+  const [retry, setRetry] = useState(0);
+  const activity = useQuery(`stakes-${market.id}`, () => readActivity(market.id), session.refresh + retry, 45000);
   const events = activity.data?.events ?? [];
   const points = events.map((event, i) => [events.length > 1 ? i * 600 / (events.length - 1) : 0, 140 - (poolShare({ yes: event.args.yesPool, no: event.args.noPool }) ?? 0) * 1.4]);
   return <section className="panel activity-panel"><div className="section-label"><Activity size={16} /> LitVM activity</div><h2>Pool movement</h2>
-    {activity.error ? <ErrorBox>{errorMessage(activity.error)}</ErrorBox> : null}
+    {activity.error ? <ErrorBox>Recent LitVM activity couldn’t be loaded. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
     {points.length > 1 ? <div className="chart-wrap"><div className="chart-axis"><span>100%</span><span>50%</span><span>0%</span></div>
       <svg className="chart" viewBox="0 -4 600 148" preserveAspectRatio="none" role="img" aria-label="YES share after each recorded stake">
         <polyline points={points.map(pair => pair.join(',')).join(' ')} fill="none" stroke="#b7f9cc" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      </svg></div> : <p className="muted">{activity.data ? 'Pool movement appears after two stakes.' : 'Loading recent stakes…'}</p>}
+      </svg></div> : !activity.error && <p className="muted">{!activity.data ? 'Loading recent stakes…' : points.length === 1 ? 'Pool movement appears after two stakes.' : activity.data.partial ? 'No recent stakes in the available history.' : 'No stakes have been placed in this pool yet.'}</p>}
     {activity.data?.partial && <p className="muted">Activity covers the last 25,000 LiteForge blocks.</p>}
     {[...events].reverse().slice(0, 8).map(event => <div className="activity" key={`${event.transactionHash}-${event.logIndex}`}><span className={event.args.yes ? 'yes' : 'no'}>{event.args.yes ? 'YES' : 'NO'}</span><span><Amount value={event.args.amount} /></span><a href={`${explorer}/tx/${event.transactionHash}`} target="_blank" rel="noreferrer">{event.args.wallet.slice(0, 6)}…{event.args.wallet.slice(-4)} <ExternalLink size={12} /></a></div>)}
   </section>;

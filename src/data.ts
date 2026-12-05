@@ -6,7 +6,7 @@ export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
 
 export async function readBalance(account?: Address) {
   if (!account) return;
-  const blockNumber = await rpcClient.getBlockNumber();
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
   const [balance, available, allowance, gas] = await Promise.all([
     rpcClient.readContract({ ...token, functionName: 'balanceOf', args: [account], blockNumber }),
     rpcClient.readContract({ ...token, functionName: 'nextClaimAt', args: [account], blockNumber }),
@@ -17,7 +17,7 @@ export async function readBalance(account?: Address) {
 }
 export async function readPosition(id: bigint, account?: Address, blockNumber?: bigint) {
   if (!account) return;
-  const at = blockNumber ?? await rpcClient.getBlockNumber();
+  const at = blockNumber ?? await rpcClient.getBlockNumber({ cacheTime: 0 });
   const [[yes, no, redeemed, claimed], claimable] = await Promise.all([
     rpcClient.readContract({ ...sportsHub, functionName: 'positions', args: [id, account], blockNumber: at }),
     rpcClient.readContract({ ...sportsHub, functionName: 'claimable', args: [id, account], blockNumber: at }),
@@ -27,7 +27,7 @@ export async function readPosition(id: bigint, account?: Address, blockNumber?: 
 
 export async function readPortfolio(account?: Address) {
   if (!account) return [];
-  const blockNumber = await rpcClient.getBlockNumber();
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
   const count = await rpcClient.readContract({ ...sportsHub, functionName: 'positionCount', args: [account], blockNumber });
   const entries = [];
   for (let remaining = count; remaining > 0n; remaining -= 8n) {
@@ -48,11 +48,12 @@ export async function readPortfolio(account?: Address) {
 const stakeEvent = parseAbiItem('event Staked(uint256 indexed id, address indexed wallet, bool yes, uint256 amount, uint256 yesPool, uint256 noPool)');
 
 export async function readActivity(id: bigint) {
-  const latest = await rpcClient.getBlockNumber();
+  const latest = await rpcClient.getBlockNumber({ cacheTime: 0 });
   const target = latest > 24999n && latest - 24999n > sportsGenesis ? latest - 24999n : sportsGenesis;
   const chunks = [];
-  for (let from = target; from <= latest; from += 5000n) {
-    const to = from + 4999n;
+  const liteForgeMaxLogRange = 3000n;
+  for (let from = target; from <= latest; from += liteForgeMaxLogRange) {
+    const to = from + liteForgeMaxLogRange - 1n;
     chunks.push(rpcClient.getLogs({
       address: sportsHub.address, event: stakeEvent, strict: true,
       args: { id }, fromBlock: from, toBlock: to < latest ? to : latest,

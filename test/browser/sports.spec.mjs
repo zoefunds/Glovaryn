@@ -11,8 +11,10 @@ const token = { address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', abi: arti
 
 test('connects, claims, creates a combo, approves, bets and redeems', async ({ page }) => {
   const [, , signer, bettor, agreeing, opposing] = await wallet.getAddresses();
+  let connected = false;
   await page.exposeFunction('localWalletRequest', async ({ method, params }) => {
-    if (method === 'eth_accounts' || method === 'eth_requestAccounts') return [bettor];
+    if (method === 'eth_requestAccounts') connected = true;
+    if (method === 'eth_accounts' || method === 'eth_requestAccounts') return connected ? [bettor] : [];
     if (method === 'eth_chainId') return '0x1159';
     if (method === 'eth_sendTransaction' && params?.[0]?.from?.toLowerCase() === bettor.toLowerCase()) {
       return client.request({ method, params });
@@ -24,6 +26,7 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
   });
   await page.goto('/#/faucet');
   await page.getByRole('heading', { name: 'zUSDC faucet' }).waitFor();
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeEnabled();
   await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
   await expect(page.getByRole('status')).toContainText('Confirmed on LitVM.');
@@ -31,7 +34,7 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
 
   await page.goto('/#/sports/1');
   await page.getByRole('button', { name: 'Build combo' }).click();
-  await page.getByRole('button', { name: 'Harbor FC to win' }).click();
+  await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
   await page.getByRole('button', { name: 'Over 2.5 goals' }).click();
   await page.getByRole('button', { name: 'Both teams to score', exact: false }).click();
   await page.getByRole('button', { name: 'Open combo ticket' }).click();
@@ -86,7 +89,7 @@ test('mobile board and ticket fit the viewport', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.locator('.fixture-card').first().click();
-  await page.getByRole('button', { name: 'Harbor FC to win' }).click();
+  await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
   await expect(page.locator('#bet-ticket').getByRole('heading')).toContainText('Harbor FC to win');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await expect(page.locator('header .brand-mark')).toBeVisible();

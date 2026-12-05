@@ -1,5 +1,7 @@
 # Z-Market
 
+[Open Z-Market on Vercel](https://z-market-beryl.vercel.app).
+
 Z-Market is a testnet football sportsbook for match results, goal markets and same-match combinations. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
 
 ## Deployed contracts
@@ -14,7 +16,7 @@ The verified deployment transactions are recorded in [deployments](deployments/)
 
 ## Run locally
 
-Install Node.js 24+, npm, Foundry and Python 3. Run:
+Install Node.js 24 LTS, npm, Foundry and Python 3. Run:
 
 ```sh
 npm ci
@@ -43,6 +45,6 @@ To run on Vercel Hobby for personal testnet use, link a project with the CLI, co
 
 ### Tests and trust model
 
-`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
+`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, combo creation, approval, staking, score application and redemption. It supplies the certified score at the relay boundary. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
 
 See [the architecture notes](docs/architecture.md) for source coverage, payout math and the trusted signer boundary.

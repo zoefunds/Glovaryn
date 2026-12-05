@@ -1,5 +1,5 @@
 import { CircleAlert, Radio, Search, Wallet } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import type { Address, Hash } from 'viem';
 import { displayAmount, poolShare } from './network';
 import type { Market } from './sports-data';
@@ -52,4 +52,16 @@ export function WalletGate({ session }: { session: Session }) {
 
 export function BrandMark({ className = "" }: { className?: string }) {
   return <img className={`brand-mark ${className}`} src="/brand/z-market-mark.png" alt="" aria-hidden="true" />;
+}
+
+
+export function ClubCrest({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
+  const [attempt, setAttempt] = useState(0);
+  const variant = attempt === 0 ? '500' : '500-dark';
+  const initials = name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 3).toUpperCase();
+  return <span className={`team-mark ${away ? 'away' : ''}`}>
+    {attempt < 2
+      ? <img className="club-crest" src={`https://a.espncdn.com/i/teamlogos/soccer/${variant}/${id}.png`} alt={`${name} crest`} decoding="async" loading="lazy" onError={() => setAttempt(value => value + 1)} />
+      : <abbr title={name} className="crest-fallback">{initials}</abbr>}
+  </span>;
 }
