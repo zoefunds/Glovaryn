@@ -34,7 +34,7 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
 
   await page.goto('/#/sports/1');
   await expect(page.getByRole('button', { name: 'Build combo' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
+  await page.getByRole('button', { name: /^Harbor FC to win Add leg$/ }).click();
   await page.getByRole('button', { name: 'Over 2.5 goals' }).click();
   await page.getByRole('button', { name: 'Both teams to score', exact: false }).click();
   await expect(page.getByText('3 / 3 legs')).toBeVisible();

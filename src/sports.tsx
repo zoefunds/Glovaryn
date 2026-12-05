@@ -161,9 +161,12 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
               const share = offer ? poolShare(offer) : null;
               const groupFilled = legs.some(selectedLeg => Math.floor(selectedLeg / 100) === Math.floor(leg / 100));
               const atLimit = mode === 'combo' && legs.length === 3 && !groupFilled;
+              const hint = mode === 'combo'
+                ? legs.includes(leg) ? 'Added' : atLimit ? 'Ticket full' : 'Add leg'
+                : offer ? share === null ? 'No stakes' : `${share}% YES pool` : offers.data ? 'Open pool' : 'Loading pool';
               return <button type="button" className={(mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id) ? 'offer-choice chosen' : 'offer-choice'} key={leg} aria-pressed={mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id} title={atLimit ? 'Remove a leg to add this market group.' : undefined} disabled={atLimit || opening || (mode !== 'combo' && !offer && (!offers.data || !canCreate))}
                 onClick={() => mode === 'combo' ? toggle(leg) : offer ? openTicket(offer.id) : void check([leg])}>
-                <span>{legLabel(leg, fixture)}</span><small>{offer ? share === null ? 'No stakes' : `${share}% YES pool` : 'Open pool'}</small>
+                <span>{legLabel(leg, fixture)}</span><small>{hint}</small>
               </button>;
             })}</div>
           </div>)}</div>
