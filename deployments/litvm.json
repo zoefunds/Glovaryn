@@ -1,0 +1,9 @@
+{
+  "chainId": 4441,
+  "settlementSigner": "0xa676326A66c8Ff131B89426fcC6F3416076f6e33",
+  "token": {
+    "address": "0x76128b04627b80d8e556568cc7fa7cb0eaf035fe",
+    "tx": "0x4d7114973116f836d125099fcbdf8d9047c299793ff8a347125ef33cedb063f9",
+    "block": "78269315"
+  }
+}

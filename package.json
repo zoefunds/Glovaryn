@@ -1,0 +1,25 @@
+{
+  "name": "z-market",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "test": "forge test && python3 -m unittest discover -s test -p 'test_*.py'",
+    "settle": "node --env-file-if-exists=.env scripts/settle.mjs"
+  },
+  "dependencies": {
+    "@openzeppelin/contracts": "^5.4.0",
+    "genlayer-js": "2.0.0-rc.1",
+    "lucide-react": "^0.548.0",
+    "react": "^19",
+    "react-dom": "^19",
+    "viem": "^2"
+  },
+  "devDependencies": {
+    "@types/react": "^19",
+    "@types/react-dom": "^19",
+    "typescript": "^5.9",
+    "vite": "^7"
+  }
+}

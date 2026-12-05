@@ -1,0 +1,31 @@
+# Sportsbook architecture
+
+The product follows the fixture discovery, staking, evidence review, wallet state, and redemption workflow from the functional reference examined at commit `5021e25216866b8115639664561fa49836c469c3`. Its contract, tests, source adapters, frontend routes and keeper helped identify useful boundaries. Z-Market uses separate LitVM custody and Studio Next adjudication, a static football-first frontend, and a scheduled fixture importer.
+
+## Market lifecycle
+
+1. The limited registrar imports real fixture IDs, official published kickoff, league, and stable home and away team IDs. Identity is immutable and a league/event pair is unique. Fixture names are presentation labels.
+2. Each fixture is seeded with 12 standard pools. Any wallet can open another supported selection or a same-match combo before the creation cutoff. Correct-score selections range from 0–0 to 6–6. Compatible combinations have two or three predicates from distinct families. Exact score stands alone because other score-derived legs add no independent condition.
+3. Bets close five minutes before kickoff. The token approval and stake are separate wallet-confirmed LitVM transactions.
+4. Starting two hours after the scheduled kickoff, the Studio Next resolver reads the ESPN match summary and the league scoreboard. Both must identify the same event, home/away team IDs, observation timestamp and regulation score, or agree on a valid void. The endpoints are two views from one provider. A provider change, rate limit, disagreement, in-progress status or a malformed result leaves adjudication retryable. The public endpoints have no paid key, SLA or guarantee of universal coverage.
+5. Validators agree byte-for-byte on a normalized score or void. Deterministic storage binds that evidence to the complete fixture identity. The same contract exposes deterministic evaluation of individual or combined legs. No LLM decides a score.
+6. An explicit settlement operator waits for a successful finalized Studio receipt, validates the target and calldata, reads finalized state, and certifies the fixture on LitVM. SportsHub authorizes the fixed signer and checks the rules hash, time window and replay state. This is a trusted relay. The signer can falsely certify if compromised. Preview resets or downtime can prevent certification. The registrar has a distinct key and no certification rights.
+7. Once a score is certified, anyone can apply it to each market. All legs must pass for a YES result. An unsupported, cancelled, or rescheduled fixture refunds if a void is certified. If certification never arrives, anyone can apply refunds after seven days. An empty winning pool also refunds all stakes.
+
+## Pool mechanics
+
+Each selection is a binary pari-mutuel pool. The displayed YES share is the YES staked amount divided by the total zUSDC pool. An empty pool has no implied share. Stakes are escrowed in the hub. There is no house liquidity, resale or guaranteed quote. Winners receive their stake times the pooled total divided by total winning stakes. The final withdrawing winner receives rounding dust, and each wallet may redeem once for each market. Z-Market takes no pool fee. Transactions require testnet zkLTC gas on LitVM and adjudication uses testnet GEN.
+
+## Hosting and data
+
+Vite outputs a static site. The browser reads contracts, state and recent stake logs directly over HTTP RPC, and writes through an injected wallet. Log history is bounded to the latest 25,000 blocks. No database or hosted application API is required for browsing and betting. The only hosted function imports fixtures on a schedule. It stores the restricted registrar key, never the settlement authority.
+
+## References
+
+- [Functional reference repository](https://github.com/Afghanistan8/hive)
+- [LitVM LiteForge network](https://docs.litvm.com/get-started-on-testnet/network-configuration)
+- [GenLayer Studio preview](https://docs.genlayer.com/developers/intelligent-contracts/tools/genlayer-studio)
+- [GenLayer non-determinism](https://docs.genlayer.com/developers/intelligent-contracts/features/non-determinism)
+- [GenLayer development skills](https://skills.genlayer.com/)
+- [Observed public football feed schema](https://github.com/withqwerty/football-docs/blob/main/docs/espn/scoreboard.md)
+- [Vercel cron limits](https://vercel.com/docs/schedules/cron-jobs/usage-and-pricing)

@@ -1,0 +1,62 @@
+import { parseAbiItem, type Address } from 'viem';
+import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sports-data';
+import { rpcClient, token } from './network';
+
+export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
+
+export async function readBalance(account?: Address) {
+  if (!account) return;
+  const blockNumber = await rpcClient.getBlockNumber();
+  const [balance, available, allowance, gas] = await Promise.all([
+    rpcClient.readContract({ ...token, functionName: 'balanceOf', args: [account], blockNumber }),
+    rpcClient.readContract({ ...token, functionName: 'nextClaimAt', args: [account], blockNumber }),
+    rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, sportsHub.address], blockNumber }),
+    rpcClient.getBalance({ address: account, blockNumber }),
+  ]);
+  return { balance, available, allowance, gas };
+}
+export async function readPosition(id: bigint, account?: Address, blockNumber?: bigint) {
+  if (!account) return;
+  const at = blockNumber ?? await rpcClient.getBlockNumber();
+  const [[yes, no, redeemed, claimed], claimable] = await Promise.all([
+    rpcClient.readContract({ ...sportsHub, functionName: 'positions', args: [id, account], blockNumber: at }),
+    rpcClient.readContract({ ...sportsHub, functionName: 'claimable', args: [id, account], blockNumber: at }),
+  ]);
+  return { yes, no, redeemed, claimed, claimable };
+}
+
+export async function readPortfolio(account?: Address) {
+  if (!account) return [];
+  const blockNumber = await rpcClient.getBlockNumber();
+  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'positionCount', args: [account], blockNumber });
+  const entries = [];
+  for (let remaining = count; remaining > 0n; remaining -= 8n) {
+    const length = Number(remaining < 8n ? remaining : 8n);
+    entries.push(...await Promise.all(Array.from({ length }, async (_, index) => {
+      const id = await rpcClient.readContract({
+        ...sportsHub, functionName: 'positionMarket', args: [account, remaining - 1n - BigInt(index)], blockNumber,
+      });
+      const [market, position] = await Promise.all([readOffer(id), readPosition(id, account, blockNumber)]);
+      const fixture = await readFixture(market.fixtureId);
+      return { market, position: position!, fixture, title: market.legs.map(leg => legLabel(leg, fixture)).join(' + '),
+        context: `${fixture.home} vs ${fixture.away}`, link: `#/sports/${fixture.id}/${id}` };
+    })));
+  }
+  return entries;
+}
+
+const stakeEvent = parseAbiItem('event Staked(uint256 indexed id, address indexed wallet, bool yes, uint256 amount, uint256 yesPool, uint256 noPool)');
+
+export async function readActivity(id: bigint) {
+  const latest = await rpcClient.getBlockNumber();
+  const target = latest > 24999n && latest - 24999n > sportsGenesis ? latest - 24999n : sportsGenesis;
+  const chunks = [];
+  for (let from = target; from <= latest; from += 5000n) {
+    const to = from + 4999n;
+    chunks.push(rpcClient.getLogs({
+      address: sportsHub.address, event: stakeEvent, strict: true,
+      args: { id }, fromBlock: from, toBlock: to < latest ? to : latest,
+    }));
+  }
+  return { events: (await Promise.all(chunks)).flat(), partial: target > sportsGenesis };
+}

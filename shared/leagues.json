@@ -1,0 +1,12 @@
+[
+  {"slug":"eng.1","name":"Premier League","region":"England"},
+  {"slug":"esp.1","name":"La Liga","region":"Spain"},
+  {"slug":"ger.1","name":"Bundesliga","region":"Germany"},
+  {"slug":"ita.1","name":"Serie A","region":"Italy"},
+  {"slug":"fra.1","name":"Ligue 1","region":"France"},
+  {"slug":"eng.2","name":"Championship","region":"England"},
+  {"slug":"ned.1","name":"Eredivisie","region":"Netherlands"},
+  {"slug":"por.1","name":"Primeira Liga","region":"Portugal"},
+  {"slug":"usa.1","name":"Major League Soccer","region":"United States"},
+  {"slug":"bra.1","name":"Brasileirão Série A","region":"Brazil"}
+]

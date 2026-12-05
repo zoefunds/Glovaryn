@@ -1,0 +1,13 @@
+node_modules/
+dist/
+out/
+cache/
+.env
+.env.local
+__pycache__/
+.env.*
+!.env.example
+.vercel/
+playwright-report/
+test-results/
+.vercel
