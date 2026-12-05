@@ -33,10 +33,12 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
   await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeDisabled();
 
   await page.goto('/#/sports/1');
-  await page.getByRole('button', { name: 'Build combo' }).click();
+  await expect(page.getByRole('button', { name: 'Build combo' })).toHaveAttribute('aria-pressed', 'true');
   await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
   await page.getByRole('button', { name: 'Over 2.5 goals' }).click();
   await page.getByRole('button', { name: 'Both teams to score', exact: false }).click();
+  await expect(page.getByText('3 / 3 legs')).toBeVisible();
+  await expect(page.getByRole('button', { name: /Harbor FC or draw/ })).toBeDisabled();
   await page.getByRole('button', { name: 'Open combo ticket' }).click();
   await expect(page).toHaveURL(/sports\/1\/4$/);
   const slip = page.locator('#bet-ticket');
@@ -89,6 +91,9 @@ test('mobile board and ticket fit the viewport', async ({ page }) => {
   await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
   await page.getByRole('button', { name: 'All', exact: true }).click();
   await page.locator('.fixture-card').first().click();
+  await page.getByRole('heading', { name: 'Betting markets' }).waitFor();
+  const single = page.getByRole('button', { name: 'Single bet' });
+  if (await single.isVisible()) await single.click();
   await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
   await expect(page.locator('#bet-ticket').getByRole('heading')).toContainText('Harbor FC to win');
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();

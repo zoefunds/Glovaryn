@@ -340,7 +340,7 @@ select { padding: 0 8px; font-size: 13px; }
 .offer-choice { text-align: left; display: grid; gap: 5px; align-content: start; border: 1px solid #30413f; border-radius: 6px; background: #152420; min-height: 53px; padding: 8px; line-height: 1.2; font-size: 13px; }
 .offer-choice:hover, .offer-choice.chosen { background: #244034; border-color: #80aa91; }
 .offer-choice small { color: var(--accent); font: 10px var(--mono); }
-.offer-choice:disabled { cursor: wait; }
+.offer-choice:disabled { cursor: not-allowed; }
 .exact-score > div { display: flex; flex-wrap: wrap; align-items: end; gap: 9px; }
 .exact-score label { display: grid; gap: 5px; font-size: 12px; }
 .combo-legs > div { display: flex; align-items: center; gap: 4px; border-bottom: 1px solid var(--line); padding-block: 6px; font-size: 13px; }

@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Goal, Layers3, Plus, Search, ShieldCheck, X } from 'lucide-react';
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck, X } from 'lucide-react';
 import { encodeFunctionData } from 'viem';
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
@@ -79,7 +79,7 @@ export function FixturePage({ id, selected, session }: { id: bigint; selected?: 
 
 function FixtureContent({ fixture, selected, session }: { fixture: Fixture; selected?: bigint; session: Session }) {
   const [page, setPage] = useState(0);
-  const [mode, setMode] = useState<'browse' | 'combo'>('browse');
+  const [modeOverride, setMode] = useState<'browse' | 'combo'>();
   const [legs, setLegs] = useState<number[]>([]);
   const [homeScore, setHomeScore] = useState('1');
   const [awayScore, setAwayScore] = useState('0');
@@ -93,13 +93,14 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     return offer;
   }, session.refresh, selected === undefined ? 0 : 18000);
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
+  const mode = upcoming && (modeOverride ?? (selected ? 'browse' : 'combo')) === 'combo' ? 'combo' : 'browse';
   const canCreate = session.confirmed !== undefined && session.now < Number(fixture.kickoff) - 900;
   const listed = offers.data?.offers ?? [];
   const byLeg = (leg: number) => listed.find(offer => offer.legs.length === 1 && offer.legs[0] === leg);
   const extra = listed.filter(offer => offer.legs.length > 1 || !offerGroups.some(group => group.legs.includes(offer.legs[0])));
   const openTicket = (id: bigint) => {
     window.location.hash = `/sports/${fixture.id}/${id}`;
-    setMode('browse');
+    setMode(undefined);
   };
   const check = async (selection: number[]) => {
     if (opening) return;
@@ -147,7 +148,10 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
       <div className="detail-main">
         <section className="panel football-markets">
           <div className="section-heading"><div><div className="section-label"><Layers3 size={15} /> Full time</div><h2>Betting markets</h2></div>
-            {upcoming && <button className={mode === 'combo' ? 'primary' : 'secondary'} onClick={() => { setMode(mode === 'combo' ? 'browse' : 'combo'); setError(''); }}><Plus size={15} /> {mode === 'combo' ? 'Building combo' : 'Build combo'}</button>}</div>
+            {upcoming && <div className="filter-tabs" role="group" aria-label="Bet mode">
+              <button className={mode === 'browse' ? 'selected' : ''} aria-pressed={mode === 'browse'} onClick={() => { setMode('browse'); setError(''); }}>Single bet</button>
+              <button className={mode === 'combo' ? 'selected' : ''} aria-pressed={mode === 'combo'} onClick={() => { setMode('combo'); setError(''); }}>Build combo</button>
+            </div>}</div>
           {mode === 'combo' && <p className="muted">Pick two or three compatible selections from separate groups. YES pays only if every selection passes.</p>}
           {error && <ErrorBox>{error}</ErrorBox>}
           {offers.error ? <ErrorBox>{errorMessage(offers.error)}</ErrorBox> : null}
@@ -155,7 +159,9 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
             <h3>{group.title}</h3><div className="offer-choices">{group.legs.filter(leg => upcoming || byLeg(leg)).map(leg => {
               const offer = byLeg(leg);
               const share = offer ? poolShare(offer) : null;
-              return <button type="button" className={(mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id) ? 'offer-choice chosen' : 'offer-choice'} key={leg} aria-pressed={mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id} disabled={opening || (mode !== 'combo' && !offer && (!offers.data || !canCreate))}
+              const groupFilled = legs.some(selectedLeg => Math.floor(selectedLeg / 100) === Math.floor(leg / 100));
+              const atLimit = mode === 'combo' && legs.length === 3 && !groupFilled;
+              return <button type="button" className={(mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id) ? 'offer-choice chosen' : 'offer-choice'} key={leg} aria-pressed={mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id} title={atLimit ? 'Remove a leg to add this market group.' : undefined} disabled={atLimit || opening || (mode !== 'combo' && !offer && (!offers.data || !canCreate))}
                 onClick={() => mode === 'combo' ? toggle(leg) : offer ? openTicket(offer.id) : void check([leg])}>
                 <span>{legLabel(leg, fixture)}</span><small>{offer ? share === null ? 'No stakes' : `${share}% YES pool` : 'Open pool'}</small>
               </button>;
@@ -168,7 +174,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
         <Settlement fixture={fixture} session={session} />
         {chosen.data && <ActivityFeed market={chosen.data} session={session} />}
       </div>
-      {mode === 'combo' ? <aside className="panel ticket"><div className="section-label"><Layers3 size={16} /> Same-match combo</div><h2>{legs.length ? `${legs.length} selections` : 'Build your ticket'}</h2>
+      {mode === 'combo' ? <aside className="panel ticket"><div className="ticket-top"><div className="section-label"><BrandMark /> Building combo</div><span className="state">{legs.length} / 3 legs</span></div><h2>{legs.length ? `${legs.length} selections` : 'Build your ticket'}</h2>
         <div className="combo-legs">{legs.map(leg => <div key={leg}><span>{legLabel(leg, fixture)}</span><button className="icon-button" aria-label={`Remove ${legLabel(leg, fixture)}`} onClick={() => toggle(leg)}><X size={15} /></button></div>)}</div>
         {!legs.length && <p className="muted">Add selections from the match markets.</p>}
         {!session.ready && legs.length >= 2 ? <WalletGate session={session} /> : <button className="primary full" disabled={legs.length < 2 || opening || session.busy} onClick={() => check(legs)}>Open combo ticket <ArrowRight size={16} /></button>}
