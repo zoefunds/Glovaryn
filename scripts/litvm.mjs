@@ -1,6 +1,7 @@
-import { createPublicClient, createWalletClient, defineChain, http } from 'viem';
+import { createPublicClient, createWalletClient, defineChain } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import { readFileSync } from 'node:fs';
+import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
 
 export const chain = defineChain({
   id: 4441,
@@ -10,12 +11,13 @@ export const chain = defineChain({
   blockExplorers: { default: { name: 'LiteForge Explorer', url: 'https://explorer.testnet.liteforge.zeeve.net' } },
 });
 
-export const publicClient = createPublicClient({ chain, transport: http() });
+export const transport = rpcHttp(chain.rpcUrls.default.http[0], liteForgePolicy);
+export const publicClient = createPublicClient({ chain, transport });
 
 export function walletFor(name) {
   if (!process.env[name]) throw new Error(`Set ${name} in the operator environment.`);
   const account = privateKeyToAccount(process.env[name]);
-  return createWalletClient({ account, chain, transport: http() });
+  return createWalletClient({ account, chain, transport });
 }
 
 export function artifact(contract) {

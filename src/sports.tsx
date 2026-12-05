@@ -181,7 +181,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
 
 function Settlement({ fixture, session }: { fixture: Fixture; session: Session }) {
   const ready = session.now >= Number(fixture.kickoff) + 7200;
-  const decision = useQuery(`football-score-${fixture.id}-${ready}-${fixture.result}`, () => ready ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, ready && !fixture.result ? 30000 : 0);
+  const decision = useQuery(`football-score-${fixture.id}-${ready}-${fixture.result}`, () => ready ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, ready && !fixture.result ? 60000 : 0);
   return <section className="panel evidence-panel"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
     <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. A certified void refunds all stakes. An unresolved match becomes refundable after seven days.</p>
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>

@@ -1,8 +1,9 @@
 import {
-  createPublicClient, createWalletClient, custom, defineChain, http,
+  createPublicClient, createWalletClient, custom, defineChain,
   isAddress, parseUnits, formatUnits, type Address, type EIP1193Provider,
 } from 'viem';
 import { ZUSDAbi } from './abi';
+import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
 import deployment from '../deployments/litvm.json';
 import type { Market } from './sports-data';
 
@@ -17,7 +18,7 @@ export const chain = defineChain({
 const tokenAddress = import.meta.env.VITE_ZUSD || deployment.token.address;
 if (!isAddress(tokenAddress)) throw new Error('Invalid token deployment address.');
 export const token = { address: tokenAddress as Address, abi: ZUSDAbi } as const;
-export const rpcClient = createPublicClient({ chain, transport: http() });
+export const rpcClient = createPublicClient({ chain, transport: rpcHttp(rpc, liteForgePolicy) });
 
 export type Provider = EIP1193Provider;
 export type WalletState = { account?: Address; chainId?: number };
@@ -25,7 +26,7 @@ export function getProvider() {
   return (window as Window & { ethereum?: Provider }).ethereum;
 }
 export function createWallet(provider: Provider) {
-  return createWalletClient({ chain, transport: custom(provider) });
+  return createWalletClient({ chain, transport: custom(provider, { retryCount: 0 }) });
 }
 export async function switchNetwork(provider: Provider) {
   const wallet = createWallet(provider);

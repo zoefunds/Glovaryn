@@ -48,23 +48,44 @@ export function useQuery<T>(key: string, run: () => Promise<T>, refresh: number,
   useEffect(() => {
     let active = true;
     let running = false;
+    let failures = 0;
+    let timer: number | undefined;
+
+    function schedule() {
+      if (!active || !ms || document.hidden) return;
+      const interval = Math.min(180_000, ms * 2 ** Math.min(failures, 3));
+      timer = window.setTimeout(load, interval + Math.random() * Math.min(ms / 10, 4_000));
+    }
+
     async function load() {
-      if (running) return;
+      if (!active || running || document.hidden) return;
       running = true;
       try {
         const data = await run();
+        failures = 0;
         if (active) setValue({ key, data });
       } catch (error) {
+        ++failures;
         if (active) setValue(previous => ({ key, data: previous.key === key ? previous.data : undefined, error }));
       } finally {
         running = false;
+        schedule();
       }
     }
+
+    const visibility = () => {
+      window.clearTimeout(timer);
+      if (!document.hidden && !failures) void load();
+      else schedule();
+    };
     void load();
-    const timer = ms ? window.setInterval(load, ms) : undefined;
-    return () => { active = false; window.clearInterval(timer); };
-    // The caller incorporates each read dependency into key.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    document.addEventListener('visibilitychange', visibility);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+      document.removeEventListener('visibilitychange', visibility);
+    };
+    // Callers include the read dependencies in the query key.
   }, [key, refresh, ms]);
   return value.key === key ? value : { key };
 }

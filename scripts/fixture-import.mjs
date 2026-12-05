@@ -1,9 +1,9 @@
-import { createWalletClient, encodeAbiParameters, http, isAddressEqual, keccak256 } from 'viem';
+import { createWalletClient, encodeAbiParameters, isAddressEqual, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
-import { chain, publicClient } from './litvm.mjs';
+import { chain, publicClient, transport } from './litvm.mjs';
 
 const hub = { address: sports.market.address, abi: registrarAbi };
 const standard = [100, 101, 102, 202, 203, 204, 300, 500, 501, 502, 601, 701];
@@ -38,7 +38,7 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
     const account = privateKeyToAccount(privateKey);
     const current = await publicClient.readContract({ ...hub, functionName: 'fixtureRegistrar' });
     if (!isAddressEqual(account.address, current)) throw new Error('Wrong registrar account.');
-    wallet = createWalletClient({ account, chain, transport: http() });
+    wallet = createWalletClient({ account, chain, transport });
   }
   const start = (await publicClient.getBlock()).timestamp;
   const end = start + 172800n;

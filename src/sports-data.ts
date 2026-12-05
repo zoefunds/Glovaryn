@@ -4,7 +4,7 @@ import sports from '../deployments/sports.json';
 import adjudication from '../deployments/football-studio.json';
 import leagues from '../shared/leagues.json';
 import { rpcClient } from './network';
-import { studioClient } from './studio-client';
+import { readStudioScore } from './studio-client';
 
 const hubAddress = import.meta.env.VITE_SPORTS_HUB || sports.market.address;
 const resolverAddress = import.meta.env.VITE_FOOTBALL_RESOLVER || adjudication.resolver.address;
@@ -27,11 +27,11 @@ export async function readFixtures(page: number) {
   const rows = await Promise.all(Array.from({ length }, (_, i) => readFixture(end - BigInt(i))));
   return { count, rows };
 }
-export async function readOffer(id: bigint) {
+export async function readOffer(id: bigint, verifiedFixtureId?: bigint) {
   const [market, legs, fixtureId] = await Promise.all([
     rpcClient.readContract({ ...sportsHub, functionName: 'market', args: [id] }),
     rpcClient.readContract({ ...sportsHub, functionName: 'legsFor', args: [id] }),
-    rpcClient.readContract({ ...sportsHub, functionName: 'fixtureOf', args: [id] }),
+    verifiedFixtureId ?? rpcClient.readContract({ ...sportsHub, functionName: 'fixtureOf', args: [id] }),
   ]);
   return { ...market, id, fixtureId, legs };
 }
@@ -42,7 +42,7 @@ export async function fixturesOffers(id: bigint, page: number) {
   const length = remaining <= 0n ? 0 : Math.min(28, Number(remaining));
   const ids = await Promise.all(Array.from({ length }, (_, i) =>
     rpcClient.readContract({ ...sportsHub, functionName: 'fixtureMarket', args: [id, first + BigInt(i)] })));
-  return { count, offers: await Promise.all(ids.map(readOffer)) };
+  return { count, offers: await Promise.all(ids.map(marketId => readOffer(marketId, id))) };
 }
 export function lookupOffer(id: bigint, legs: readonly number[]) {
   const key = keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint16[]' }], [id, legs]));
@@ -78,12 +78,7 @@ export function legLabel(leg: number, fixture: Pick<Fixture, 'home' | 'away'>) {
 }
 
 export async function readFootballDecision(fixture: Fixture) {
-  const { client, finalized } = await studioClient();
-  const raw = await client.readContract({
-    address: sportsResolver, functionName: 'score',
-    args: [sportsHub.address, fixture.id, fixture.league, fixture.eventId, fixture.kickoff, fixture.homeId, fixture.awayId],
-    transactionHashVariant: finalized,
-  });
+  const raw = await readStudioScore(sportsResolver, [sportsHub.address, fixture.id, fixture.league, fixture.eventId, fixture.kickoff, fixture.homeId, fixture.awayId]);
   if (raw === '') return null;
   if (typeof raw !== 'string' || !/^\d+\|[12]\|\d{1,2}\|\d{1,2}$/.test(raw)) throw new Error('Unexpected GenLayer score data.');
   const [time, status, home, away] = raw.split('|').map(Number);
