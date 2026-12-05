@@ -1,11 +1,11 @@
 import { createWalletClient, encodeAbiParameters, http, isAddressEqual, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
-import { SportsHubAbi } from '../src/abi.ts';
+import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { chain, publicClient } from './litvm.mjs';
 
-const hub = { address: sports.market.address, abi: SportsHubAbi };
+const hub = { address: sports.market.address, abi: registrarAbi };
 const standard = [100, 101, 102, 202, 203, 204, 300, 500, 501, 502, 601, 701];
 const espn = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
 const headers = { Accept: 'application/json', 'User-Agent': 'curl/8.5.0 (Z-Market registrar)' };

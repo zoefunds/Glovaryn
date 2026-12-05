@@ -6,7 +6,8 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "test": "forge test && python3 -m unittest discover -s test -p 'test_*.py'",
-    "settle": "node --env-file-if-exists=.env scripts/settle.mjs"
+    "settle": "node --env-file-if-exists=.env scripts/settle.mjs",
+    "test:e2e": "forge build && playwright test"
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.4.0",
@@ -17,9 +18,13 @@
     "viem": "^2"
   },
   "devDependencies": {
+    "@playwright/test": "^1.65.2",
     "@types/react": "^19",
     "@types/react-dom": "^19",
     "typescript": "^5.9",
     "vite": "^7"
+  },
+  "engines": {
+    "node": "24.x"
   }
 }

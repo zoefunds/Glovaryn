@@ -1,0 +1,196 @@
+[
+  {
+    "type": "function",
+    "name": "createOffers",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "selections",
+        "type": "uint16[][]",
+        "internalType": "uint16[][]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "existingFixture",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "existingOffer",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixture",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct SportsHub.Fixture",
+        "components": [
+          {
+            "name": "kickoff",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "eventId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "homeId",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "awayId",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "league",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "home",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "away",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "result",
+            "type": "uint8",
+            "internalType": "enum SportsHub.Result"
+          },
+          {
+            "name": "homeGoals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "awayGoals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "resolutionTx",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixtureRegistrar",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "registerFixture",
+    "inputs": [
+      {
+        "name": "league",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "eventId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "kickoff",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "homeId",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "awayId",
+        "type": "uint32",
+        "internalType": "uint32"
+      },
+      {
+        "name": "home",
+        "type": "string",
+        "internalType": "string"
+      },
+      {
+        "name": "away",
+        "type": "string",
+        "internalType": "string"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  }
+]

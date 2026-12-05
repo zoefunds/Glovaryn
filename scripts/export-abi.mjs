@@ -4,3 +4,7 @@ const code = ['ZUSD', 'SportsHub'].map(name =>
   `export const ${name}Abi = ${JSON.stringify(artifact(name).abi, null, 2)} as const;\n`,
 );
 writeFileSync(new URL('../src/abi.ts', import.meta.url), code.join('\n'));
+
+const registrarMethods = new Set(['fixtureRegistrar', 'existingFixture', 'fixture', 'registerFixture', 'existingOffer', 'createOffers']);
+const registrarAbi = artifact('SportsHub').abi.filter(item => item.type === 'function' && registrarMethods.has(item.name));
+writeFileSync(new URL('../shared/registrar-abi.json', import.meta.url), JSON.stringify(registrarAbi, null, 2) + '\n');
