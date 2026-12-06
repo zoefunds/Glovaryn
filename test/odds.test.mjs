@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { abi } from 'genlayer-js';
 import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, settlementTopic } from '../scripts/settlement-queue.mjs';
@@ -8,6 +9,7 @@ import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
 import { confirmedFootballResult } from '../scripts/final-score-feed.mjs';
 import { hub, scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
+import { verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
 const raw = {
@@ -135,6 +137,24 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
   assert.equal(inPlay[1].slot % 30, 0);
   assert.ok(inPlay[1].slot >= now - 29 && inPlay[1].slot <= now + 1);
   assert.equal(inPlay[2].idempotencyKey, `in-play-${inPlay[1].slot}`);
+});
+
+test('certification accepts only a successful finalized Studio receipt for the exact fixture', async context => {
+  const resolver = `0x${'a'.repeat(40)}`;
+  const args = [hub.address, 1n, 6, 401875524n, 1796555700n, 42, 77];
+  const data = { calldata: { raw: [...abi.calldata.encode(new Map([['', 'resolve'], ['args', args]]))] } };
+  const receipt = { recipient: resolver, data, statusName: 'FINALIZED', txExecutionResultName: 'FINISHED_WITH_RETURN' };
+  const read = context.mock.fn(async () => '1796555700|1|2|1');
+  const client = { readContract: read };
+
+  await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, statusName: 'ACCEPTED' }), /successful Studio finalization/);
+  await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, txExecutionResultName: 'FINISHED_WITH_ERROR' }), /successful Studio finalization/);
+  await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, recipient: `0x${'b'.repeat(40)}` }), /different fixture rules/);
+  await assert.rejects(verifiedScore(client, resolver, [...args.slice(0, -1), 78], receipt), /different fixture rules/);
+  assert.equal(read.mock.callCount(), 0);
+  assert.deepEqual(await verifiedScore(client, resolver, args, receipt), [1, 2, 1]);
+  assert.equal(read.mock.callCount(), 1);
+  assert.deepEqual(read.mock.calls[0].arguments[0].args, args);
 });
 
 const inPlayFixture = { league: 8, eventId: 17n, kickoff: 1_796_517_000n, homeId: 42, awayId: 77 };

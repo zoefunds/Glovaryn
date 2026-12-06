@@ -24,10 +24,10 @@ Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:1
 | GenLayer resolution and LiteForge certification | Pending the real fixture's final score. |
 | Ticket settlement and claim | Pending certification. The bettor's claim calls `settle` and records `BetSettled` and the zUSDC transfer in the same receipt. |
 
-Each outcome has a separate testnet Single so the trace can follow whichever result wins. The hosted worker runs from fixture scheduling through certification. The bettor submits the payout claim from My bets.
+Each outcome has a separate testnet Single so the trace can follow whichever result wins. The hosted worker logs its verification of the finalized Studio receipt before it sends the LitVM certification. It then logs the confirmed LitVM transaction linked to the same Studio hash. The test bettor uses the same LitVM `settle` call as the Receive payout button in My bets. [GenLayer finality](https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy/finality)
 
 ## Verify the evidence
 
 Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs deployments/glovaryn-settlement-trace.json`. Run the command without a manifest path to verify the earlier trace. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It also checks transaction calldata, stake transfers, locked ticket returns, and placement before the betting cutoff.
 
-Once the certification and claim hashes are recorded, the same script checks the successful finalized Studio transaction, the exact fixture identity and stored score, the matching hash and result in the LiteForge certification receipt, and the subsequent winning payout transfer to the original bettor. [Transaction manifest](../deployments/testnet-settlement-trace.json)
+Once the certification and claim hashes are recorded, the same script checks the successful finalized Studio transaction, the exact fixture identity and stored score, the matching hash and result in the LiteForge certification receipt, and the subsequent winning payout transfer to the original bettor. It reports the recorded LiteForge block times and checks the Studio appeal deadline when present. [Glovaryn manifest](../deployments/glovaryn-settlement-trace.json) · [Earlier manifest](../deployments/testnet-settlement-trace.json)

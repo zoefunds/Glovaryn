@@ -53,6 +53,7 @@ async function writeSettlement(contract, functionName, args) {
   console.log(functionName, hash);
   const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 20_000 });
   if (receipt.status !== 'success') throw new Error('LitVM certification transaction reverted.');
+  return receipt;
 }
 
 async function applyFundedLegacyPools(contract, id) {
@@ -114,6 +115,11 @@ export async function processSettlement(id, job) {
   const minimum = await publicClient.readContract({ ...contract, functionName: 'EARLIEST_RESULT' });
   if (BigInt(elapsed) < minimum) return { delay: Number(minimum) - elapsed, address, hash, hub: contract.address };
   const rules = await publicClient.readContract({ ...contract, functionName: 'fixtureHash', args: [id], blockNumber });
-  await writeSettlement(contract, 'certifyFixture', [id, rules, result, home, away, hash]);
+  const proof = { registry, fixtureId: String(id), studioTransaction: hash, resolver: address,
+    status: receipt.statusName, execution: receipt.txExecutionResultName, result, home, away };
+  console.log('Verified Studio resolution', JSON.stringify(proof));
+  const certification = await writeSettlement(contract, 'certifyFixture', [id, rules, result, home, away, hash]);
+  console.log('Confirmed LitVM certification', JSON.stringify({ ...proof, transaction: certification.transactionHash,
+    block: String(certification.blockNumber) }));
   await applyFundedLegacyPools(contract, id);
 }
