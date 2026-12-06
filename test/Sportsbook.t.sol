@@ -108,7 +108,7 @@ contract SportsbookTest {
     function testBatchReleasesLossesAcrossWalletsAndLeavesOtherTicketsClaimable() public {
         LossSettlement keeper = new LossSettlement();
         Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
-        for (uint160 i; i < 128; ++i) {
+        for (uint160 i; i < 256; ++i) {
             address bettor = address(uint160(0x1000) + i);
             vm.prank(bettor);
             token.claim();
@@ -130,16 +130,16 @@ contract SportsbookTest {
         uint256 available = book.freeReserve();
         uint256[] memory page = new uint256[](16);
         require(keeper.findLosses(book, 1, page.length) == 0x1111);
-        for (uint256 offset; offset < 128; offset += page.length) {
+        for (uint256 offset; offset < 256; offset += page.length) {
             for (uint256 i; i < page.length; ++i) page[i] = offset + i + 1;
             keeper.release(book, page);
         }
 
-        uint256 released = 32 * uint256(book.price(1, 101));
-        for (uint256 i; i < 128; ++i) {
+        uint256 released = 64 * uint256(book.price(1, 101));
+        for (uint160 i; i < 256; ++i) {
             (, Sportsbook.Grade grade,,, uint256 payout) = book.bets(i + 1);
             require(grade == (i % 4 == 0 ? Sportsbook.Grade.Lost : Sportsbook.Grade.Pending) && payout == 0);
-            require(token.balanceOf(address(uint160(0x1000) + uint160(i))) == 999e6);
+            require(token.balanceOf(address(uint160(0x1000) + i)) == 999e6);
         }
         require(token.balanceOf(address(book)) == balance && book.reserved() == reserved - released);
         require(book.freeReserve() == available + released);

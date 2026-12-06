@@ -27,7 +27,7 @@ async function verifyLitVM(name, { address, tx, block }, constructorArgs, settin
 
   // Solidity fills these slots with constructor values. Check the values through the contract getters.
   const runtime = Buffer.from(code.slice(2), 'hex');
-  for (const { start, length } of Object.values(deployedBytecode.immutableReferences).flat()) runtime.fill(0, start, start + length);
+  for (const { start, length } of Object.values(deployedBytecode.immutableReferences ?? {}).flat()) runtime.fill(0, start, start + length);
   assert.ok(runtime.equals(Buffer.from(deployedBytecode.object.slice(2), 'hex')), `${name} runtime bytecode differs`);
   await Promise.all(Object.entries(settings).map(async ([functionName, expected]) => {
     const actual = await publicClient.readContract({ abi, address, functionName });
