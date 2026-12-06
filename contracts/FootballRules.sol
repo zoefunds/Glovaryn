@@ -48,6 +48,17 @@ library FootballRules {
         return _winsLeg(leg, home, away);
     }
 
+    function stillOpen(uint16 leg, uint8 home, uint8 away) internal pure returns (bool) {
+        uint16 family = leg / 100;
+        uint16 selection = leg % 100;
+        if (family == 2) return uint16(home) + away < selection % 10;
+        if (family == 3) return home == 0 || away == 0;
+        if (family == 4) return home <= selection / 10 && away <= selection % 10;
+        if (family == 6) return home < selection % 10;
+        if (family == 7) return away < selection % 10;
+        return true;
+    }
+
     function _valid(uint16 family, uint16 selection) private pure returns (bool) {
         if (family == 1 || family == 5) return selection <= 2;
         if (family == 3) return selection <= 1;

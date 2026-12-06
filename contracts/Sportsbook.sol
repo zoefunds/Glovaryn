@@ -131,7 +131,12 @@ contract Sportsbook is ReentrancyGuard {
 
     function _publish(uint64 fixtureId, Offer[] calldata offers, Goals memory goals) private {
         if (msg.sender != publisher) revert Unauthorized();
-        _openFixture(fixtureId);
+        if (fixtureId == 0) revert InvalidFixture();
+        if (!_prematchOpen(sports.fixture(fixtureId))) revert MarketClosed(fixtureId);
+        _storePrices(fixtureId, offers, goals);
+    }
+
+    function _storePrices(uint64 fixtureId, Offer[] calldata offers, Goals memory goals) internal {
         if (offers.length > 64) revert InvalidOffer();
         goalModels[fixtureId] = goals;
         Offer[] storage previous = fixtureOffers[fixtureId];
@@ -158,7 +163,7 @@ contract Sportsbook is ReentrancyGuard {
         return goalModels[fixtureId];
     }
 
-    function matchQuote(uint64 fixtureId, uint16[] calldata selections) public view returns (uint32) {
+    function matchQuote(uint64 fixtureId, uint16[] calldata selections) public view virtual returns (uint32) {
         if (selections.length == 1) return price[fixtureId][selections[0]];
         Goals memory goals = goalModels[fixtureId];
         if (selections.length < 2 || selections.length > MAX_GROUP_PICKS || goals.home == 0) return 0;
@@ -169,6 +174,10 @@ contract Sportsbook is ReentrancyGuard {
             for (uint256 j; j < i; ++j) if (markets[j] == market) return 0;
             markets[i] = market;
         }
+        return _combinedPrice(fixtureId, selections, goals);
+    }
+
+    function _combinedPrice(uint64, uint16[] calldata selections, Goals memory goals) internal view virtual returns (uint32) {
         return ScoreModel.quote(selections, goals.home, goals.away);
     }
 
@@ -453,7 +462,7 @@ contract Sportsbook is ReentrancyGuard {
                 if (!FootballRules.winsSingle(leg.selection, fixture.homeGoals, fixture.awayGoals)) return (0, 0);
             } else {
                 uint32 currentPrice = price[leg.fixtureId][leg.selection];
-                if (block.timestamp >= fixture.kickoff - 5 minutes || currentPrice < MIN_PRICE) return (0, 0);
+                if (!_marketOpen(leg.fixtureId, fixture) || currentPrice < MIN_PRICE) return (0, 0);
                 pending = true;
                 probability = probability * ONE / currentPrice;
             }
@@ -519,10 +528,15 @@ contract Sportsbook is ReentrancyGuard {
 
     function _openFixture(uint64 id) private view {
         if (id == 0) revert InvalidFixture();
-        SportsHub.Fixture memory fixture = sports.fixture(id);
-        if (fixture.result != SportsHub.Result.Pending || block.timestamp >= fixture.kickoff - 5 minutes) {
-            revert MarketClosed(id);
-        }
+        if (!_marketOpen(id, sports.fixture(id))) revert MarketClosed(id);
+    }
+
+    function _marketOpen(uint64, SportsHub.Fixture memory fixture) internal view virtual returns (bool) {
+        return _prematchOpen(fixture);
+    }
+
+    function _prematchOpen(SportsHub.Fixture memory fixture) private view returns (bool) {
+        return fixture.result == SportsHub.Result.Pending && block.timestamp < fixture.kickoff - 5 minutes;
     }
 
     function _verifyLeg(Leg calldata leg) private view {

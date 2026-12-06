@@ -9,13 +9,19 @@ library ScoreModel {
 
     // Expected goals use thousandths. The shared exp(-mean) terms cancel in the ratio.
     function quote(uint16[] calldata picks, uint16 homeMean, uint16 awayMean) internal pure returns (uint32) {
+        return quoteAtScore(picks, homeMean, awayMean, 0, 0);
+    }
+
+    function quoteAtScore(uint16[] calldata picks, uint16 homeMean, uint16 awayMean, uint8 homeGoals, uint8 awayGoals)
+        internal pure returns (uint32)
+    {
         (uint256[SCORES] memory home, uint256 homeTotal) = _weights(homeMean);
         (uint256[SCORES] memory away, uint256 awayTotal) = _weights(awayMean);
         uint16[] memory selections = picks;
         uint256 winning;
         for (uint8 h; h < SCORES; ++h) {
             for (uint8 a; a < SCORES; ++a) {
-                if (FootballRules.wins(selections, h, a)) winning += home[h] * away[a];
+                if (FootballRules.wins(selections, homeGoals + h, awayGoals + a)) winning += home[h] * away[a];
             }
         }
         if (winning == 0) return 0;
