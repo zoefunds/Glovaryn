@@ -1,9 +1,37 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
+import { pricingContract } from './fixture-pricing.mjs';
 
 export const queue = new QueueClient({ region: 'iad1' });
 export const settlementTopic = 'z-market-fixture-settlement';
+export const pricingTopic = 'z-market-fixture-prices';
+
+export function priceCheckpointMessages(fixtures, now, recover = false) {
+  return fixtures.flatMap(({ id, kickoff }) => {
+    const untilKickoff = Number(kickoff) - now;
+    const retentionSeconds = untilKickoff - 300;
+    if (retentionSeconds < 60 || untilKickoff > 172800) return [];
+    const checkpoints = [3600, 900].filter(lead => untilKickoff >= lead).map(lead => ({ slot: String(lead), delaySeconds: untilKickoff - lead }));
+    if (recover && untilKickoff <= 43200 && checkpoints.every(checkpoint => checkpoint.delaySeconds > 300)) {
+      checkpoints.push({ slot: `recovery-${Math.floor(now / 86400)}`, delaySeconds: 0 });
+    }
+    return checkpoints.map(({ slot, delaySeconds }) => ({
+      payload: { id: String(id) },
+      idempotencyKey: `prices-${pricingContract.address}-${id}-${slot}`,
+      retentionSeconds, delaySeconds,
+    }));
+  });
+}
+
+export async function scheduleFixturePrices(fixtures, recover = false) {
+  const messages = priceCheckpointMessages(fixtures, Math.floor(Date.now() / 1000), recover);
+  for (let offset = 0; offset < messages.length; offset += 48) {
+    const results = await queue.sendBatch(pricingTopic, messages.slice(offset, offset + 48));
+    if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected one or more price checks.');
+  }
+  return messages.length;
+}
 
 export async function scheduleFixtures(fixtures, contract = hub) {
   if (!fixtures.length) return 0;
@@ -18,7 +46,7 @@ export async function scheduleFixtures(fixtures, contract = hub) {
   return fixtures.length;
 }
 
-async function scheduleRecentRegistry(contract) {
+async function recentFixtures(contract) {
   const count = await publicClient.readContract({ ...contract, functionName: 'fixtureCount' });
   const now = (await publicClient.getBlock()).timestamp;
   const candidates = [];
@@ -30,13 +58,16 @@ async function scheduleRecentRegistry(contract) {
     }));
     candidates.push(...rows.filter(fixture => !fixture.result && now < fixture.kickoff + BigInt(settlementWindow)));
   }
-  let queued = 0;
-  for (let i = 0; i < candidates.length; i += 48) queued += await scheduleFixtures(candidates.slice(i, i + 48), contract);
-  return queued;
+  return candidates;
 }
 
 export async function scheduleRecentFixtures() {
   let queued = 0;
-  for (const { contract } of settlementTargets) queued += await scheduleRecentRegistry(contract);
-  return queued;
+  let pricesQueued = 0;
+  for (const { contract } of settlementTargets) {
+    const fixtures = await recentFixtures(contract);
+    for (let i = 0; i < fixtures.length; i += 48) queued += await scheduleFixtures(fixtures.slice(i, i + 48), contract);
+    if (contract.address === hub.address) pricesQueued = await scheduleFixturePrices(fixtures, true);
+  }
+  return { queued, pricesQueued };
 }

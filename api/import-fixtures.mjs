@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
-import { scheduleFixtures, scheduleRecentFixtures } from '../scripts/settlement-queue.mjs';
+import { scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures } from '../scripts/settlement-queue.mjs';
 
 export default async function handler(request, response) {
   const expected = process.env.CRON_SECRET;
@@ -13,11 +13,11 @@ export default async function handler(request, response) {
   const group = request.query.group;
   if (group !== 'a' && group !== 'b' && group !== 'settlement') return response.status(400).json({ error: 'Invalid league group.' });
   try {
-    if (group === 'settlement') return response.status(200).json({ queued: await scheduleRecentFixtures() });
+    if (group === 'settlement') return response.status(200).json(await scheduleRecentFixtures());
     const fixtures = [];
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });
-    const queued = await scheduleFixtures(fixtures);
-    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200).json({ ...report, queued });
+    const [queued, pricesQueued] = await Promise.all([scheduleFixtures(fixtures), scheduleFixturePrices(fixtures)]);
+    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200).json({ ...report, queued, pricesQueued });
   } catch (error) {
     console.error(error.shortMessage ?? error.message);
     return response.status(503).json({ error: 'Fixture import failed. See deployment logs.' });

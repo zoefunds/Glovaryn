@@ -13,8 +13,6 @@ export function decimalPrice(value) {
   return decimal >= 1_010_000 && decimal <= MAX_PRICE ? decimal : 0;
 }
 
-const marketPrice = side => decimalPrice(side?.close?.odds ?? side?.open?.odds);
-
 function halfGoal(code, prefix) {
   if (typeof code !== 'string' || !new RegExp(`^${prefix}[0-4]\\.5$`, 'i').test(code)) return 0;
   return Number(code.slice(1, 2)) + 1;
@@ -139,21 +137,23 @@ export function addModeledMarkets(listedOffers, model) {
   return [...offers].sort(([first], [next]) => first - next).map(([selection, price]) => ({ selection, price }));
 }
 
-export function readListedOdds(items) {
+export function readListedOdds(items, { currentOnly = false } = {}) {
   if (!Array.isArray(items)) return [];
+  const latest = side => side?.close ?? (currentOnly ? undefined : side?.open);
+  const moneylinePrice = side => decimalPrice(side?.close?.odds ?? (currentOnly ? undefined : side?.open?.odds));
   for (const odds of items) {
     if (!odds?.provider?.id) continue;
     const offered = new Map();
-    const home = marketPrice(odds.moneyline?.home);
-    const draw = marketPrice(odds.moneyline?.draw) || marketPrice(odds.drawOdds);
-    const away = marketPrice(odds.moneyline?.away);
+    const home = moneylinePrice(odds.moneyline?.home);
+    const draw = moneylinePrice(odds.moneyline?.draw) || moneylinePrice(odds.drawOdds);
+    const away = moneylinePrice(odds.moneyline?.away);
     if (home && draw && away) {
       offered.set(100, home);
       offered.set(101, draw);
       offered.set(102, away);
     }
-    const over = odds.total?.over?.close ?? odds.total?.over?.open;
-    const under = odds.total?.under?.close ?? odds.total?.under?.open;
+    const over = latest(odds.total?.over);
+    const under = latest(odds.total?.under);
     const line = halfGoal(over?.line, 'o');
     if (line && line === halfGoal(under?.line, 'u')) {
       const high = decimalPrice(over.odds);
@@ -164,8 +164,8 @@ export function readListedOdds(items) {
         fillAlternateTotals(offered, line, high, low);
       }
     }
-    const homeHandicap = odds.pointSpread?.home?.close ?? odds.pointSpread?.home?.open;
-    const awayHandicap = odds.pointSpread?.away?.close ?? odds.pointSpread?.away?.open;
+    const homeHandicap = latest(odds.pointSpread?.home);
+    const awayHandicap = latest(odds.pointSpread?.away);
     if (Number(homeHandicap?.line) === -0.5 && Number(awayHandicap?.line) === 0.5) {
       const value = decimalPrice(awayHandicap.odds);
       if (value) offered.set(500, value);

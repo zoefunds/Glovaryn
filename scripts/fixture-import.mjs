@@ -3,13 +3,11 @@ import { privateKeyToAccount } from 'viem/accounts';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
-import prices from '../deployments/sportsbook.json' with { type: 'json' };
-import priceAbi from '../shared/price-abi.json' with { type: 'json' };
-import { addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
+import { readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, transport } from './litvm.mjs';
+import { pricingContract, publishFixturePrices, sendFixtureTransaction } from './fixture-pricing.mjs';
 
 const hub = { address: sports.market.address, abi: registrarAbi };
-const sportsbook = { address: prices.address, abi: priceAbi };
 const espn = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
 const headers = { Accept: 'application/json', 'User-Agent': 'curl/8.5.0 (Z-Market registrar)' };
 const utcDay = seconds => new Date(Number(seconds) * 1000).toISOString().slice(0, 10).replaceAll('-', '');
@@ -39,7 +37,7 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
     if (!privateKey) throw new Error('Set REGISTRAR_KEY to the dedicated registrar key.');
     const account = privateKeyToAccount(privateKey);
     const current = await publicClient.readContract({ ...hub, functionName: 'fixtureRegistrar' });
-    const publisher = await publicClient.readContract({ ...sportsbook, functionName: 'publisher' });
+    const publisher = await publicClient.readContract({ ...pricingContract, functionName: 'publisher' });
     if (!isAddressEqual(account.address, current) || !isAddressEqual(account.address, publisher)) throw new Error('Wrong registrar account.');
     wallet = createWalletClient({ account, chain, transport });
   }
@@ -72,21 +70,13 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
     ...f, eventId: String(f.eventId), kickoff: new Date(Number(f.kickoff) * 1000).toISOString(),
   })) };
 
-  async function send(contract, functionName, args) {
-    const { request } = await publicClient.simulateContract({ ...contract, functionName, args, account: wallet.account });
-    const hash = await wallet.writeContract(request);
-    const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 20_000, pollingInterval: 900 });
-    if (receipt.status !== 'success') throw new Error(`Transaction reverted: ${hash}`);
-    console.log(functionName, hash);
-  }
-
   for (const [key, f] of fixtures) {
     if (report.checked >= max || Date.now() > deadline - 20_000) break;
     ++report.checked;
     try {
       let id = await publicClient.readContract({ ...hub, functionName: 'existingFixture', args: [key] });
       if (!id) {
-        await send(hub, 'registerFixture', [f.league, f.eventId, f.kickoff, f.homeId, f.awayId, ...f.names]);
+        await sendFixtureTransaction(wallet, hub, 'registerFixture', [f.league, f.eventId, f.kickoff, f.homeId, f.awayId, ...f.names]);
         id = await publicClient.readContract({ ...hub, functionName: 'existingFixture', args: [key] });
         ++report.published;
       }
@@ -96,20 +86,9 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
         continue;
       }
       onFixture?.({ id, kickoff: saved.kickoff });
-      const model = prices.models ? inferGoalModel(f.offers) : null;
-      const listed = model ? addModeledMarkets(f.offers, model) : f.offers;
-      const [existing, currentModel] = await Promise.all([
-        publicClient.readContract({ ...sportsbook, functionName: 'offersFor', args: [id] }),
-        prices.models ? publicClient.readContract({ ...sportsbook, functionName: 'goalModel', args: [id] }) : undefined,
-      ]);
-      const updated = existing.length !== listed.length ||
-        existing.some((offer, i) => offer.selection !== listed[i].selection || offer.price !== listed[i].price) ||
-        Boolean(currentModel && (currentModel.home !== (model?.home ?? 0) || currentModel.away !== (model?.away ?? 0)));
-      if (!listed.length) ++report.unpriced;
-      if (updated) {
-        await (model ? send(sportsbook, 'publishModeledPrices', [id, listed, model]) : send(sportsbook, 'publishPrices', [id, listed]));
-        ++report.pricesUpdated;
-      }
+      const pricing = await publishFixturePrices(wallet, id, f.offers);
+      if (pricing === 'unavailable') ++report.unpriced;
+      if (pricing === 'updated') ++report.pricesUpdated;
       ++report.completed;
     } catch (cause) {
       const details = cause.walk?.(error => Number.isInteger(error.status))?.status;
