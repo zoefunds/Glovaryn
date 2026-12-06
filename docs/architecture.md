@@ -80,6 +80,8 @@ Set `IN_PLAY_AUDIT=1` to log corroborated observations and modeled offers withou
 
 Verify both price phases on the staged contract and fund its reserve before setting `VITE_IN_PLAY_SPORTSBOOK`. That config routes new pre-match and in-play selections to one slip and one contract. Older tickets remain available under Earlier tickets in My bets and settle against the shared registry. Pre-match picks already in a saved slip or booking load against the current contract's odds. In-play picks must have a fresh quote.
 
+When a new sportsbook uses its own registry, My bets reads each ticket's match from the registry linked by its original sportsbook. Earlier tickets keep their original Cashout and payout routes. Match links for the earlier registry open the original ESPN record. Editing uses the current match board and is available for sportsbooks that share its registry.
+
 Run `forge build` and `node --env-file=.env scripts/deploy-in-play.mjs` to stage the in-play contract using the active registry, currency and treasury. Set `DEPLOY_KEY` and `IN_PLAY_PRICE_KEY` in the operator environment. The script records the verified deployment in `deployments/sportsbook-in-play.json`. To check a submission after a timeout, pass its transaction hash to the same command. The staged contract starts with zero zUSDC and no published live odds.
 
 To stage an expanded stack, set `SPORTS_DEPLOYMENT_RECORD` and `STUDIO_DEPLOYMENT_RECORD` to new output paths when deploying the registry and resolver. Then point `SPORTS_DEPLOYMENT_RECORD` at the staged registry record and set `IN_PLAY_DEPLOYMENT_RECORD` to a new output path before deploying the sportsbook. The staged sportsbook uses the same test token and treasury.

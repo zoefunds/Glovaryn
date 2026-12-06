@@ -25,6 +25,23 @@ export function bookFor(kind: BookKind) {
   return inPlaySportsbook;
 }
 export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || deployment.registry).toLowerCase();
+const bookRegistries = new Map<Address, Address>();
+
+export async function readBookRegistry(kind: BookKind) {
+  const book = bookFor(kind);
+  const cached = bookRegistries.get(book.address);
+  if (cached) return cached;
+  const registry = await rpcClient.readContract({ ...book, functionName: 'sports' });
+  bookRegistries.set(book.address, registry);
+  return registry;
+}
+
+async function currentFixtureBook(kind: BookKind) {
+  const registry = await readBookRegistry(kind);
+  if (registry.toLowerCase() !== fixtureNamespace) throw new Error('This sportsbook uses a different fixture registry.');
+  return bookFor(kind);
+}
+
 const bookingPrefix = `Z2-${fixtureNamespace.slice(2)}-`;
 const liveBookingPrefix = inPlaySportsbook ? `Z2L-${fixtureNamespace.slice(2)}-${inPlaySportsbook.address.slice(2).toLowerCase()}-` : undefined;
 const mixedBookingPrefix = liveBookingPrefix?.replace('Z2L-', 'Z3-');
@@ -182,12 +199,13 @@ export function legFrom(selection: Selection): Leg {
   return { fixtureId: BigInt(selection.fixtureId), selection: selection.selection, price: selection.price };
 }
 
-export function fixturePrices(ids: readonly bigint[], kind: BookKind) {
-  return rpcClient.readContract({ ...bookFor(kind), functionName: 'matchPrices', args: [ids] });
+export async function fixturePrices(ids: readonly bigint[], kind: BookKind) {
+  const contract = await currentFixtureBook(kind);
+  return rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids] });
 }
 
 export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = false, blockNumber?: bigint) {
-  const contract = bookFor(kind);
+  const contract = await currentFixtureBook(kind);
   if (!inPlay) return { offers: await rpcClient.readContract({ ...contract, functionName: 'offersFor', args: [id], blockNumber }) };
   const [open, state, offers] = await rpcClient.multicall({ deployless: true, allowFailure: false, blockNumber, contracts: [
     { ...contract, abi: liveMarketAbi, functionName: 'liveOpen', args: [id] },

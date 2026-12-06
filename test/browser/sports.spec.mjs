@@ -53,6 +53,42 @@ test('a wallet can convert earlier zUSDC to the reserve-backed token at face val
   expect(await client.readContract({ ...book, functionName: 'freeReserve' })).toBe(2_000_000_000_000_000n);
 });
 
+test('earlier payouts use the original match when a replacement registry reuses a fixture ID', async ({ page }) => {
+  const [, , signer, , , , , , , bettor] = await wallet.getAddresses();
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  async function write(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+  try {
+    await write(token, bettor, 'claim', []);
+    await write(token, bettor, 'approve', [book.address, 1_000_000n]);
+    await write(book, bettor, 'placeSingles', [[{ fixtureId: 1n, selection: 100, price: 2_000_000 }], 1_000_000n, false]);
+    const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [1n] });
+    const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [1n] });
+    const head = await client.getBlock();
+    await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 5400n - head.timestamp)] });
+    await client.request({ method: 'evm_mine', params: [] });
+    await write(hub, signer, 'certifyFixture', [1n, rules, 1, 2, 1, keccak256(stringToHex('original registry result'))]);
+
+    await connectTestWallet(page, bettor);
+    const expanded = 'http://127.0.0.1:15175';
+    await page.goto(`${expanded}/#/sports/1`);
+    await expect(page.getByRole('heading', { name: 'Colombe vs Simba SC' })).toBeVisible();
+    await page.goto(`${expanded}/#/portfolio`);
+    await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+    await page.getByRole('button', { name: 'Earlier tickets' }).click();
+    const earlier = page.locator('.history-group').filter({ hasText: 'Harbor FC vs Northbridge' });
+    await expect(earlier.getByRole('link', { name: 'Harbor FC vs Northbridge' })).toHaveAttribute('href', /gameId\/10001$/);
+    await expect(page.locator('.history-group').filter({ hasText: 'Colombe vs Simba SC' })).toHaveCount(0);
+    await earlier.getByRole('button', { name: 'Receive payout' }).click();
+    await expect(earlier.getByText('Paid')).toBeVisible();
+    expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(1_001_000_000n);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
 test('total stake is split into three priced Singles and GenLayer-certified results pay correctly', async ({ page }) => {
   const [, , signer, bettor] = await wallet.getAddresses();
   await connectTestWallet(page, bettor);

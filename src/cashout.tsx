@@ -6,7 +6,7 @@ import { readBookedSelections } from './booking';
 import { useQuery } from './hooks';
 import { Amount, ErrorBox, WalletGate, type Session } from './ui';
 
-export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, partials, session }: {
+export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, partials, session, canEdit }: {
   id: bigint;
   book: BookKind;
   legs: readonly Leg[];
@@ -15,6 +15,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
   retired: number;
   partials: number;
   session: Session;
+  canEdit: boolean;
 }) {
   const { startEdit } = useSlip();
   const [fraction, setFraction] = useState(TICKET_UNITS);
@@ -26,7 +27,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
   const canPartial = partials < (legs.length === 1 ? 10 : 5);
 
   async function beginEdit() {
-    if (!session.account || editing || amount === 0n) return;
+    if (!canEdit || !session.account || editing || amount === 0n) return;
     setError('');
     setEditing(true);
     try {
@@ -63,7 +64,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
     {error && <ErrorBox>{error}</ErrorBox>}
     {!session.ready ? <WalletGate session={session} /> : <div className="cashout-actions">
       <button className="primary" disabled={amount === 0n || !!quote.error || session.busy || session.confirmed === undefined} onClick={cashout}>Confirm cashout</button>
-      {fraction === TICKET_UNITS && <button className="secondary" disabled={amount === 0n || !!quote.error || session.busy || editing} onClick={beginEdit}>{editing ? 'Loading selections…' : 'Edit bet'}</button>}
+      {canEdit && fraction === TICKET_UNITS && <button className="secondary" disabled={amount === 0n || !!quote.error || session.busy || editing} onClick={beginEdit}>{editing ? 'Loading selections…' : 'Edit bet'}</button>}
     </div>}
   </section>;
 }

@@ -15,8 +15,8 @@ export const sportsResolver = resolverAddress as Address;
 export const sportsGenesis = BigInt(import.meta.env.VITE_SPORTS_DEPLOY_BLOCK || sports.market.block);
 export { leagues };
 
-export async function readFixture(id: bigint) {
-  const fixture = await rpcClient.readContract({ ...sportsHub, functionName: 'fixture', args: [id] });
+export async function readFixture(id: bigint, address = sportsHub.address) {
+  const fixture = await rpcClient.readContract({ ...sportsHub, address, functionName: 'fixture', args: [id] });
   return { id, ...fixture };
 }
 export function readCertificationDelay() {
