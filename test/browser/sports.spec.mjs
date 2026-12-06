@@ -346,7 +346,7 @@ test('a missing joint price is explained without marking compatible picks as a c
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await slip.getByRole('button', { name: 'Multiple' }).click();
-  const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for this match.' });
+  const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for these picks.' });
   await expect(issue).toContainText('Eastgate vs Forest Athletic');
   await expect(issue).not.toContainText('can’t all win');
   await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('—');
