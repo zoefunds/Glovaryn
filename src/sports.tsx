@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useMemo, useState } from 'react';
 import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck } from 'lucide-react';
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
@@ -21,6 +21,11 @@ function Score({ fixture }: { fixture: Fixture }) {
 
 const resultNames = ['Home', 'Draw', 'Away'];
 const resultShort = ['1', 'X', '2'];
+const boardPageSize = 24;
+const fixtureWindow = 192;
+const boardDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
+const utcDay = (kickoff: bigint) => new Date(Number(kickoff) * 1000).toISOString().slice(0, 10);
+const searchText = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
 const fixtureTabs = [
   { label: 'Popular', families: [1, 2, 3, 5] },
   { label: 'Team goals', families: [6, 7] },
@@ -37,32 +42,40 @@ function pickedOffer(fixture: Fixture, selection: number, price: number): Select
 }
 
 export function SportsBoard({ session }: { session: Session }) {
-  const [page, setPage] = useState(0);
+  const [pageIndex, setPage] = useState(0);
+  const [limit, setLimit] = useState(fixtureWindow);
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState('Upcoming');
   const [league, setLeague] = useState('');
+  const [day, setDay] = useState('');
   const [search, setSearch] = useState('');
   const slip = useSlip();
-  const query = useQuery(`sports-page-${page}`, async () => {
-    const result = await readFixtures(page);
-    const odds = result.rows.length ? await fixturePrices(result.rows.map(fixture => fixture.id)) : [];
-    return {
-      count: result.count,
-      rows: result.rows.map((fixture, i) => ({ fixture, odds: odds[i] ?? [0, 0, 0] })),
-    };
-  }, session.refresh + retry, 60000);
-  const ordered = [...query.data?.rows ?? []].sort((a, b) => a.fixture.kickoff < b.fixture.kickoff ? -1 : a.fixture.kickoff > b.fixture.kickoff ? 1 : 0);
-  const open = ordered.filter(({ fixture }) => fixturePhase(fixture, session.now) === 'Open');
+  const query = useQuery(`sports-window-${limit}`, () => readFixtures(limit), session.refresh + retry, 60000);
+  const ordered = useMemo(() => [...query.data?.rows ?? []]
+    .sort((a, b) => Number(a.kickoff - b.kickoff))
+    .map(fixture => ({ fixture, day: utcDay(fixture.kickoff), search: searchText(`${fixture.home} vs ${fixture.away} ${leagues[fixture.league].name}`) })), [query.data]);
+  const open = ordered.find(({ fixture }) => fixturePhase(fixture, session.now) === 'Open');
   const playing = ordered.find(({ fixture }) => !fixture.result && session.now >= Number(fixture.kickoff) &&
     session.now < Number(fixture.kickoff) + 3 * 3600);
-  const featured = playing?.fixture ?? open[0]?.fixture ?? ordered.at(-1)?.fixture;
-  const visible = ordered.filter(({ fixture: f }) => {
+  const featured = playing?.fixture ?? open?.fixture ?? ordered.at(-1)?.fixture;
+  const terms = searchText(search.trim()).split(/\s+/);
+  const matches = ordered.filter(({ fixture: f, day: fixtureDay, search: name }) => {
     const status = fixturePhase(f, session.now);
-    return (!league || f.league === Number(league)) &&
-      `${f.home} ${f.away} ${leagues[f.league].name}`.toLowerCase().includes(search.trim().toLowerCase()) &&
-      (filter === 'All' || (filter === 'Upcoming' && status === 'Open') ||
-        (filter === 'Final' && !!f.result) || (filter === 'Awaiting score' && !f.result && status !== 'Open'));
+    return (!league || f.league === Number(league)) && (!day || fixtureDay === day) && terms.every(term => name.includes(term)) &&
+      (filter === 'All' || (filter === 'Upcoming' && status === 'Open') || (filter === 'Final' && !!f.result) ||
+        (filter === 'Awaiting score' && !f.result && session.now >= Number(f.kickoff)));
   });
+  if (filter === 'Final') matches.reverse();
+  const days = [...new Set([...ordered.map(row => row.day), ...(day ? [day] : [])])].sort();
+  const pageCount = Math.max(1, Math.ceil(matches.length / boardPageSize));
+  const page = Math.min(pageIndex, pageCount - 1);
+  const visible = matches.slice(page * boardPageSize, (page + 1) * boardPageSize);
+  const pricedIds = visible.filter(({ fixture }) => fixturePhase(fixture, session.now) === 'Open').map(({ fixture }) => fixture.id);
+  const prices = useQuery(`board-odds-${pricedIds.join(',')}`, async () => {
+    const odds = pricedIds.length ? await fixturePrices(pricedIds) : [];
+    return new Map(pricedIds.map((id, index) => [id, odds[index]]));
+  }, session.refresh + retry, pricedIds.length ? 60000 : 0);
+  const hasOlder = query.data && query.data.count > BigInt(query.data.rows.length);
   return <>
     <section className="hero sports-hero">
       <div className="hero-copy">
@@ -76,17 +89,22 @@ export function SportsBoard({ session }: { session: Session }) {
     <section id="match-board" className="board" aria-labelledby="board-heading">
       <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div><div className="board-count"><b>{query.data?.count.toString() ?? '—'}</b> registered fixtures</div></div>
       <div className="toolbar">
-        <div className="filter-tabs" aria-label="Fixture status">{['Upcoming', 'Awaiting score', 'Final', 'All'].map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => setFilter(item)} aria-pressed={filter === item}>{item}</button>)}</div>
+        <div className="filter-tabs" role="group" aria-label="Fixture status">{['Upcoming', 'Awaiting score', 'Final', 'All'].map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => { setFilter(item); setPage(0); }} aria-pressed={filter === item}>{item}</button>)}</div>
         <div className="filter-inputs">
-          <label className="search"><Search size={15} /><input value={search} onChange={event => setSearch(event.target.value)} placeholder="Find a team" aria-label="Find a team on this page" /></label>
-          <select aria-label="League" value={league} onChange={event => setLeague(event.target.value)}><option value="">All leagues</option>{leagues.map((item, index) => <option key={item.slug} value={index}>{item.name}</option>)}</select>
+          <label className="search"><Search size={15} /><input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} placeholder="Find a team" aria-label="Find a team" /></label>
+          <select aria-label="League" value={league} onChange={event => { setLeague(event.target.value); setPage(0); }}><option value="">All leagues</option>{leagues.map((item, index) => <option key={item.slug} value={index}>{item.name}</option>)}</select>
+          <select aria-label="Kickoff date (UTC)" value={day} onChange={event => { setDay(event.target.value); setPage(0); }}><option value="">All dates</option>
+            {days.map(date => <option key={date} value={date}>{boardDate.format(new Date(date))}</option>)}
+          </select>
         </div>
       </div>
       {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
+      {prices.error ? <ErrorBox>Couldn’t load prices for these matches. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
       {!query.data && !query.error ? <Loading /> : null}
-      {query.data && !visible.length && <Empty kind="search" title="No fixtures in this view"><p>Try another league, status, or page.</p></Empty>}
-      <div className="card-grid">{visible.map(({ fixture, odds }) => {
+      {query.data && !matches.length && <Empty kind="search" title="No matching fixtures"><p>Try another team, league, date, or status.</p></Empty>}
+      <div className="card-grid">{visible.map(({ fixture }) => {
         const status = fixturePhase(fixture, session.now);
+        const odds = (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
         return <article className="market-card fixture-card" key={fixture.id}>
           <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
           <a className="fixture-card-teams" href={`#/sports/${fixture.id}`} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
@@ -104,7 +122,8 @@ export function SportsBoard({ session }: { session: Session }) {
           <a className="card-footer" href={`#/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
         </article>;
       })}</div>
-      {query.data && (page > 0 || query.data.count > 24n) && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={query.data.count <= BigInt(page + 1) * 24n}>Next</button></div>}
+      {pageCount > 1 && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1} of {pageCount}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={page + 1 >= pageCount}>Next</button></div>}
+      {hasOlder && <div className="pagination"><span>{ordered.length} fixtures searched</span><button className="secondary" onClick={() => { setLimit(limit + fixtureWindow); setPage(0); }}>Include older fixtures</button></div>}
     </section>
   </>;
 }

@@ -20,11 +20,25 @@ export async function readFixture(id: bigint) {
   return { id, ...fixture };
 }
 export type Fixture = Awaited<ReturnType<typeof readFixture>>;
-export async function readFixtures(page: number) {
-  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount' });
-  const end = count - BigInt(page * 24);
-  const length = end <= 0n ? 0 : Math.min(24, Number(end));
-  const rows = await Promise.all(Array.from({ length }, (_, i) => readFixture(end - BigInt(i))));
+export async function readFixtures(limit: number) {
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount', blockNumber });
+  const length = Math.min(limit, Number(count));
+  const batches = Array.from({ length: Math.ceil(length / 32) }, (_, batch) => {
+    const offset = batch * 32;
+    return Array.from({ length: Math.min(32, length - offset) }, (_, index) => count - BigInt(offset + index));
+  });
+  const rows: Fixture[] = [];
+  for (let offset = 0; offset < batches.length; offset += 4) {
+    const group = await Promise.all(batches.slice(offset, offset + 4).map(async ids => {
+      const fixtures = await rpcClient.multicall({
+        deployless: true, allowFailure: false, batchSize: 0, blockNumber,
+        contracts: ids.map(id => ({ ...sportsHub, functionName: 'fixture' as const, args: [id] as const })),
+      });
+      return fixtures.map((fixture, index) => ({ ...fixture, id: ids[index] }));
+    }));
+    rows.push(...group.flat());
+  }
   return { count, rows };
 }
 export async function readOffer(id: bigint, verifiedFixtureId?: bigint) {

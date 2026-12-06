@@ -367,3 +367,37 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   await expect(page.locator('.book-history-entry')).toContainText('Paid');
   expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(992_000_000n);
 });
+
+test('fixture discovery filters beyond the newest 24 registrations and loads the matching odds', async ({ page }) => {
+  const [, registrar] = await wallet.getAddresses();
+  const earliestId = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  for (let i = 0; i <= 24; i++) {
+    const first = i === 0;
+    const clubs = first ? ['Atlético Norte', 'Bayside'] : [`Daybreak ${i}`, 'South City'];
+    const hash = await wallet.writeContract({ ...hub, account: registrar, functionName: 'registerFixture',
+      args: [first ? 1 : 0, BigInt(10200 + i), first ? kickoff : kickoff + 86400n, 101, 102, ...clubs],
+    });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+  const odds = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
+    args: [earliestId, [{ selection: 100, price: 2_000_000 }]],
+  });
+  await client.waitForTransactionReceipt({ hash: odds });
+
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('/');
+  const board = page.getByRole('region', { name: 'Match board' });
+  await expect(board.getByRole('link', { name: 'Atlético Norte vs Bayside markets' })).toBeVisible();
+  await board.getByRole('button', { name: 'Next', exact: true }).click();
+  await board.getByRole('searchbox', { name: 'Find a team' }).fill('bayside atletico');
+  await expect(board.locator('.fixture-card')).toHaveCount(1);
+  await expect(board.getByRole('button', { name: 'Atlético Norte vs Bayside Home 2.00' })).toBeEnabled();
+  const date = board.getByLabel('Kickoff date (UTC)');
+  await date.selectOption(new Date(Number(kickoff + 86400n) * 1000).toISOString().slice(0, 10));
+  await expect(board.getByRole('heading', { name: 'No matching fixtures' })).toBeVisible();
+  await date.selectOption(new Date(Number(kickoff) * 1000).toISOString().slice(0, 10));
+  await board.getByLabel('League', { exact: true }).selectOption({ label: 'La Liga' });
+  await expect(board.locator('.fixture-card')).toHaveCount(1);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+});
