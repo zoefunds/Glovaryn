@@ -1,6 +1,14 @@
 # Public testnet settlement trace
 
-The hosted worker waits for ESPN's match summary and league scoreboard to agree on full time or a void. It verifies the finalized GenLayer Studio Next decision before it certifies the fixture on LitVM.
+GenLayer Studio Next independently fetches ESPN's match summary and league scoreboard and checks that the evidence agrees. The hosted worker verifies the finalized decision before it certifies the fixture on LitVM.
+
+## Reserve for the unified sportsbook
+
+The treasury transferred 1,990,000,000 zUSDC from the earlier sportsbook's free reserve to the contract used for both pre-match and in-play tickets. At LiteForge block 78520082, the receiving sportsbook held 1,990,001,000.748419 zUSDC of free reserve. The earlier contract still held 9,999,991.441766 zUSDC of free reserve and the same 11.338235 zUSDC of locked payouts. [Withdrawal](https://explorer.testnet.liteforge.zeeve.net/tx/0x2d51bd51d405cf311b1806e3fea45b91308314d431c0131cc2726fa2c7cfcd9b) · [Deposit](https://explorer.testnet.liteforge.zeeve.net/tx/0x03e261739c366b2b889d17cc1f462e9c8098d77d43ac0505f514ff84a1c4a2fb) · [Reserve manifest](../deployments/glovaryn-unified-reserve.json)
+
+## Active Studio resolver
+
+The current resolver finalized Lazio vs Atalanta at 2–2. The hosted worker certified the exact Studio hash on the fixture's original LitVM registry at block 78518800. This records the current resolver's direct evidence retrieval and preserves the settlement route for earlier tickets. [Finalized Studio decision](https://explorer-studio-dev.genlayer.com/tx/0xc83f880a3a421f435936b30fef63946172cb8baefc71fc62e148196ad0a7e574) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0xcbc1689e562c19c2cd070b4a2f3efc5292920c01734479a2cd32ae2c35e8bf94)
 
 ## Abandoned fixture and refunds
 

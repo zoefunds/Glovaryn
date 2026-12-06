@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { abi } from 'genlayer-js';
+import { NonceTooLowError } from 'viem';
 import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
-import { summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
+import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
@@ -17,6 +18,38 @@ const raw = {
   moneyline: { home: { close: { odds: '+135' } }, draw: { close: { odds: '+240' } }, away: { close: { odds: '+205' } } },
   total: { over: { close: { line: 'o2.5', odds: '-105' } }, under: { close: { line: 'u2.5', odds: '-120' } } },
 };
+
+test('price publication refreshes a rejected nonce once and leaves ambiguous writes alone', async context => {
+  const account = { address: `0x${'1'.repeat(40)}` };
+  const contract = { address: `0x${'2'.repeat(40)}` };
+  const hash = `0x${'a'.repeat(64)}`;
+  for (const [error, retry] of [
+    [new NonceTooLowError({ cause: new Error('nonce too low: next nonce 4') }), true],
+    [new NonceTooLowError({ cause: new Error('already known') }), false],
+    [new Error('Gateway timed out during submission'), false],
+  ]) {
+    const writeContract = context.mock.fn(async request => {
+      if (request.nonce === 4) return hash;
+      throw error;
+    });
+    const client = {
+      simulateContract: context.mock.fn(async request => ({ request })),
+      getTransactionCount: context.mock.fn(async () => 4),
+      waitForTransactionReceipt: context.mock.fn(async () => ({ status: 'success' })),
+    };
+    const send = sendFixtureTransaction({ account, writeContract }, contract, 'publishPrices', [1n, []], client);
+    if (retry) {
+      await send;
+      assert.deepEqual(client.getTransactionCount.mock.calls[0].arguments[0], { address: account.address, blockTag: 'pending' });
+      assert.equal(client.waitForTransactionReceipt.mock.calls[0].arguments[0].hash, hash);
+    } else {
+      await assert.rejects(send, actual => actual === error);
+    }
+    assert.equal(writeContract.mock.callCount(), retry ? 2 : 1);
+    assert.equal(client.simulateContract.mock.callCount(), retry ? 2 : 1);
+    assert.equal(client.getTransactionCount.mock.callCount(), retry ? 1 : 0);
+  }
+});
 
 test('uses listed prices and derives monotonic alternate goal lines', () => {
   const offers = new Map(readListedOdds([raw]).map(({ selection, price }) => [selection, price]));

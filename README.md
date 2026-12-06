@@ -1,6 +1,6 @@
 # Glovaryn
 
-Glovaryn is a testnet football sportsbook for fixed-odds Singles, Multiples and System tickets. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
+Glovaryn is a testnet football sportsbook for pre-match and in-play fixed-odds Singles, Multiples and System tickets. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
 
 [Open Glovaryn](https://glovaryn.vercel.app/)
 
@@ -10,8 +10,8 @@ Glovaryn is a testnet football sportsbook for fixed-odds Singles, Multiples and 
 | --- | --- | --- |
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0xbfe1532cae6b200ec155fbe92ec415ed74cc8833](https://explorer.testnet.liteforge.zeeve.net/address/0xbfe1532cae6b200ec155fbe92ec415ed74cc8833) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0xf6b55121302ce5764ab3b403e848554c7ffd4aac](https://explorer.testnet.liteforge.zeeve.net/address/0xf6b55121302ce5764ab3b403e848554c7ffd4aac) |
-| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x9b89670813f33d0b9d1ef3352f232d53a91c14a6](https://explorer.testnet.liteforge.zeeve.net/address/0x9b89670813f33d0b9d1ef3352f232d53a91c14a6) |
-| Expanded In-play Sportsbook (staged) | LitVM LiteForge, 4441 | [0xc5e4399cf803d8234b0cd6c9bd045afaee261e95](https://explorer.testnet.liteforge.zeeve.net/address/0xc5e4399cf803d8234b0cd6c9bd045afaee261e95) |
+| Pre-match and in-play sportsbook | LitVM LiteForge, 4441 | [0xc5e4399cf803d8234b0cd6c9bd045afaee261e95](https://explorer.testnet.liteforge.zeeve.net/address/0xc5e4399cf803d8234b0cd6c9bd045afaee261e95) |
+| Previous pre-match sportsbook | LitVM LiteForge, 4441 | [0x9b89670813f33d0b9d1ef3352f232d53a91c14a6](https://explorer.testnet.liteforge.zeeve.net/address/0x9b89670813f33d0b9d1ef3352f232d53a91c14a6) |
 | GlovarynFootballResolver | GenLayer Studio Next preview, 61997 | [0x465fC836382f3253c6B6f74dba422146643A91cB](https://explorer-studio-dev.genlayer.com/address/0x465fC836382f3253c6B6f74dba422146643A91cB) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -57,7 +57,7 @@ Upcoming fixtures also get price checks one hour and 15 minutes before kickoff. 
 
 Open Odds history on a fixture to see full-time result prices from actual LitVM publications. Each row links to its transaction. The app loads history on demand and keeps log requests within LiteForge's 3,000-block limit.
 
-The in-play worker runs in read-only audit mode. The staged contract uses the same fixture registry and zUSDC. In-play staking opens after the live feed is verified and a reserve is funded.
+For the unified sportsbook, configure `IN_PLAY_SPORTSBOOK`, `IN_PLAY_PRICE_KEY` and `VITE_IN_PLAY_SPORTSBOOK` in production. The pre-match worker mirrors offers onto the unified contract. During a match the in-play worker posts short-lived odds when the match summary and scoreboard agree. When a quote expires or trading pauses, users can follow the match and wait for the next verified quote. The same slip accepts eligible pre-match and live picks. Earlier tickets are available in My bets. [Reserve funding and contract history](docs/testnet-settlement-trace.md#reserve-for-the-unified-sportsbook)
 
 ### Tests and trust model
 

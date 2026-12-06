@@ -1,0 +1,36 @@
+{
+  "chainId": 4441,
+  "from": "0x9b89670813f33d0b9d1ef3352f232d53a91c14a6",
+  "to": "0xc5e4399cf803d8234b0cd6c9bd045afaee261e95",
+  "asset": "0xbfe1532cae6b200ec155fbe92ec415ed74cc8833",
+  "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
+  "amount": "1990000000",
+  "transactions": {
+    "withdrawReserve": {
+      "hash": "0x2d51bd51d405cf311b1806e3fea45b91308314d431c0131cc2726fa2c7cfcd9b",
+      "block": "78520068"
+    },
+    "approve": {
+      "hash": "0x65104352fb074b28e7edddee871b8a81298127c8a36fc3b13a703c7c922eb622",
+      "block": "78520075"
+    },
+    "depositReserve": {
+      "hash": "0x03e261739c366b2b889d17cc1f462e9c8098d77d43ac0505f514ff84a1c4a2fb",
+      "block": "78520082"
+    }
+  },
+  "before": {
+    "sourceFree": "1999999991.441766",
+    "sourceReserved": "11.338235",
+    "targetFree": "1000.748419",
+    "targetReserved": "0",
+    "treasuryBalance": "0"
+  },
+  "after": {
+    "sourceFree": "9999991.441766",
+    "sourceReserved": "11.338235",
+    "targetFree": "1990001000.748419",
+    "targetReserved": "0",
+    "treasuryBalance": "0"
+  }
+}

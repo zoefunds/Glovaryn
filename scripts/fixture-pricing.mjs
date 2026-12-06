@@ -1,4 +1,4 @@
-import { isAddressEqual } from 'viem';
+import { isAddressEqual, NonceTooLowError } from 'viem';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
@@ -18,8 +18,20 @@ const sameOffers = (left, right) => left.length === right.length && left.every((
   offer.selection === right[index].selection && offer.price === right[index].price);
 
 export async function sendFixtureTransaction(wallet, contract, functionName, args, client = publicClient) {
-  const { request } = await client.simulateContract({ ...contract, functionName, args, account: wallet.account });
-  const hash = await wallet.writeContract(request);
+  const simulate = () => client.simulateContract({ ...contract, functionName, args, account: wallet.account });
+  const { request } = await simulate();
+  let hash;
+  try {
+    hash = await wallet.writeContract(request);
+  } catch (error) {
+    const conflict = error instanceof NonceTooLowError ? error : error?.walk?.(cause => cause instanceof NonceTooLowError);
+    const reason = (conflict?.cause?.details ?? conflict?.cause?.message ?? '').toLowerCase();
+    // A strictly rejected nonce can be replaced. An already known or uncertain submission must not be retried.
+    if (!reason.includes('nonce too low') || /already known|already imported/.test(reason)) throw error;
+    const { request: updated } = await simulate();
+    const nonce = await client.getTransactionCount({ address: wallet.account.address, blockTag: 'pending' });
+    hash = await wallet.writeContract({ ...updated, nonce });
+  }
   const receipt = await client.waitForTransactionReceipt({ hash, timeout: 20_000, pollingInterval: 900 });
   if (receipt.status !== 'success') throw new Error(`${functionName} reverted: ${hash}`);
   console.log(functionName, hash);
@@ -87,9 +99,14 @@ export async function refreshFixturePrices(id) {
   const slug = leagues[fixture.league]?.slug;
   if (!slug) throw new Error('Unsupported league for prices.');
   const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${fixture.eventId}`;
-  const source = await fetch(url, { signal: AbortSignal.timeout(8500) });
-  if (!source.ok) throw new Error(`Football odds feed returned HTTP ${source.status}.`);
-  const update = summaryPriceUpdate(await source.json(), fixture);
+  let update, feedError;
+  try {
+    const source = await fetch(url, { signal: AbortSignal.timeout(8500) });
+    if (!source.ok) throw new Error(`Football odds feed returned HTTP ${source.status}.`);
+    update = summaryPriceUpdate(await source.json(), fixture);
+  } catch (error) {
+    feedError = error;
+  }
   let result = 'unavailable';
   if (update) {
     const wallet = walletFor('REGISTRAR_KEY');
@@ -98,5 +115,6 @@ export async function refreshFixturePrices(id) {
   }
   const operator = await liveOperator();
   if (operator) console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator));
+  if (feedError) throw feedError;
   return result;
 }
