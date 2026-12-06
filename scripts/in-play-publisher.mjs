@@ -4,7 +4,7 @@ import settlementAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient } from './litvm.mjs';
 import { pricingContract, sendFixtureTransaction } from './fixture-pricing.mjs';
 import { corroborateInPlayScore, modelInPlayPrices, quoteSeconds } from './in-play-prices.mjs';
-import { liveOperator } from './in-play-operator.mjs';
+import { earlierPriceOperator, liveOperator } from './in-play-operator.mjs';
 
 export const inPlayWindow = 7200;
 const registry = { address: sports.market.address, abi: settlementAbi };
@@ -78,6 +78,15 @@ export async function applyInPlayObservation({ client, wallet, contract, id, obs
   return 'published';
 }
 
+async function publishObservation(operator, fixture, state, observation, baseline, observedAt) {
+  try {
+    const result = await applyInPlayObservation({ ...operator, client: publicClient, id: fixture.id, observedAt, state, observation, baseline });
+    console.log('In-play price check', String(fixture.id), result, operator.contract.address);
+  } catch (error) {
+    console.error('In-play write failed', String(fixture.id), error.shortMessage ?? error.message);
+  }
+}
+
 export async function processInPlaySlot(continueMonitoring) {
   const deadline = Date.now() + 25_000;
   const [block, chainId] = await Promise.all([publicClient.getBlock(), publicClient.getChainId()]);
@@ -86,6 +95,8 @@ export async function processInPlaySlot(continueMonitoring) {
   if (!fixtures.length) return;
   await continueMonitoring();
   const operator = await liveOperator();
+  const earlier = earlierPriceOperator(operator);
+  const earlierUpdates = [];
   const observe = inPlayObservations();
   const active = fixtures.filter(fixture => fixture.kickoff <= block.timestamp);
   const offset = active.length ? Number(block.timestamp / 30n) % active.length : 0;
@@ -95,19 +106,22 @@ export async function processInPlaySlot(continueMonitoring) {
     const batch = ordered.slice(i, i + 8);
     const calls = batch.map(fixture => ({ ...pricingContract, functionName: 'goalModel', args: [fixture.id] }));
     if (operator) calls.push(...batch.map(fixture => ({ ...operator.contract, functionName: 'liveState', args: [fixture.id] })));
+    const earlierFixtures = earlier ? batch.filter(fixture => fixture.id <= earlier.through) : [];
+    if (earlier) calls.push(...earlierFixtures.map(fixture => ({ ...earlier.contract, functionName: 'liveState', args: [fixture.id] })));
     const [observations, values] = await Promise.all([
       Promise.all(batch.map(fixture => observe(fixture).catch(() => null))),
       publicClient.multicall({ deployless: true, contracts: calls, blockNumber: block.number }),
     ]);
     const head = operator && await publicClient.getBlock();
     if (head && head.timestamp - block.timestamp >= BigInt(quoteSeconds - 10)) break;
+    const earlierStates = new Map(earlierFixtures.map((fixture, index) => [fixture.id, values[batch.length * 2 + index]]));
     for (let index = 0; index < batch.length && Date.now() < deadline; ++index) {
       const fixture = batch[index];
       const observation = observations[index];
       const baseline = values[index];
       const state = operator && values[index + batch.length];
-      if (baseline.status !== 'success' || state && state.status !== 'success') {
-        console.error('In-play read failed', String(fixture.id), (baseline.error ?? state?.error)?.shortMessage);
+      if (baseline.status !== 'success') {
+        console.error('In-play goal model read failed', String(fixture.id), baseline.error?.shortMessage);
         continue;
       }
       if (!operator) {
@@ -117,13 +131,16 @@ export async function processInPlaySlot(continueMonitoring) {
         continue;
       }
       if (observation && BigInt(observation.elapsed) > block.timestamp - fixture.kickoff + 30n) continue;
-      try {
-        const result = await applyInPlayObservation({ ...operator, client: publicClient, id: fixture.id,
-          observedAt: block.timestamp, state: state.result, observation, baseline: baseline.result });
-        console.log('In-play price check', String(fixture.id), result);
-      } catch (error) {
-        console.error('In-play write failed', String(fixture.id), error.shortMessage ?? error.message);
-      }
+      const earlierState = earlierStates.get(fixture.id);
+      if (earlierState?.status === 'success') earlierUpdates.push({ fixture, state: earlierState.result, observation, baseline: baseline.result });
+      if (state.status === 'success') await publishObservation(operator, fixture, state.result, observation, baseline.result, block.timestamp);
+      else console.error('In-play state read failed', String(fixture.id), state.error?.shortMessage);
+    }
+  }
+  if (earlier) {
+    for (const { fixture, state, observation, baseline } of earlierUpdates) {
+      if (Date.now() >= deadline) break;
+      await publishObservation(earlier, fixture, state, observation, baseline, block.timestamp);
     }
   }
 }

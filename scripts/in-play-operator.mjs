@@ -1,5 +1,6 @@
 import { isAddress, isAddressEqual, parseAbi } from 'viem';
 import prematch from '../deployments/sportsbook.json' with { type: 'json' };
+import outgoing from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { publicClient, walletFor } from './litvm.mjs';
@@ -14,6 +15,14 @@ const liveAbi = [...priceAbi, ...parseAbi([
 
 export function activeInPlayAddress() {
   return process.env.IN_PLAY_AUDIT === '1' ? undefined : process.env.IN_PLAY_SPORTSBOOK;
+}
+
+export function earlierPriceOperator(operator, lastFixture = process.env.EARLIER_CASHOUT_LAST_FIXTURE) {
+  if (!operator?.periods || !lastFixture || !/^[1-9]\d{0,19}$/.test(lastFixture)) return;
+  const through = BigInt(lastFixture);
+  if (through >= 2n ** 64n || !isAddressEqual(operator.wallet.account.address, outgoing.publisher) ||
+      !isAddressEqual(outgoing.registry, periodBook.registry) || !isAddressEqual(outgoing.currency, periodBook.currency)) return;
+  return { ...operator, contract: { address: outgoing.address, abi: liveAbi }, periods: false, through };
 }
 
 export async function liveOperator() {

@@ -2,10 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { abi } from 'genlayer-js';
 import { NonceTooLowError } from 'viem';
+import earlierBook from '../deployments/sportsbook-in-play.json' with { type: 'json' };
+import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import { addFirstHalfMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
+import { earlierPriceOperator } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
@@ -50,6 +53,19 @@ test('price publication refreshes a rejected nonce once and leaves ambiguous wri
     assert.equal(client.simulateContract.mock.callCount(), retry ? 2 : 1);
     assert.equal(client.getTransactionCount.mock.callCount(), retry ? 1 : 0);
   }
+});
+
+test('a first-half cutover mirrors regulation odds to the earlier book only through the fixture cutoff', () => {
+  const operator = { periods: true, contract: { address: periodBook.address }, wallet: { account: { address: periodBook.publisher } } };
+  const earlier = earlierPriceOperator(operator, '38');
+  assert.equal(earlier.contract.address, earlierBook.address);
+  assert.strictEqual(earlier.wallet, operator.wallet);
+  assert.equal(earlier.periods, false);
+  assert.equal(earlier.through, 38n);
+  assert.equal(earlierPriceOperator({ ...operator, periods: false }, '38'), undefined);
+  assert.equal(earlierPriceOperator(operator, '0'), undefined);
+  assert.equal(earlierPriceOperator(operator, '18446744073709551616'), undefined);
+  assert.equal(earlierPriceOperator({ ...operator, wallet: { account: { address: periodBook.treasury } } }, '38'), undefined);
 });
 
 test('uses listed prices and derives monotonic alternate goal lines', () => {

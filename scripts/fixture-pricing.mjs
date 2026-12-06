@@ -7,7 +7,7 @@ import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addFirstHalfMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
-import { liveOperator } from './in-play-operator.mjs';
+import { earlierPriceOperator, liveOperator } from './in-play-operator.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -120,6 +120,10 @@ export async function refreshFixturePrices(id, scheduleFirstHalf) {
   if (operator) {
     const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff));
     console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator, update?.firstHalfCoverage, queueFirstHalf));
+    const earlier = earlierPriceOperator(operator);
+    if (earlier && id <= earlier.through) {
+      console.log('Earlier sportsbook pre-match price check', String(id), await syncPrematchPrices(id, earlier));
+    }
   }
   if (feedError) throw feedError;
   return result;
