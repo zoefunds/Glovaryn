@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { decimalPrice, readListedOdds } from '../scripts/price-feed.mjs';
+import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 
 const raw = {
   provider: { id: '100' },
@@ -26,4 +26,16 @@ test('does not publish odds from incomplete or inconsistent sources', () => {
   assert.deepEqual(readListedOdds([incomplete]), []);
   for (const input of [undefined, 'OFF', '2.5', '-20', '+20000']) assert.equal(decimalPrice(input), 0);
   assert.equal(decimalPrice('EVEN'), 2_000_000);
+});
+
+test('modeled score markets preserve listed prices and cover contract-supported selections', () => {
+  const listed = readListedOdds([raw]);
+  const model = inferGoalModel(listed);
+  assert.ok(model.home > model.away);
+  const markets = addModeledMarkets(listed, model);
+  const prices = new Map(markets.map(({ selection, price }) => [selection, price]));
+  for (const offer of listed) assert.equal(prices.get(offer.selection), offer.price);
+  for (const code of [300, 301, 400, 411, 500, 501, 502, 601, 611, 701, 711]) assert.ok(prices.has(code));
+  assert.ok(markets.length <= 64);
+  assert.ok(markets.every((offer, index) => index === 0 || offer.selection > markets[index - 1].selection));
 });

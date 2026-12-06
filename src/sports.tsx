@@ -21,6 +21,11 @@ function Score({ fixture }: { fixture: Fixture }) {
 
 const resultNames = ['Home', 'Draw', 'Away'];
 const resultShort = ['1', 'X', '2'];
+const fixtureTabs = [
+  { label: 'Popular', families: [1, 2, 3, 5] },
+  { label: 'Team goals', families: [6, 7] },
+  { label: 'Correct score', families: [4] },
+];
 
 function pickedOffer(fixture: Fixture, selection: number, price: number): Selection {
   return {
@@ -113,6 +118,7 @@ export function FixturePage({ id, selected, session }: { id: bigint; selected?: 
 
 function FixtureContent({ fixture, selected, session }: { fixture: Fixture; selected?: bigint; session: Session }) {
   const [retry, setRetry] = useState(0);
+  const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
   const offers = useQuery(`listed-odds-${fixture.id}`, () => readOffers(fixture.id), session.refresh + retry, upcoming ? 30000 : 0);
@@ -132,6 +138,9 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     groups.set(key, group);
   });
   const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals' };
+  const families = new Set([...groups.values()].map(group => group.family));
+  const availableTabs = fixtureTabs.filter(tab => tab.families.some(family => families.has(family)));
+  const activeTab = availableTabs.find(tab => tab.label === marketTab) ?? availableTabs[0];
   return <div className="workspace">
     <a className="breadcrumb" href="#/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
     <div className="panel fixture-title">
@@ -149,7 +158,10 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
           {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
           {!offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
           {offers.data && !groups.size && <p className="muted">There are no published odds for this match.</p>}
-          {[...groups].sort(([first], [next]) => first - next).map(([key, group]) => <div key={key} className="offer-group">
+          {availableTabs.length > 1 && <div className="filter-tabs" role="group" aria-label="Market type">
+            {availableTabs.map(tab => <button type="button" key={tab.label} aria-pressed={tab === activeTab} className={tab === activeTab ? 'selected' : ''} onClick={() => setMarketTab(tab.label)}>{tab.label}</button>)}
+          </div>}
+          {[...groups].filter(([, group]) => activeTab?.families.includes(group.family)).sort(([first], [next]) => first - next).map(([key, group]) => <div key={key} className="offer-group">
             <h3>{titles[group.family] ?? 'Other markets'}{group.line !== undefined ? ` · ${group.line}` : ''}</h3><div className="offer-choices odds-choices">{group.prices.map(({ selection, price }) => {
               const pick = pickedOffer(fixture, selection, price);
               const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
@@ -157,7 +169,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
                 key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
           </div>)}
-          {[...groups.values()].some(group => group.family === 2) && <p className="muted">Z-Market models alternate goal lines and same-match Multiples from the listed odds.</p>}
+          {families.has(2) && <p className="muted">Z-Market models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />

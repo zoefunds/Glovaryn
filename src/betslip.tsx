@@ -286,6 +286,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs accepted returns. Each ticket pays at most 500 zUSDC.</p>
+      {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
       <BookingTools key={`${mode}-${keys}-${systemSize}`} code={oversizedGroup ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />
     </>}
   </aside>;

@@ -5,7 +5,7 @@ import sports from '../deployments/sports.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import prices from '../deployments/sportsbook.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
-import { inferGoalModel, readListedOdds } from './price-feed.mjs';
+import { addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, transport } from './litvm.mjs';
 
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -96,16 +96,17 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
       }
       onFixture?.({ id, kickoff: saved.kickoff });
       const model = prices.models ? inferGoalModel(f.offers) : null;
+      const listed = model ? addModeledMarkets(f.offers, model) : f.offers;
       const [existing, currentModel] = await Promise.all([
         publicClient.readContract({ ...sportsbook, functionName: 'offersFor', args: [id] }),
         prices.models ? publicClient.readContract({ ...sportsbook, functionName: 'goalModel', args: [id] }) : undefined,
       ]);
-      const updated = existing.length !== f.offers.length ||
-        existing.some((offer, i) => offer.selection !== f.offers[i].selection || offer.price !== f.offers[i].price) ||
+      const updated = existing.length !== listed.length ||
+        existing.some((offer, i) => offer.selection !== listed[i].selection || offer.price !== listed[i].price) ||
         Boolean(currentModel && (currentModel.home !== (model?.home ?? 0) || currentModel.away !== (model?.away ?? 0)));
-      if (!f.offers.length) ++report.unpriced;
+      if (!listed.length) ++report.unpriced;
       if (updated) {
-        await (model ? send(sportsbook, 'publishModeledPrices', [id, f.offers, model]) : send(sportsbook, 'publishPrices', [id, f.offers]));
+        await (model ? send(sportsbook, 'publishModeledPrices', [id, listed, model]) : send(sportsbook, 'publishPrices', [id, listed]));
         ++report.pricesUpdated;
       }
       ++report.completed;

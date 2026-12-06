@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Layers3, ShieldCheck } from 'lucide-react';
 import { encodeFunctionData, formatUnits } from 'viem';
 import { useQuery } from './hooks';
-import { readPosition } from './data';
-import { stakeAmount, token, total } from './network';
+import { readLegacyFunds, readPosition } from './data';
+import { legacyToken, stakeAmount, total } from './network';
 import { offerPhase, sportsHub, type Fixture, type Market } from './sports-data';
 import { Amount, BrandMark, ErrorBox, PoolBar, State, WalletGate, type Session } from './ui';
 
@@ -16,10 +16,12 @@ export function BetTicket({ market, fixture, session, title }: {
   const query = useQuery(`position-${market.id}-${session.account}`, () => readPosition(market.id, session.account), session.refresh, 15000);
   const position = query.data;
   const status = offerPhase(market, fixture, session.now);
+  const funds = useQuery(`pool-funds-${session.account}-${status}`, () => session.account && status === 'Open'
+    ? readLegacyFunds(session.account, sportsHub.address) : Promise.resolve(undefined), session.refresh);
   const amount = stakeAmount(input);
-  const available = session.balance?.balance;
+  const available = funds.data?.balance;
   const sufficient = available !== undefined && amount <= available;
-  const approvalNeeded = session.balance !== undefined && amount > session.balance.allowance;
+  const approvalNeeded = funds.data !== undefined && amount > funds.data.allowance;
   const gasEmpty = session.balance?.gas === 0n;
   const label = yes ? 'YES' : 'NO';
   const sidePool = (yes ? market.yes : market.no) + amount;
@@ -28,9 +30,9 @@ export function BetTicket({ market, fixture, session, title }: {
   const edit = (value: string) => { setInput(value); setReview(false); };
   const act = async () => {
     const worked = await session.send(approvalNeeded ? 'Approve zUSDC' : `Place ${label} bet`,
-      approvalNeeded ? token.address : sportsHub.address,
+      approvalNeeded ? legacyToken.address : sportsHub.address,
       approvalNeeded
-        ? encodeFunctionData({ abi: token.abi, functionName: 'approve', args: [sportsHub.address, amount] })
+        ? encodeFunctionData({ abi: legacyToken.abi, functionName: 'approve', args: [sportsHub.address, amount] })
         : encodeFunctionData({ abi: sportsHub.abi, functionName: 'stake', args: [market.id, yes, amount] }));
     if (worked) {
       setReview(false);

@@ -1,7 +1,8 @@
-import { isAddress, type Address } from 'viem';
+import { isAddress, type Address, type ContractFunctionReturnType } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import previousDeployment from '../deployments/sportsbook-previous.json';
+import preReserveDeployment from '../deployments/sportsbook-pre-reserve.json';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
@@ -143,27 +144,44 @@ export async function verifySlip(selections: readonly Selection[], grouped: bool
   return { prices, reserve, quotes };
 }
 
+type TicketRead = {
+  id: bigint;
+  ticket: ContractFunctionReturnType<typeof SportsbookAbi, 'view', 'myBets'>[2][number];
+  source: typeof sportsbook;
+  receipts: boolean;
+  legacy: boolean;
+};
+
 export async function readMyTickets(account?: Address, page = 0) {
   if (!account) return { count: 0n, tickets: [] };
-  const offset = BigInt(page * 8);
-  const previous = import.meta.env.VITE_SPORTSBOOK ? undefined : { ...sportsbook, address: previousDeployment.address as Address };
-  const [count, ids, tickets] = await rpcClient.readContract({ ...sportsbook, functionName: 'myBets', args: [account, offset, 8n] });
-  const older = previous && await rpcClient.readContract({
-    ...previous, functionName: 'myBets', args: [account, offset > count ? offset - count : 0n, BigInt(8 - ids.length)],
-  });
-  const active = ids.map((id, index) => ({ id, ticket: tickets[index], source: sportsbook, archive: false }));
-  const archived = previous && older ? older[1].map((id, index) => ({ id, ticket: older[2][index], source: previous, archive: true })) : [];
-  const rows = await Promise.all([...active, ...archived].map(async ({ id, ticket, source, archive }) => {
+  const sources = [{ source: sportsbook, receipts: true, legacy: false }];
+  if (!import.meta.env.VITE_SPORTSBOOK) {
+    sources.push({ source: { ...sportsbook, address: preReserveDeployment.address as Address }, receipts: true, legacy: true });
+    sources.push({ source: { ...sportsbook, address: previousDeployment.address as Address }, receipts: false, legacy: true });
+  }
+  const legsToRead: TicketRead[] = [];
+  let offset = BigInt(page * 8);
+  let count = 0n;
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  for (const source of sources) {
+    const [total, ids, tickets] = await rpcClient.readContract({
+      ...source.source, functionName: 'myBets', args: [account, offset, BigInt(8 - legsToRead.length)], blockNumber,
+    });
+    count += total;
+    offset = offset > total ? offset - total : 0n;
+    legsToRead.push(...ids.map((id, index) => ({ id, ticket: tickets[index], ...source })));
+  }
+  const rows = await Promise.all(legsToRead.map(async ({ id, ticket, source, receipts, legacy }) => {
     const [[legs, size, groups], grade] = await Promise.all([
-      archive ? rpcClient.readContract({ ...source, functionName: 'ticketLegs', args: [id] }).then(legs => [legs, 0, []] as const)
-        : rpcClient.readContract({ ...source, functionName: 'ticketDetails', args: [id] }),
+      receipts ? rpcClient.readContract({ ...source, functionName: 'ticketDetails', args: [id], blockNumber })
+        : rpcClient.readContract({ ...source, functionName: 'ticketLegs', args: [id], blockNumber }).then(legs => [legs, 0, []] as const),
       ticket.grade
         ? Promise.resolve([ticket.grade, ticket.payout] as const)
-        : rpcClient.readContract({ ...source, functionName: 'currentGrade', args: [id] }),
+        : rpcClient.readContract({ ...source, functionName: 'currentGrade', args: [id], blockNumber }),
     ]);
-    return { id, ...ticket, legs, size, groups, contract: source.address, result: grade[0], amount: grade[1] };
+    return { id, ...ticket, legs, size, groups, contract: source.address, legacy, result: grade[0], amount: grade[1] };
   }));
-  return { count: count + (older?.[0] ?? 0n), tickets: rows };
+  return { count, tickets: rows };
 }
 
 export const gradeNames = ['Open', 'Won', 'Lost', 'Void'] as const;

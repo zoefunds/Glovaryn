@@ -95,10 +95,10 @@ contract Sportsbook is ReentrancyGuard {
     event ReserveDeposited(address indexed account, uint256 value);
     event ReserveWithdrawn(address indexed account, uint256 value);
 
-    constructor(SportsHub registry, address pricePublisher, address reserveTreasury) {
-        if (address(registry).code.length == 0 || pricePublisher == address(0) || reserveTreasury == address(0)
+    constructor(SportsHub registry, IERC20 currency, address pricePublisher, address reserveTreasury) {
+        if (address(registry).code.length == 0 || address(currency).code.length == 0 || pricePublisher == address(0) || reserveTreasury == address(0)
             || pricePublisher == reserveTreasury || registry.settlementSigner() == pricePublisher) revert Unauthorized();
-        token = registry.token();
+        token = currency;
         sports = registry;
         publisher = pricePublisher;
         treasury = reserveTreasury;

@@ -166,6 +166,7 @@ select { padding: 0 8px; font-size: 13px; }
 .page-intro h1 { font-size: clamp(36px, 5.1vw, 59px); line-height: 1.03; letter-spacing: -.065em; font-weight: 600; margin: 10px 0; }
 .panel { background: var(--panel); border: 1px solid var(--line); border-radius: 9px; padding: 20px; min-width: 0; }
 .faucet-panel, .form-panel { padding: 24px; }
+.legacy-exchange { margin-top: 16px; }
 .faucet-amount { display: flex; align-items: center; gap: 16px; padding-bottom: 15px; }
 .faucet-coin { color: var(--accent); background: #1b332c; width: 66px; height: 66px; border: 1px solid #385448; border-radius: 18px; display: grid; place-items: center; }
 .faucet-amount p { color: var(--mute); font: 12px var(--mono); }

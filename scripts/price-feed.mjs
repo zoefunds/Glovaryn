@@ -97,6 +97,48 @@ export function inferGoalModel(offers) {
   return null;
 }
 
+export function addModeledMarkets(listedOffers, model) {
+  const offers = new Map(listedOffers.map(offer => [offer.selection, offer.price]));
+  const resultWeights = [100, 101, 102].map(code => ONE / offers.get(code));
+  const resultTotal = resultWeights.reduce((sum, weight) => sum + weight, 0);
+  function add(code, probability) {
+    if (offers.has(code)) return;
+    const price = Math.floor(925_000 / probability);
+    if (price >= 1_010_000 && price <= MAX_PRICE) offers.set(code, price);
+  }
+  resultWeights.forEach((weight, index) => add(500 + index, 1 - weight / resultTotal));
+  const home = model.home / 1000;
+  const away = model.away / 1000;
+  const bothScore = (1 - Math.exp(-home)) * (1 - Math.exp(-away));
+  add(300, bothScore);
+  add(301, 1 - bothScore);
+
+  for (const [family, mean] of [[600, home], [700, away]]) {
+    for (let line = 1; line <= 3; ++line) {
+      const over = goalTail(mean, line);
+      add(family + line, over);
+      add(family + 10 + line, 1 - over);
+    }
+  }
+
+  let homeProbability = Math.exp(-home);
+  const scorePrices = [];
+  for (let h = 0; h <= 6; ++h) {
+    let awayProbability = Math.exp(-away);
+    for (let a = 0; a <= 6; ++a) {
+      const selection = 400 + h * 10 + a;
+      const price = Math.floor(925_000 / (homeProbability * awayProbability));
+      if (!offers.has(selection) && price >= 1_010_000 && price <= MAX_PRICE) scorePrices.push({ selection, price });
+      awayProbability *= away / (a + 1);
+    }
+    homeProbability *= home / (h + 1);
+  }
+  for (const score of scorePrices.sort((first, next) => first.price - next.price).slice(0, 64 - offers.size)) {
+    offers.set(score.selection, score.price);
+  }
+  return [...offers].sort(([first], [next]) => first - next).map(([selection, price]) => ({ selection, price }));
+}
+
 export function readListedOdds(items) {
   if (!Array.isArray(items)) return [];
   for (const odds of items) {

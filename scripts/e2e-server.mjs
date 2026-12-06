@@ -23,7 +23,7 @@ for (let attempts = 0; ; ++attempts) {
     await new Promise(resolve => setTimeout(resolve, 200));
   }
 }
-const [owner, registrar, signer] = await deployer.getAddresses();
+const [owner, registrar, signer, , , legacyHolder] = await deployer.getAddresses();
 async function deploy(contract, args) {
   const { abi, bytecode } = artifact(contract);
   const hash = await deployer.deployContract({ account: owner, abi, bytecode: bytecode.object, args });
@@ -31,9 +31,10 @@ async function deploy(contract, args) {
   if (receipt.status !== 'success' || !receipt.contractAddress) throw new Error(`Could not deploy ${contract}`);
   return { address: receipt.contractAddress, block: receipt.blockNumber, abi };
 }
-const token = await deploy('ZUSD', []);
-const hub = await deploy('SportsHub', [token.address, signer, registrar]);
-const book = await deploy('Sportsbook', [hub.address, registrar, owner]);
+const old = await deploy('ZUSD', []);
+const hub = await deploy('SportsHub', [old.address, signer, registrar]);
+const token = await deploy('ReserveZUSD', [old.address, owner]);
+const book = await deploy('Sportsbook', [hub.address, token.address, registrar, owner]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -53,15 +54,15 @@ for (const [target, functionName, args, account] of [
   [book, 'publishModeledPrices', [2n, offers, { home: 1400, away: 1100 }], registrar],
   [book, 'publishModeledPrices', [3n, offers, { home: 1400, away: 1100 }], registrar],
   [book, 'publishModeledPrices', [4n, offers, { home: 1400, away: 1100 }], registrar],
-  [token, 'claim', [], owner],
-  [token, 'approve', [book.address, 1_000_000_000n], owner],
-  [book, 'depositReserve', [1_000_000_000n], owner],
+  [old, 'claim', [], legacyHolder],
+  [token, 'approve', [book.address, 2_000_000_000_000_000n], owner],
+  [book, 'depositReserve', [2_000_000_000_000_000n], owner],
 ]) {
   const hash = await deployer.writeContract({ ...target, account, functionName, args });
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
 web = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '15173', '--strictPort'], {
   stdio: 'inherit',
-  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
+  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
 });
 web.once('exit', code => process.exit(code ?? 1));

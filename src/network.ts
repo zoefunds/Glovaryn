@@ -2,9 +2,10 @@ import {
   createPublicClient, createWalletClient, custom, defineChain,
   isAddress, parseUnits, formatUnits, type Address, type EIP1193Provider,
 } from 'viem';
-import { ZUSDAbi } from './abi';
+import { ReserveZUSDAbi, ZUSDAbi } from './abi';
 import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
 import deployment from '../deployments/litvm.json';
+import reserveDeployment from '../deployments/reserve-token.json';
 import type { Market } from './sports-data';
 
 const rpc = import.meta.env.VITE_LITVM_RPC || 'https://rpc.testnet.liteforge.zeeve.net/';
@@ -15,9 +16,12 @@ export const chain = defineChain({
   rpcUrls: { default: { http: [rpc] } },
   blockExplorers: { default: { name: 'LiteForge Explorer', url: explorer } },
 });
-const tokenAddress = import.meta.env.VITE_ZUSD || deployment.token.address;
-if (!isAddress(tokenAddress)) throw new Error('Invalid token deployment address.');
-export const token = { address: tokenAddress as Address, abi: ZUSDAbi } as const;
+const tokenAddress = import.meta.env.VITE_ZUSD || reserveDeployment.address;
+const legacyAddress = import.meta.env.VITE_LEGACY_ZUSD || import.meta.env.VITE_ZUSD || deployment.token.address;
+if (!isAddress(tokenAddress) || !isAddress(legacyAddress)) throw new Error('Invalid token deployment address.');
+export const token = { address: tokenAddress as Address, abi: ReserveZUSDAbi } as const;
+export const legacyToken = { address: legacyAddress as Address, abi: ZUSDAbi } as const;
+export const conversionAvailable = tokenAddress.toLowerCase() !== legacyAddress.toLowerCase();
 export const rpcClient = createPublicClient({ chain, transport: rpcHttp(rpc, liteForgePolicy) });
 
 export type Provider = EIP1193Provider;

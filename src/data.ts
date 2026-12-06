@@ -1,6 +1,6 @@
 import { parseAbiItem, type Address } from 'viem';
 import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sports-data';
-import { rpcClient, token } from './network';
+import { legacyToken, rpcClient, token } from './network';
 import { sportsbook } from './book-data';
 
 export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
@@ -8,14 +8,21 @@ export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
 export async function readBalance(account?: Address) {
   if (!account) return;
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
-  const [balance, available, allowance, bookAllowance, gas] = await Promise.all([
+  const [balance, available, bookAllowance, gas] = await Promise.all([
     rpcClient.readContract({ ...token, functionName: 'balanceOf', args: [account], blockNumber }),
     rpcClient.readContract({ ...token, functionName: 'nextClaimAt', args: [account], blockNumber }),
-    rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, sportsHub.address], blockNumber }),
     rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, sportsbook.address], blockNumber }),
     rpcClient.getBalance({ address: account, blockNumber }),
   ]);
-  return { balance, available, allowance, bookAllowance, gas };
+  return { balance, available, bookAllowance, gas };
+}
+
+export async function readLegacyFunds(account: Address, spender: Address) {
+  const [balance, allowance] = await Promise.all([
+    rpcClient.readContract({ ...legacyToken, functionName: 'balanceOf', args: [account] }),
+    rpcClient.readContract({ ...legacyToken, functionName: 'allowance', args: [account, spender] }),
+  ]);
+  return { balance, allowance };
 }
 export async function readPosition(id: bigint, account?: Address, blockNumber?: bigint) {
   if (!account) return;

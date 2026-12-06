@@ -1,10 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, CircleAlert, CircleCheck, Droplets, ExternalLink, LoaderCircle, Wallet, X } from 'lucide-react';
-import { encodeFunctionData, type Hash } from 'viem';
+import { encodeFunctionData, formatUnits, type Hash } from 'viem';
 import { useChainTime, useQuery, useWallet } from './hooks';
 import * as net from './network';
-import { readBalance, readPortfolio, studioExplorer } from './data';
+import { readBalance, readLegacyFunds, readPortfolio, studioExplorer } from './data';
 import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session, type Send } from './ui';
 import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
@@ -129,8 +129,36 @@ function Faucet({ session }: { session: Session }) {
       <dl className="data-list"><div><dt>Wallet balance</dt><dd>{session.balance ? <Amount value={session.balance.balance} /> : '—'}</dd></div><div><dt>Eligibility</dt><dd>{!session.account ? 'Connect wallet' : !session.balance ? 'Checking' : eligible ? 'Available now' : readyAt > session.now ? net.duration(readyAt - session.now) : 'Awaiting chain confirmation'}</dd></div></dl>
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!eligible || session.busy || session.balance?.gas === 0n} onClick={() => session.send('Claim zUSDC', net.token.address, encodeFunctionData({ abi: net.token.abi, functionName: 'claim' }))}>Claim 1,000 zUSDC <ArrowRight size={17} /></button>}
       <p className="muted">Transactions use zkLTC for gas. <a href="https://faucet.testnet.liteforge.zeeve.net/" target="_blank" rel="noreferrer">Get zkLTC <ExternalLink size={12} /></a></p>
+      <a className="text-link" href={`${net.explorer}/address/${net.token.address}`} target="_blank" rel="noreferrer">Current zUSDC contract <ExternalLink size={12} /></a>
     </section>
+    {net.conversionAvailable && session.account && <LegacyExchange key={session.account} session={session} />}
   </div>;
+}
+
+function LegacyExchange({ session }: { session: Session }) {
+  const query = useQuery(`conversion-${session.account}`, () => session.account ? readLegacyFunds(session.account, net.token.address) : Promise.resolve(undefined), session.refresh);
+  const [input, setInput] = useState('');
+  const funds = query.data;
+  if (!funds?.balance) return null;
+  const value = net.stakeAmount(input);
+  const approve = value > funds.allowance;
+
+  async function convert() {
+    const data = approve
+      ? encodeFunctionData({ abi: net.legacyToken.abi, functionName: 'approve', args: [net.token.address, value] })
+      : encodeFunctionData({ abi: net.token.abi, functionName: 'convertLegacy', args: [value] });
+    const confirmed = await session.send(approve ? 'Approve earlier zUSDC' : 'Convert earlier zUSDC', approve ? net.legacyToken.address : net.token.address, data);
+    if (confirmed && !approve) setInput('');
+  }
+
+  return <section className="panel form-panel legacy-exchange"><h2>Convert earlier zUSDC</h2>
+    <p>Exchange your earlier zUSDC 1:1 for the current betting token. The exchange is one-way.</p>
+    <label htmlFor="legacy-amount">Amount to convert<input id="legacy-amount" className="amount-input" inputMode="decimal" placeholder="0.00" value={input} onChange={event => setInput(event.target.value)} /></label>
+    <button type="button" className="link-button" onClick={() => setInput(formatUnits(funds.balance, 6))}>Use full balance · <Amount value={funds.balance} /></button>
+    {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={value <= 0n || value > funds.balance || session.busy} onClick={convert}>
+      {approve ? 'Approve earlier zUSDC' : 'Convert zUSDC'}
+    </button>}
+  </section>;
 }
 
 function Portfolio({ session }: { session: Session }) {

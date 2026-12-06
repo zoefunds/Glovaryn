@@ -10,7 +10,8 @@ const amount = parseUnits(raw, 6);
 if (amount <= 0n) throw new Error('Reserve deposit must be positive.');
 const record = name => JSON.parse(readFileSync(new URL(`../deployments/${name}.json`, import.meta.url)));
 const sportsbook = { address: record('sportsbook').address, abi: artifact('Sportsbook').abi };
-const token = { address: record('litvm').token.address, abi: artifact('ZUSD').abi };
+const currency = await publicClient.readContract({ ...sportsbook, functionName: 'token' });
+const token = { address: currency, abi: artifact('ZUSD').abi };
 const wallet = walletFor('TREASURY_KEY');
 async function send(config, functionName, args = []) {
   const { request } = await publicClient.simulateContract({ ...config, functionName, args, account: wallet.account });

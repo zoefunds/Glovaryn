@@ -29,10 +29,14 @@ export function BookPortfolio({ session }: { session: Session }) {
     if (existing) existing.push(ticket);
     else groups.set(key, [ticket]);
   }
-  const claimable = (data?.tickets ?? []).reduce((sum, bet) => sum + (bet.grade ? 0n : bet.amount), 0n);
+  const claimable = (data?.tickets ?? []).reduce((amounts, bet) => {
+    if (!bet.grade) amounts[bet.legacy ? 1 : 0] += bet.amount;
+    return amounts;
+  }, [0n, 0n]);
 
   return <section className="book-history"><div className="section-heading"><h2>Bet history</h2>
-    {claimable > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></span>}
+    {claimable[0] > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable[0]} /></strong></span>}
+    {claimable[1] > 0n && <span className="claimable-total">Earlier token claimable <strong><Amount value={claimable[1]} /></strong></span>}
   </div>
     {query.error ? <ErrorBox>{errorMessage(query.error)}</ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
@@ -53,7 +57,7 @@ export function BookPortfolio({ session }: { session: Session }) {
             const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
             return <div className="history-leg" key={String(leg.fixtureId)}><div>
               <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
-              {fixture ? <small>#{String(ticket.id)}</small> : <a className="text-link" href={`#/sports/${leg.fixtureId}`}>{match ? `${match.home} vs ${match.away}` : 'Match markets'}</a>}
+              {fixture ? <small>#{String(ticket.id)}{ticket.legacy ? ' · Earlier zUSDC' : ''}</small> : <a className="text-link" href={`#/sports/${leg.fixtureId}`}>{match ? `${match.home} vs ${match.away}` : 'Match markets'}</a>}
             </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
           })}</div>
           <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>

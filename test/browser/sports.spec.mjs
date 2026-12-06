@@ -7,8 +7,9 @@ const chain = defineChain({ id: 4441, name: 'Local', rpcUrls: { default: { http:
 const client = createPublicClient({ chain, transport: http() });
 const wallet = createWalletClient({ chain, transport: http() });
 const hub = { address: '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512', abi: artifact('SportsHub').abi };
-const token = { address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', abi: artifact('ZUSD').abi };
-const book = { address: '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0', abi: artifact('Sportsbook').abi };
+const old = { address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', abi: artifact('ZUSD').abi };
+const token = { address: '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0', abi: artifact('ReserveZUSD').abi };
+const book = { address: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9', abi: artifact('Sportsbook').abi };
 
 async function connectTestWallet(page, account) {
   let connected = false;
@@ -25,6 +26,20 @@ async function connectTestWallet(page, account) {
     window.ethereum = { request: input => window.localWalletRequest(input), on() {}, removeListener() {} };
   });
 }
+
+test('a wallet can convert earlier zUSDC to the reserve-backed token at face value', async ({ page }) => {
+  const bettor = (await wallet.getAddresses())[5];
+  await connectTestWallet(page, bettor);
+  await page.goto('/#/faucet');
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByLabel('Amount to convert').fill('250');
+  await page.getByRole('button', { name: 'Approve earlier zUSDC' }).click();
+  await page.getByRole('button', { name: 'Convert zUSDC' }).click();
+  await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+  expect(await client.readContract({ ...old, functionName: 'balanceOf', args: [bettor] })).toBe(750_000_000n);
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(250_000_000n);
+  expect(await client.readContract({ ...book, functionName: 'freeReserve' })).toBe(2_000_000_000_000_000n);
+});
 
 test('total stake is split into three priced Singles and GenLayer-certified results pay correctly', async ({ page }) => {
   const [, , signer, bettor] = await wallet.getAddresses();

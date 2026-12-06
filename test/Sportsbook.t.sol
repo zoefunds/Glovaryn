@@ -28,7 +28,7 @@ contract SportsbookTest {
         vm.warp(KICKOFF - 1 hours);
         token = new ZUSD();
         registry = new SportsHub(IERC20(address(token)), SIGNER, REGISTRAR);
-        book = new Sportsbook(registry, REGISTRAR, address(this));
+        book = new Sportsbook(registry, token, REGISTRAR, address(this));
         for (uint64 id = 1; id <= 3; ++id) {
             vm.prank(REGISTRAR);
             registry.registerFixture(0, id, KICKOFF, 42, 77, "Home", "Away");
