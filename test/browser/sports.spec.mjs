@@ -885,10 +885,29 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   const card = page.locator('.fixture-card').filter({ has: page.getByRole('link', { name: 'Union FC vs Redbridge markets' }) });
   await expect(card.getByLabel('Live score 1 to 0')).toBeVisible();
   await expect(card).toContainText('30′');
-  await card.getByRole('button', { name: /^Union FC vs Redbridge Home/ }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  const livePick = slip.locator('.slip-pick').filter({ hasText: 'Union FC to win' });
+  const priceSelector = toFunctionSelector('price(uint64,uint16)').slice(2);
+  const resumePrices = Promise.withResolvers();
+  const waitForPrices = async route => {
+    if (route.request().method() === 'POST') {
+      const body = route.request().postDataJSON();
+      if (body.method === 'eth_call' && body.params[0].data?.includes(priceSelector)) await resumePrices.promise;
+    }
+    await route.continue();
+  };
+  await page.route(rpc + '/', waitForPrices);
+  try {
+    await card.getByRole('button', { name: /^Union FC vs Redbridge Home/ }).click();
+    await expect(livePick).toContainText('Checking…');
+    await expect(livePick).not.toContainText('Closed');
+    await expect(slip.getByRole('button', { name: 'Book bet' })).toHaveCount(0);
+  } finally {
+    resumePrices.resolve();
+    await page.unroute(rpc + '/', waitForPrices);
+  }
   await expect(slip.getByRole('button', { name: 'Remove County to win' })).toBeVisible();
-  await expect(slip.locator('.slip-pick').filter({ hasText: 'Union FC to win' })).toContainText('In-play');
+  await expect(livePick).toContainText('In-play');
   await slip.getByRole('button', { name: 'Multiple', exact: true }).click();
   await slip.getByRole('button', { name: 'Book bet' }).click();
   await page.goto(await slip.getByLabel('Booking link').inputValue());

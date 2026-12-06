@@ -207,7 +207,8 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
     session.refresh + retry, open && edit ? kind === 'live' ? 8000 : 20000 : 0);
   const [credit, units] = editQuote.data ?? [0n, 0];
   const current = priceCheck.data;
-  const deadlineFor = (pick: Selection) => pick.live ? current?.deadlines.get(pick.fixtureId) ?? 0 : pick.kickoff - 300;
+  const checkingPrices = !current && !priceCheck.error;
+  const deadlineFor = (pick: Selection) => pick.live ? current?.deadlines.get(pick.fixtureId) ?? pick.kickoff + 7200 : pick.kickoff - 300;
   const groups = matchGroups.map(group => ({ fixtureId: BigInt(group[0].fixtureId), selections: group.map(pick => pick.selection),
     price: group.length === 1 ? group[0].price : current?.quotes.get(group[0].fixtureId) ?? 0,
   }));
@@ -327,11 +328,12 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
         const key = selectionKey(pick);
         const live = current?.prices.get(key);
         const closed = isUnavailable(pick);
+        const priceLabel = pick.live && !current ? (checkingPrices ? 'Checking…' : 'Unverified') : decimalOdds(pick.price);
         return <div className="slip-pick" key={key}>
           <div><strong>{pick.label}</strong><small>{pick.match}{pick.live ? ' · In-play' : ''}</small>
             {conflictingPicks.has(key) && <small className="slip-conflict">Conflicts in this Multiple</small>}
             {mode === 'singles' && stake > 0n ? <small>Stake <Amount value={singleStakes[index]} /></small> : null}</div>
-          <div><strong>{closed ? 'Closed' : decimalOdds(pick.price)}</strong>
+          <div><strong>{closed ? 'Closed' : priceLabel}</strong>
             {live && live !== pick.price ? <small>Now {decimalOdds(live)}</small> : null}</div>
           <button className="icon-button" type="button" aria-label={`Remove ${pick.label}`} onClick={() => remove(key)}><X size={15} /></button>
         </div>;
@@ -342,7 +344,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {needsJointQuote && matchGroups.some((group, index) => group.length > 1 && groups[index].price > 0) && <dl className="data-list joint-odds">{matchGroups.map((group, index) => group.length > 1 && groups[index].price > 0 && <div key={group[0].fixtureId}>
         <dt>{group[0].match} · {group.length} picks</dt><dd>{decimalOdds(groups[index].price)}</dd>
       </div>)}</dl>}
-      {changed && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
+      {changed && !priceCheck.error && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
       {picks.some(pick => pick.live && isUnavailable(pick)) && <p>Waiting for fresh odds on one or more selections.</p>}
       {picks.some(pick => !pick.live && isUnavailable(pick)) && <p>Remove selections that have closed or lost their price.</p>}
       {mode === 'system' && <label className="system-options">System size <select value={systemSize} onChange={event => setSystemChoice(Number(event.target.value))}>
@@ -361,11 +363,11 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       </div>
       <div className="quick-amounts">{[5, 10, 25, 50].map(amount => <button key={amount} onClick={() => setStake(String(amount))}>{amount}</button>)}</div>
       <dl className="data-list">
-        {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{noJointQuote ? 'Unavailable' : decimalOdds(combinedOdds(groups))}</dd></div>}
+        {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : decimalOdds(combinedOdds(groups))}</dd></div>}
         <div><dt>Total stake</dt><dd><Amount value={committed} /></dd></div>
         {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : 'Unavailable'}</dd></div>
           <div><dt>{credit > committed ? 'Returned to wallet' : 'From your wallet'}</dt><dd><Amount value={credit > committed ? credit - committed : requiredFunds} /></dd></div></>}
-        <div><dt>Potential win</dt><dd>{noJointQuote ? 'Unavailable' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} to </> : null}<Amount value={expected} /></>}</dd></div>
+        <div><dt>Potential win</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} to </> : null}<Amount value={expected} /></>}</dd></div>
       </dl>
       {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
       {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}
@@ -374,7 +376,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
       {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
-      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={noJointQuote || unavailable ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
+      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={!current || priceCheck.error || noJointQuote || unavailable ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
     </>}
   </aside>;
 }
