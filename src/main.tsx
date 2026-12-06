@@ -137,9 +137,9 @@ function Portfolio({ session, initialBook }: { session: Session; initialBook: Bo
   const claimable = rows.reduce((sum, item) => sum + item.position.claimable, 0n);
   const visible = rows.filter(r => filter === 'All' || (filter === 'In progress' ? !r.market.outcome : filter === 'Claimable' ? r.position.claimable > 0n : !!r.market.outcome));
   const redeem = (id: bigint) => session.send('Redeem payout', sportsHub.address, encodeFunctionData({ abi: sportsHub.abi, functionName: 'redeem', args: [id] }));
-  return <section className="workspace"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
+  return <section className="workspace portfolio-page"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
-      <div className="panel wallet-summary"><span>Wallet balance</span><strong>{session.balance ? <Amount value={session.balance.balance} /> : 'Unavailable'}</strong></div>
+      <dl className="panel wallet-summary"><dt><Wallet size={17} /> Wallet balance</dt><dd>{session.balance ? <Amount value={session.balance.balance} /> : 'Unavailable'}</dd></dl>
       <BookPortfolio key={`${session.account}-${initialBook}`} account={session.account} session={session} initialBook={initialBook} />
       {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}

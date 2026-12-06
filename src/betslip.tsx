@@ -306,77 +306,79 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   }
   return <aside className="panel site-slip" id="site-slip" aria-label="Bet slip">
     <div className="ticket-top"><div className="section-label"><BrandMark /> {edit ? `Edit ticket #${edit.id}` : 'Bet slip'}</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
-    {edit && <p className="slip-note">Select the replacement picks and stake. A successful edit applies the original ticket’s Cashout offer. <button className="link-button" type="button" onClick={finishEdit}>Cancel edit</button></p>}
-    {notice && <p className="slip-notice" role="status">{notice} <a href={history}>My bets</a></p>}
-    {!picks.length ? <><p>Tap an available price to add a selection.</p>{!edit && <BookingTools close={() => setOpen(false)} />}</> : <>
-      {!edit && <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">
-        <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
-        <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={!canMultiple} aria-describedby={!canMultiple ? 'multiple-availability' : undefined}>Multiple</button>
-        <button aria-pressed={mode === 'system'} className={mode === 'system' ? 'selected' : ''} onClick={() => setMode('system')} disabled={!canSystem} title="System bets use picks from 3 to 15 different matches">System</button>
-      </div>}
-      {!edit && !canMultiple && <p className="slip-note" id="multiple-availability">Add a second selection to build a Multiple.</p>}
-      {edit && duplicates && <ErrorBox>Choose one selection per fixture when editing a ticket.</ErrorBox>}
-      {openQuoteIssues.length > 0 && <ErrorBox>
-        {openQuoteIssues.map(({ first, conflict }) => <span className="joint-quote-issue" key={first.fixtureId}>
-          <strong>{first.match}</strong>
-          {conflict.length ? <>These picks can’t all win together. {conflict.map(pick => pick.label).join(' + ')}.</> : 'Combined odds are unavailable for these picks. Individual odds are available.'}
-        </span>)}
-        Change the picks or <button className="link-button" onClick={() => setMode('singles')}>switch to Singles</button>.
-      </ErrorBox>}
-      <div className="slip-selection-tools"><span>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</span><button className="link-button" onClick={() => change([])}>Remove all</button></div>
-      <div className="slip-picks">{picks.map((pick, index) => {
-        const key = selectionKey(pick);
-        const live = current?.prices.get(key);
-        const closed = isUnavailable(pick);
-        const priceLabel = pick.live && !current ? (checkingPrices ? 'Checking…' : 'Unverified') : decimalOdds(pick.price);
-        return <div className="slip-pick" key={key}>
-          <div><strong>{pick.label}</strong><small>{pick.match}{pick.live ? ' · In-play' : ''}</small>
-            {conflictingPicks.has(key) && <small className="slip-conflict">Conflicts in this Multiple</small>}
-            {mode === 'singles' && stake > 0n ? <small>Stake <Amount value={singleStakes[index]} /></small> : null}</div>
-          <div><strong>{closed ? 'Closed' : priceLabel}</strong>
-            {live && live !== pick.price ? <small>Now {decimalOdds(live)}</small> : null}</div>
-          <button className="icon-button" type="button" aria-label={`Remove ${pick.label}`} onClick={() => remove(key)}><X size={15} /></button>
-        </div>;
-      })}</div>
-      {mode === 'singles' && picks.length > MAX_SINGLES && <ErrorBox>Place up to {MAX_SINGLES} Singles in one transaction.</ErrorBox>}
-      {priceCheck.error ? <ErrorBox>Couldn’t refresh prices. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
-      {oversizedGroup && <ErrorBox>Use up to {MAX_GROUP_PICKS} selections from one match in a Multiple.</ErrorBox>}
-      {needsJointQuote && matchGroups.some((group, index) => group.length > 1 && groups[index].price > 0) && <dl className="data-list joint-odds">{matchGroups.map((group, index) => group.length > 1 && groups[index].price > 0 && <div key={group[0].fixtureId}>
-        <dt>{group[0].match} · {group.length} picks</dt><dd>{decimalOdds(groups[index].price)}</dd>
-      </div>)}</dl>}
-      {changed && !priceCheck.error && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
-      {picks.some(pick => pick.live && isUnavailable(pick)) && <p>Waiting for fresh odds on one or more selections.</p>}
-      {picks.some(pick => !pick.live && isUnavailable(pick)) && <p>Remove selections that have closed or lost their price.</p>}
-      {mode === 'system' && <label className="system-options">System size <select value={systemSize} onChange={event => setSystemChoice(Number(event.target.value))}>
-        {Array.from({ length: picks.length - 2 }, (_, index) => index + 2).map(size => <option key={size} value={size}>
-          {size} of {picks.length} · {combinationCount(picks.length, size)} combinations
-        </option>)}
-      </select></label>}
-      {mode === 'singles' && picks.length > 1 && <div className="filter-tabs slip-stake-options" role="group" aria-label="Apply the stake">
-        <button className={stakeStyle === 'total' ? 'selected' : ''} aria-pressed={stakeStyle === 'total'} onClick={() => setStakeStyle('total')}>Total stake</button>
-        <button className={stakeStyle === 'each' ? 'selected' : ''} aria-pressed={stakeStyle === 'each'} onClick={() => setStakeStyle('each')}>Per selection</button>
-      </div>}
-      <div className="slip-stake-table">
-        <span>Type</span><span>Tickets</span><label htmlFor="book-stake">{mode === 'singles' && picks.length > 1 && stakeStyle === 'each' ? 'Stake per bet' : 'Total stake'}</label>
-        <strong>{mode === 'system' ? `${systemSize} of ${picks.length}` : mode === 'singles' ? 'Single' : 'Multiple'}</strong><strong>{mode === 'system' ? systems : mode === 'singles' ? picks.length : 1}</strong>
-        <input id="book-stake" className="amount-input" inputMode="decimal" placeholder="0.00" value={stakeInput} onChange={event => setStake(event.target.value)} />
-      </div>
-      <div className="quick-amounts">{[5, 10, 25, 50].map(amount => <button key={amount} onClick={() => setStake(String(amount))}>{amount}</button>)}</div>
-      <dl className="data-list">
-        {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : decimalOdds(combinedOdds(groups))}</dd></div>}
-        <div><dt>Total stake</dt><dd><Amount value={committed} /></dd></div>
-        {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : 'Unavailable'}</dd></div>
-          <div><dt>{credit > committed ? 'Returned to wallet' : 'From your wallet'}</dt><dd><Amount value={credit > committed ? credit - committed : requiredFunds} /></dd></div></>}
-        <div><dt>Potential win</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} to </> : null}<Amount value={expected} /></>}</dd></div>
-      </dl>
-      {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
-      {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}
-      {available !== undefined && requiredFunds > available && <p>Insufficient zUSDC. <a href="/faucet">Get test funds</a></p>}
-      {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
-      {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
-      <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
-      {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
-      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={!current || priceCheck.error || noJointQuote || unavailable ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
-    </>}
+    <div className="site-slip-body">
+      {edit && <p className="slip-note">Select the replacement picks and stake. A successful edit applies the original ticket’s Cashout offer. <button className="link-button" type="button" onClick={finishEdit}>Cancel edit</button></p>}
+      {notice && <p className="slip-notice" role="status">{notice} <a href={history}>My bets</a></p>}
+      {!picks.length ? <><p>Tap an available price to add a selection.</p>{!edit && <BookingTools close={() => setOpen(false)} />}</> : <>
+        {!edit && <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">
+          <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
+          <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={!canMultiple} aria-describedby={!canMultiple ? 'multiple-availability' : undefined}>Multiple</button>
+          <button aria-pressed={mode === 'system'} className={mode === 'system' ? 'selected' : ''} onClick={() => setMode('system')} disabled={!canSystem} title="System bets use picks from 3 to 15 different matches">System</button>
+        </div>}
+        {!edit && !canMultiple && <p className="slip-note" id="multiple-availability">Add a second selection to build a Multiple.</p>}
+        {edit && duplicates && <ErrorBox>Choose one selection per fixture when editing a ticket.</ErrorBox>}
+        {openQuoteIssues.length > 0 && <ErrorBox>
+          {openQuoteIssues.map(({ first, conflict }) => <span className="joint-quote-issue" key={first.fixtureId}>
+            <strong>{first.match}</strong>
+            {conflict.length ? <>These picks can’t all win together. {conflict.map(pick => pick.label).join(' + ')}.</> : 'Combined odds are unavailable for these picks. Individual odds are available.'}
+          </span>)}
+          Change the picks or <button className="link-button" onClick={() => setMode('singles')}>switch to Singles</button>.
+        </ErrorBox>}
+        <div className="slip-selection-tools"><span>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</span><button className="link-button" onClick={() => change([])}>Remove all</button></div>
+        <div className="slip-picks">{picks.map((pick, index) => {
+          const key = selectionKey(pick);
+          const live = current?.prices.get(key);
+          const closed = isUnavailable(pick);
+          const priceLabel = pick.live && !current ? (checkingPrices ? 'Checking…' : 'Unverified') : decimalOdds(pick.price);
+          return <div className="slip-pick" key={key}>
+            <div><strong>{pick.label}</strong><small>{pick.match}{pick.live ? ' · In-play' : ''}</small>
+              {conflictingPicks.has(key) && <small className="slip-conflict">Conflicts in this Multiple</small>}
+              {mode === 'singles' && stake > 0n ? <small>Stake <Amount value={singleStakes[index]} /></small> : null}</div>
+            <div><strong>{closed ? 'Closed' : priceLabel}</strong>
+              {live && live !== pick.price ? <small>Now {decimalOdds(live)}</small> : null}</div>
+            <button className="icon-button" type="button" aria-label={`Remove ${pick.label}`} onClick={() => remove(key)}><X size={15} /></button>
+          </div>;
+        })}</div>
+        {mode === 'singles' && picks.length > MAX_SINGLES && <ErrorBox>Place up to {MAX_SINGLES} Singles in one transaction.</ErrorBox>}
+        {priceCheck.error ? <ErrorBox>Couldn’t refresh prices. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
+        {oversizedGroup && <ErrorBox>Use up to {MAX_GROUP_PICKS} selections from one match in a Multiple.</ErrorBox>}
+        {needsJointQuote && matchGroups.some((group, index) => group.length > 1 && groups[index].price > 0) && <dl className="data-list joint-odds">{matchGroups.map((group, index) => group.length > 1 && groups[index].price > 0 && <div key={group[0].fixtureId}>
+          <dt>{group[0].match} · {group.length} picks</dt><dd>{decimalOdds(groups[index].price)}</dd>
+        </div>)}</dl>}
+        {changed && !priceCheck.error && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
+        {picks.some(pick => pick.live && isUnavailable(pick)) && <p>Waiting for fresh odds on one or more selections.</p>}
+        {picks.some(pick => !pick.live && isUnavailable(pick)) && <p>Remove selections that have closed or lost their price.</p>}
+        {mode === 'system' && <label className="system-options">System size <select value={systemSize} onChange={event => setSystemChoice(Number(event.target.value))}>
+          {Array.from({ length: picks.length - 2 }, (_, index) => index + 2).map(size => <option key={size} value={size}>
+            {size} of {picks.length} · {combinationCount(picks.length, size)} combinations
+          </option>)}
+        </select></label>}
+        {mode === 'singles' && picks.length > 1 && <div className="filter-tabs slip-stake-options" role="group" aria-label="Apply the stake">
+          <button className={stakeStyle === 'total' ? 'selected' : ''} aria-pressed={stakeStyle === 'total'} onClick={() => setStakeStyle('total')}>Total stake</button>
+          <button className={stakeStyle === 'each' ? 'selected' : ''} aria-pressed={stakeStyle === 'each'} onClick={() => setStakeStyle('each')}>Per selection</button>
+        </div>}
+        <div className="slip-stake-table">
+          <span>Type</span><span>Tickets</span><label htmlFor="book-stake">{mode === 'singles' && picks.length > 1 && stakeStyle === 'each' ? 'Stake per bet' : 'Total stake'}</label>
+          <strong>{mode === 'system' ? `${systemSize} of ${picks.length}` : mode === 'singles' ? 'Single' : 'Multiple'}</strong><strong>{mode === 'system' ? systems : mode === 'singles' ? picks.length : 1}</strong>
+          <input id="book-stake" className="amount-input" inputMode="decimal" placeholder="0.00" value={stakeInput} onChange={event => setStake(event.target.value)} />
+        </div>
+        <div className="quick-amounts">{[5, 10, 25, 50].map(amount => <button key={amount} onClick={() => setStake(String(amount))}>{amount}</button>)}</div>
+        <dl className="data-list">
+          {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : decimalOdds(combinedOdds(groups))}</dd></div>}
+          <div><dt>Total stake</dt><dd><Amount value={committed} /></dd></div>
+          {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : 'Unavailable'}</dd></div>
+            <div><dt>{credit > committed ? 'Returned to wallet' : 'From your wallet'}</dt><dd><Amount value={credit > committed ? credit - committed : requiredFunds} /></dd></div></>}
+          <div><dt>Potential win</dt><dd>{checkingPrices ? 'Checking…' : noJointQuote ? 'Unavailable' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} to </> : null}<Amount value={expected} /></>}</dd></div>
+        </dl>
+        {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
+        {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}
+        {available !== undefined && requiredFunds > available && <p>Insufficient zUSDC. <a href="/faucet">Get test funds</a></p>}
+        {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
+        {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
+        <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
+        {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
+        {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={!current || priceCheck.error || noJointQuote || unavailable ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
+      </>}
+    </div>
   </aside>;
 }

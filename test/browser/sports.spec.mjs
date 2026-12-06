@@ -330,7 +330,7 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
 });
 
 test('mobile slip remembers picks across fixtures and quotes an uncapped Multiple', async ({ page }) => {
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 320, height: 620 });
   await page.goto('/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
   await page.goto('/sports/3');
@@ -344,6 +344,13 @@ test('mobile slip remembers picks across fixtures and quotes an uncapped Multipl
   await expect(slip.getByText('8.00', { exact: true })).toBeVisible();
   await expect(slip.getByText('800 zUSDC')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+  const body = slip.locator('.site-slip-body');
+  expect(await body.evaluate(el => el.scrollHeight > el.clientHeight)).toBeTruthy();
+  const close = slip.getByRole('button', { name: 'Close bet slip' });
+  const before = await close.boundingBox();
+  await body.evaluate(el => { el.scrollTop = el.scrollHeight; });
+  expect(await close.boundingBox()).toEqual(before);
+  await expect(close).toBeInViewport();
   await expect(page.locator('header .brand-mark')).toBeVisible();
 });
 
@@ -397,10 +404,12 @@ test('System and compatible same-match Multiple selections can be placed on-chai
     await page.goto(`/booking/${code}`);
   };
   await copied('Multiple · Same match');
-  await expect(page.locator('main')).toContainText('Multiple · 2 selections');
+  await expect(page.locator('.booking-header').getByRole('heading', { name: 'Multiple', exact: true })).toBeVisible();
+  await expect(page.locator('.booking-header')).toContainText('2 selections');
   await expect(page.locator('.booking-pick')).toHaveCount(2);
   await copied('System · 2 of 3');
-  await expect(page.locator('main')).toContainText('System 2 of 3 · 3 selections');
+  await expect(page.locator('.booking-header').getByRole('heading', { name: 'System 2 of 3' })).toBeVisible();
+  await expect(page.locator('.booking-header')).toContainText('3 selections');
   await expect(page.locator('.booking-pick')).toHaveCount(3);
 });
 
@@ -655,7 +664,13 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   const views = page.getByRole('group', { name: 'Bet history status' });
   await views.getByRole('button', { name: 'Claimable' }).click();
   await expect(page.locator('.book-history-entry')).toHaveCount(1);
-  await expect(page.locator('.claimable-total')).toContainText('2 zUSDC');
+  const totals = page.locator('.claimable-total');
+  await expect(totals).toContainText('Wins on this page');
+  await expect(totals).toContainText('2 zUSDC');
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const [filtersBox, summaryBox] = await Promise.all([views.boundingBox(), totals.boundingBox()]);
+  expect(summaryBox.y).toBeGreaterThanOrEqual(filtersBox.y + filtersBox.height);
   await views.getByRole('button', { name: 'All', exact: true }).click();
   await page.getByRole('button', { name: 'Claim all wins' }).click();
   await expect.poll(() => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(992_000_000n);
@@ -673,6 +688,8 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   await send(hub, signer, 'certifyFixture', [newMatch, newerRules, 2, 0, 0, keccak256(stringToHex('voided fixture refund'))]);
   await views.getByRole('button', { name: 'Claimable' }).click();
   const refundable = page.locator('.book-history-entry').first();
+  await expect(totals).toContainText('Refunds on this page');
+  await expect(totals).not.toContainText('Wins on this page');
   await expect(refundable.locator('dt').filter({ hasText: /^Refund$/ })).toBeVisible();
   await refundable.getByRole('button', { name: 'Claim refund' }).click();
   await expect.poll(() => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(993_000_000n);
@@ -912,7 +929,8 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   await slip.getByRole('button', { name: 'Multiple', exact: true }).click();
   await slip.getByRole('button', { name: 'Book bet' }).click();
   await page.goto(await slip.getByLabel('Booking link').inputValue());
-  await expect(page.locator('main')).toContainText('Multiple · 2 selections');
+  await expect(page.locator('.booking-header').getByRole('heading', { name: 'Multiple', exact: true })).toBeVisible();
+  await expect(page.locator('.booking-header')).toContainText('2 selections');
   await expect(page.locator('.booking-pick').filter({ hasText: 'Union FC to win' })).toContainText('In-play');
   await page.getByRole('button', { name: 'Replace current slip' }).click();
   await slip.locator('#book-stake').fill('10');

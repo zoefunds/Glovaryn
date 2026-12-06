@@ -61,12 +61,12 @@ export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: 
   }
 
   return <section className="book-history">
-    <div className="section-heading"><h2>Bet history</h2>
+    <div className="section-heading history-heading"><h2>Bet history</h2>
       <button className="primary" type="button" disabled={!session.ready || session.busy || findingWins} onClick={claimWins}>
         {findingWins && !session.busy ? 'Checking wins' : 'Claim all wins'} <ArrowUpRight size={15} />
       </button>
     </div>
-    {claimMessage && <p role="status" className="muted">{claimMessage}</p>}
+    {claimMessage && <p role="status" className="history-feedback">{claimMessage}</p>}
     {bookKinds.length > 1 && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
       {bookKinds.map(kind => <button type="button" className={kind === book ? 'selected' : ''} key={kind} aria-pressed={kind === book}
         onClick={() => setBook(kind)}>{bookLabel[kind]}</button>)}
@@ -98,13 +98,18 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
 
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
+  let wins = 0n;
+  let refunds = 0n;
   for (const ticket of data?.tickets ?? []) {
     const key = ticket.legs.length === 1 && !ticket.groups.some(group => group.length > 1) ? `fixture-${ticket.legs[0].fixtureId}` : `ticket-${ticket.id}`;
     const existing = groups.get(key);
     if (existing) existing.push(ticket);
     else groups.set(key, [ticket]);
+    if (canClaimTicket(ticket)) {
+      if (ticket.result === 1) wins += ticket.amount;
+      else refunds += ticket.amount;
+    }
   }
-  const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (canClaimTicket(bet) ? bet.amount : 0n), 0n);
   const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: matchPath(fixture.id) }
     : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
 
@@ -114,10 +119,15 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   }
 
   return <>
-    {claimable > 0n && <p className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></p>}
-    <div className="filter-tabs ticket-views" role="group" aria-label="Bet history status">
-      {ticketViews.map(item => <button type="button" key={item} className={view === item ? 'selected' : ''} aria-pressed={view === item}
-        onClick={() => { setView(item); navigate([firstPage]); }}>{item}</button>)}
+    <div className="history-toolbar">
+      <div className="filter-tabs history-filters" role="group" aria-label="Bet history status">
+        {ticketViews.map(item => <button type="button" key={item} className={view === item ? 'selected' : ''} aria-pressed={view === item}
+          onClick={() => { setView(item); navigate([firstPage]); }}>{item}</button>)}
+      </div>
+      {(wins > 0n || refunds > 0n) && <dl className="claimable-total">
+        {wins > 0n && <div><dt>Wins on this page</dt><dd><Amount value={wins} /></dd></div>}
+        {refunds > 0n && <div><dt>Refunds on this page</dt><dd><Amount value={refunds} /></dd></div>}
+      </dl>}
     </div>
     {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
@@ -148,12 +158,14 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
               <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
             {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
           </dl>
-          <div className="history-status"><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
-            {ticket.result === 3 && canClaimTicket(ticket) && <button className="primary" onClick={() => refund(ticket.id)} disabled={!session.ready || session.busy}>
-              Claim refund <ArrowUpRight size={15} /></button>}
-            {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
-              onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
-            {data?.sameRegistry && <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />}
+          <div className="history-status" data-result={ticket.result}><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
+            <div className="history-actions">
+              {ticket.result === 3 && canClaimTicket(ticket) && <button className="primary" onClick={() => refund(ticket.id)} disabled={!session.ready || session.busy}>
+                Claim refund <ArrowUpRight size={15} /></button>}
+              {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
+                onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
+              {data?.sameRegistry && <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />}
+            </div>
           </div>
           {cashoutId === ticket.id && !ticket.result && <CashoutPanel
             key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
