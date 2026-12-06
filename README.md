@@ -43,6 +43,8 @@ Placed tickets also have a **Copy booking code** action in My bets. A ticket cod
 
 Public pre-match odds supply the listed results and goal totals where available. Glovaryn models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
 
+First-half result and goal-total prices open before kickoff when the match feed has full play-by-play coverage. GenLayer independently verifies the first-half score after full time and the hosted relay certifies it on LitVM. [First-half testnet trace](docs/testnet-settlement-trace.md#atlético-vs-betis-on-december-6-2026)
+
 My bets offers full and partial pre-match Cashout for eligible Singles and cross-fixture Multiples. Cashout uses the latest posted pre-match price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction.
 
 ## Deployment and operation
