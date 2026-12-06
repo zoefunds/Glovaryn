@@ -94,7 +94,7 @@ export function SportsBoard({ session }: { session: Session }) {
       <MatchPitch fixture={featured} now={session.now} error={Boolean(query.error)} />
     </section>
     <section id="match-board" className="board" aria-labelledby="board-heading">
-      <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div><div className="board-count"><b>{query.data?.count.toString() ?? '—'}</b> registered fixtures</div></div>
+      <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div>{query.data && <div className="board-count"><b>{query.data.count.toString()}</b> registered fixtures</div>}</div>
       <div className="toolbar">
         <div className="filter-tabs" role="group" aria-label="Fixture status">{fixtureFilters.map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => { setFilter(item); setPage(0); }} aria-pressed={filter === item}>{item}</button>)}</div>
         <div className="filter-inputs">
@@ -124,7 +124,7 @@ export function SportsBoard({ session }: { session: Session }) {
             return <button className={active ? 'odd chosen' : 'odd'} key={resultShort[index]} disabled={price === 0}
               aria-label={`${fixture.home} vs ${fixture.away} ${resultNames[index]} ${price ? decimalOdds(price) : 'unpriced'}`}
               aria-pressed={active} onClick={() => slip.toggle(pick)}>
-              <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : '—'}</strong>
+              <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : 'N/A'}</strong>
             </button>;
           })}</div>}
           <a className="card-footer" href={`#/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>

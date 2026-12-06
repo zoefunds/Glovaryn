@@ -56,7 +56,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
         <option value={TICKET_UNITS}>{retired ? 'All remaining' : 'Full ticket'}</option>
         {canPartial && [2500, 5000, 7500].map(value => <option key={value} value={value}>{value / 100}% of remaining</option>)}
       </select></label>
-      <div><span>Cashout offer</span><strong>{amount > 0n ? <Amount value={amount} /> : '—'}</strong></div>
+      <div><span>Cashout offer</span><strong>{amount > 0n ? <Amount value={amount} /> : quote.error || quote.data ? 'Unavailable' : 'Checking…'}</strong></div>
     </div>
     {quote.error ? <ErrorBox>Cashout quote could not be refreshed. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox>
       : !quote.data ? <p role="status">Checking current odds…</p>

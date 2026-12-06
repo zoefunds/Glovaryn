@@ -128,7 +128,7 @@ function Faucet({ session }: { session: Session }) {
     <div className="page-intro"><span className="section-label"><BrandMark /> Test funds</span><h1>zUSDC faucet</h1><p>Claim test zUSDC to take positions on LiteForge. Each wallet can claim once every 72 hours.</p></div>
     <section className="panel faucet-panel">
       <div className="faucet-amount"><span className="faucet-coin"><Droplets size={34} /></span><div><p>Per claim</p><strong>1,000 <small>zUSDC</small></strong></div></div>
-      <dl className="data-list"><div><dt>Wallet balance</dt><dd>{session.balance ? <Amount value={session.balance.balance} /> : '—'}</dd></div><div><dt>Eligibility</dt><dd>{!session.account ? 'Connect wallet' : !session.balance ? 'Checking' : eligible ? 'Available now' : readyAt > session.now ? net.duration(readyAt - session.now) : 'Awaiting chain confirmation'}</dd></div></dl>
+      <dl className="data-list"><div><dt>Wallet balance</dt><dd>{session.balance ? <Amount value={session.balance.balance} /> : 'Unavailable'}</dd></div><div><dt>Eligibility</dt><dd>{!session.account ? 'Connect wallet' : !session.balance ? 'Checking' : eligible ? 'Available now' : readyAt > session.now ? net.duration(readyAt - session.now) : 'Awaiting chain confirmation'}</dd></div></dl>
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!eligible || session.busy || session.balance?.gas === 0n} onClick={() => session.send('Claim zUSDC', net.token.address, encodeFunctionData({ abi: net.token.abi, functionName: 'claim' }))}>Claim 1,000 zUSDC <ArrowRight size={17} /></button>}
       <p className="muted">Transactions use zkLTC for gas. <a href="https://faucet.testnet.liteforge.zeeve.net/" target="_blank" rel="noreferrer">Get zkLTC <ExternalLink size={12} /></a></p>
       <a className="text-link" href={`${net.explorer}/address/${net.token.address}`} target="_blank" rel="noreferrer">Current zUSDC contract <ExternalLink size={12} /></a>
@@ -172,7 +172,7 @@ function Portfolio({ session, initialBook }: { session: Session; initialBook: Bo
   const redeem = (id: bigint) => session.send('Redeem payout', sportsHub.address, encodeFunctionData({ abi: sportsHub.abi, functionName: 'redeem', args: [id] }));
   return <section className="workspace"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
-      <div className="panel wallet-summary"><span>Wallet balance</span><strong>{session.balance ? <Amount value={session.balance.balance} /> : '—'}</strong></div>
+      <div className="panel wallet-summary"><span>Wallet balance</span><strong>{session.balance ? <Amount value={session.balance.balance} /> : 'Unavailable'}</strong></div>
       <BookPortfolio key={`${session.account}-${initialBook}`} account={session.account} session={session} initialBook={initialBook} />
       {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}

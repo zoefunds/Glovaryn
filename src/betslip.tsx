@@ -358,11 +358,11 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       </div>
       <div className="quick-amounts">{[5, 10, 25, 50].map(amount => <button key={amount} onClick={() => setStake(String(amount))}>{amount}</button>)}</div>
       <dl className="data-list">
-        {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{noJointQuote ? '—' : decimalOdds(combinedOdds(groups))}</dd></div>}
+        {mode === 'multiple' && <div><dt>Combined odds</dt><dd>{noJointQuote ? 'Unavailable' : decimalOdds(combinedOdds(groups))}</dd></div>}
         <div><dt>Total stake</dt><dd><Amount value={committed} /></dd></div>
-        {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : '—'}</dd></div>
+        {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : 'Unavailable'}</dd></div>
           <div><dt>{credit > committed ? 'Returned to wallet' : 'From your wallet'}</dt><dd><Amount value={credit > committed ? credit - committed : requiredFunds} /></dd></div></>}
-        <div><dt>Potential win</dt><dd>{noJointQuote ? '—' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} – </> : null}<Amount value={expected} /></>}</dd></div>
+        <div><dt>Potential win</dt><dd>{noJointQuote ? 'Unavailable' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} to </> : null}<Amount value={expected} /></>}</dd></div>
       </dl>
       {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
       {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}

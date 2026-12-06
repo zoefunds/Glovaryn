@@ -34,7 +34,8 @@ test('the current deployment rejects an earlier booking and starts with an empty
     fixtureId: '1', selection: 100, price: 2000000, label: 'Earlier pick', match: 'Earlier match', kickoff: 1900000000,
   }])));
   await page.goto('/');
-  await expect(page).toHaveTitle('Glovaryn — Football sportsbook');
+  await expect(page).toHaveTitle('Glovaryn Football Sportsbook');
+  await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Glovaryn Football Sportsbook');
   const mark = page.getByRole('link', { name: 'Glovaryn home' }).first().locator('img');
   await expect(mark).toHaveAttribute('src', '/brand/glovaryn-mark.webp');
   await expect.poll(() => mark.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
@@ -393,7 +394,8 @@ test('a missing joint price is explained without marking compatible picks as a c
   const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for these picks.' });
   await expect(issue).toContainText('Eastgate vs Forest Athletic');
   await expect(issue).not.toContainText('can’t all win');
-  await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('—');
+  await expect(slip.getByText('Combined odds', { exact: true }).locator('..').locator('dd')).toHaveText('Unavailable');
+  await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('Unavailable');
 });
 
 test('Claimable finds a payout behind newer open bets and moves it to Settled after claiming', async ({ page }) => {
