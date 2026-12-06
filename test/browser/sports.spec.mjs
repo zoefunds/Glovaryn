@@ -992,6 +992,7 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
   async function send(contract, account, functionName, args) {
     const hash = await wallet.writeContract({ ...contract, account, functionName, args });
     expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+    return hash;
   }
   try {
     await send(hub, registrar, 'registerFixture', [0, 16401n, kickoff, 42, 77, 'Orchard FC', 'Seaside']);
@@ -1039,13 +1040,15 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
     await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 5400n - now.timestamp)] });
     await client.request({ method: 'evm_mine', params: [] });
     const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
-    await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('period browser regulation'))]);
+    const regulationHash = await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('period browser regulation'))]);
     expect(await client.readContract({ ...period, functionName: 'currentGrade', args: [1n] })).toEqual([0, 0n]);
     const halfTimeHash = keccak256(stringToHex('period browser half time'));
-    await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
+    const firstHalfCertification = await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
     await page.goto(`${staged}/sports/${id}`);
-    const evidence = page.getByRole('region', { name: 'Settlement' }).getByRole('link', { name: '1–0 certified' });
-    await expect(evidence).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
+    const evidence = page.getByRole('region', { name: 'Settlement' });
+    await expect(evidence.getByRole('link', { name: '1–0 certified' })).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
+    await expect(evidence.getByRole('link', { name: 'View LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${regulationHash}$`));
+    await expect(evidence.getByRole('link', { name: 'View first-half LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${firstHalfCertification}$`));
     await page.goto(`${staged}/portfolio`);
     await page.getByRole('button', { name: 'Claimable', exact: true }).click();
     await page.getByRole('button', { name: 'Claim all wins' }).click();

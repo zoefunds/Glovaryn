@@ -3,13 +3,14 @@ import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, 
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
-import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
+import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, sportsHub, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
 import { decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
 import { OddsHistory } from './odds-history';
+import { readSettlementReceipt } from './settlement-receipts';
 import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 
@@ -260,11 +261,28 @@ function Settlement({ fixture, tracker, session }: {
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
       <div><dt>GenLayer</dt><dd>{decision.error && !fixture.result ? 'Unable to refresh score' : result}</dd></div>
       <div><dt>LitVM</dt><dd>{litvm}</dd></div>
+      {fixture.result !== 0 && <div><dt>LitVM receipt</dt><dd><SettlementReceipt certificate={{
+        address: sportsHub.address, fixtureId: fixture.id, resolutionTx: fixture.resolutionTx, result: fixture.result,
+        home: fixture.homeGoals, away: fixture.awayGoals,
+      }} label="View LitVM certification" /></dd></div>}
       {halfTime.data && <div><dt>Half-time score</dt><dd><a className="text-link" href={`${studioExplorer}/tx/${halfTime.data.transaction}`} target="_blank" rel="noreferrer">
-        {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}</dl>
+        {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}
+      {halfTime.data && <div><dt>Half-time LitVM receipt</dt><dd><SettlementReceipt certificate={{
+        address: halfTime.data.address, fixtureId: fixture.id, resolutionTx: halfTime.data.transaction, regulationTx: fixture.resolutionTx,
+        home: halfTime.data.home, away: halfTime.data.away,
+      }} label="View first-half LitVM certification" /></dd></div>}</dl>
     {fixture.result !== 0 && <><p><a className="text-link" href="/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
       <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a></>}
   </section>;
+}
+
+function SettlementReceipt({ certificate, label }: { certificate: Parameters<typeof readSettlementReceipt>[0]; label: string }) {
+  const [retry, setRetry] = useState(0);
+  const receipt = useQuery(`${certificate.address}-${certificate.fixtureId}-${certificate.resolutionTx}`,
+    () => readSettlementReceipt(certificate), retry);
+  if (receipt.data) return <a className="text-link" href={`${explorer}/tx/${receipt.data}`} target="_blank" rel="noreferrer">{label} <ExternalLink size={13} /></a>;
+  if (receipt.error) return <button className="link-button" onClick={() => setRetry(count => count + 1)}>Retry receipt lookup</button>;
+  return <span className="muted">Looking up receipt…</span>;
 }
 
 function ActivityFeed({ market, session }: { market: Market; session: Session }) {

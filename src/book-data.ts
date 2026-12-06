@@ -26,7 +26,7 @@ export const firstHalfMarketsAvailable = Boolean(halfTimeResults);
 export async function readHalfTimeResult(id: bigint) {
   if (!halfTimeResults) return;
   const [transaction, home, away] = await rpcClient.readContract({ ...halfTimeResults, functionName: 'scores', args: [id] });
-  if (transaction !== zeroHash) return { transaction, home, away };
+  if (transaction !== zeroHash) return { address: halfTimeResults.address, transaction, home, away };
 }
 
 const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK;
