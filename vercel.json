@@ -26,6 +26,10 @@
     "api/settle-fixture.mjs": {
       "maxDuration": 120,
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+    },
+    "api/release-losses.mjs": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-reserve-sweep", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     }
   },
   "crons": [

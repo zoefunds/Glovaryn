@@ -4,6 +4,7 @@ pragma solidity 0.8.28;
 import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SportsHub} from "../contracts/SportsHub.sol";
 import {Sportsbook} from "../contracts/Sportsbook.sol";
+import {LossSettlement} from "../contracts/LossSettlement.sol";
 import {ZUSD} from "../contracts/ZUSD.sol";
 
 interface BookVm {
@@ -102,6 +103,79 @@ contract SportsbookTest {
         require(book.freeReserve() == 700e6);
         vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 701e6, 700e6));
         book.withdrawReserve(701e6);
+    }
+
+    function testBatchReleasesLossesAcrossWalletsAndLeavesOtherTicketsClaimable() public {
+        LossSettlement keeper = new LossSettlement();
+        Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
+        for (uint160 i; i < 128; ++i) {
+            address bettor = address(uint160(0x1000) + i);
+            vm.prank(bettor);
+            token.claim();
+            vm.prank(bettor);
+            token.approve(address(book), 1e6);
+            // Four groups contain losses, wins, refunds and unresolved tickets.
+            uint16 pick = i % 4 == 0 ? 101 : 100;
+            uint64 fixture = i % 4 < 2 ? 1 : i % 4 == 2 ? 2 : 3;
+            selection[0] = Sportsbook.Leg(fixture, pick, book.price(fixture, pick));
+            vm.prank(bettor);
+            book.placeSingles(selection, 1e6, false);
+        }
+
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 2, 1);
+        _score(2, SportsHub.Result.Void, 0, 0);
+        uint256 balance = token.balanceOf(address(book));
+        uint256 reserved = book.reserved();
+        uint256 available = book.freeReserve();
+        uint256[] memory page = new uint256[](16);
+        require(keeper.findLosses(book, 1, page.length) == 0x1111);
+        for (uint256 offset; offset < 128; offset += page.length) {
+            for (uint256 i; i < page.length; ++i) page[i] = offset + i + 1;
+            keeper.release(book, page);
+        }
+
+        uint256 released = 32 * uint256(book.price(1, 101));
+        for (uint256 i; i < 128; ++i) {
+            (, Sportsbook.Grade grade,,, uint256 payout) = book.bets(i + 1);
+            require(grade == (i % 4 == 0 ? Sportsbook.Grade.Lost : Sportsbook.Grade.Pending) && payout == 0);
+            require(token.balanceOf(address(uint160(0x1000) + uint160(i))) == 999e6);
+        }
+        require(token.balanceOf(address(book)) == balance && book.reserved() == reserved - released);
+        require(book.freeReserve() == available + released);
+        require(keeper.findLosses(book, 1, page.length) == 0);
+
+        page[0] = 1;
+        page[1] = 1280;
+        keeper.release(book, page);
+        require(book.freeReserve() == available + released);
+        book.settle(2);
+        book.settle(3);
+        require(token.balanceOf(address(0x1001)) == 1001e6 && token.balanceOf(address(0x1002)) == 1000e6);
+    }
+
+    function testBatchFindsTheLastLosingLegInTheLargestMultiple() public {
+        LossSettlement keeper = new LossSettlement();
+        Sportsbook.Leg[] memory legs = new Sportsbook.Leg[](50);
+        for (uint64 id = 1; id <= 50; ++id) {
+            if (id > 3) {
+                vm.prank(REGISTRAR);
+                registry.registerFixture(0, id, KICKOFF, 42, 77,
+                    "ABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKLMNOPQRSTUVWXYZABCDEFGHIJKL",
+                    "abcdefghijklmnopqrstuvwxyzabcdefghijklmnopqrstuvwxyzabcdefghijkl");
+            }
+            _prices(id, 1_010_000);
+            legs[id - 1] = Sportsbook.Leg(id, 100, 1_010_000);
+        }
+        vm.prank(PLAYER);
+        book.placeMultiple(legs, 1e6);
+        vm.warp(KICKOFF + 2 hours);
+        _score(50, SportsHub.Result.Complete, 0, 1);
+        require(keeper.findLosses(book, 1, 1) == 1);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = 1;
+        keeper.release(book, ids);
+        require(book.reserved() == 0 && book.freeReserve() == 1001e6 && token.balanceOf(PLAYER) == 999e6);
     }
 
     function testSinglesRejectOpposingOutcomesInTheSameMarket() public {

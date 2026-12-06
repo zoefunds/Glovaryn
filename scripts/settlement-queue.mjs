@@ -5,12 +5,34 @@ import { pricingContract } from './fixture-pricing.mjs';
 import { scheduleInPlay } from './in-play-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
+import { reserveBooks } from './reserve-sweep.mjs';
 
 export const queue = new QueueClient({ region: queueRegion });
 export const settlementTopic = 'glovaryn-fixture-settlement';
 export const pricingTopic = 'glovaryn-fixture-prices';
+export const reserveTopic = 'glovaryn-reserve-sweep';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
 const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
+const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
+
+export async function scheduleReserveSweep(registry) {
+  if (!process.env.RESERVE_SWEEP_KEY) return;
+  const books = registry ? reserveBooks.filter(book => book.registry.toLowerCase() === registry.toLowerCase()) : reserveBooks;
+  const now = Math.floor(Date.now() / 1000);
+  const slot = Math.floor(now / 60);
+  for (const book of books) {
+    const job = { address: book.address, slot };
+    await queue.send(reserveTopic, job, {
+      idempotencyKey: reserveKey(job),
+      delaySeconds: (slot + 1) * 60 - now + 5,
+      retentionSeconds: settlementWindow,
+    });
+  }
+}
+
+export async function continueReserveSweep(job, destination = queue) {
+  await destination.send(reserveTopic, job, { idempotencyKey: reserveKey(job), retentionSeconds: settlementWindow });
+}
 
 export async function handOffPriceCheck(job, destination) {
   const checkpoint = job.checkpoint ?? `handoff-${Math.floor(Date.now() / 60_000)}`;
