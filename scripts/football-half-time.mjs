@@ -1,11 +1,18 @@
+import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { isSuccessful } from 'genlayer-js';
 import { TransactionHashVariant } from 'genlayer-js/types';
-import { isAddressEqual } from 'viem';
+import { decodeFunctionData, isAddressEqual, parseAbi, parseEventLogs } from 'viem';
 import { matchesResolution } from './settlement-core.mjs';
 
 export const halfTimeMethod = 'resolve_half_time';
 export const halfTimeView = 'half_time_score';
+export const halfTimeResultsAbi = parseAbi([
+  'function sports() view returns (address)',
+  'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
+  'function certify(uint256 id, bytes32 rules, uint8 homeHalf, uint8 awayHalf, uint8 homeFinal, uint8 awayFinal, bytes32 resolutionTx)',
+  'event HalfTimeCertified(uint256 indexed fixtureId, bytes32 indexed resolutionTx, bytes32 regulationTx, uint8 homeGoals, uint8 awayGoals)',
+]);
 
 export function halfTimeResolverCode() {
   const shared = readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url), 'utf8');
@@ -25,4 +32,22 @@ export async function verifiedHalfTimeScore(client, address, args, receipt) {
   const [kickoff, halfHome, halfAway, home, away] = evidence.split('|').map(BigInt);
   if (kickoff !== BigInt(args[4]) || halfHome > home || halfAway > away) throw new Error('Inconsistent finalized half-time evidence.');
   return { halfTime: [Number(halfHome), Number(halfAway)], regulation: [Number(home), Number(away)] };
+}
+
+export async function verifyHalfTimeCertificate(client, results, receipt, signer, args, regulationTx) {
+  assert.equal(receipt.status, 'success');
+  const [fixtureId, , homeGoals, awayGoals, , , resolutionTx] = args;
+  const [transaction, stored] = await Promise.all([
+    client.getTransaction({ hash: receipt.transactionHash }),
+    client.readContract({ ...results, functionName: 'scores', args: [fixtureId] }),
+  ]);
+  assert.ok(transaction.to && isAddressEqual(transaction.to, results.address) && isAddressEqual(transaction.from, signer));
+  const call = decodeFunctionData({ abi: results.abi, data: transaction.input });
+  assert.equal(call.functionName, 'certify');
+  assert.deepEqual([...call.args], args);
+  const logs = parseEventLogs({ abi: results.abi, eventName: 'HalfTimeCertified',
+    logs: receipt.logs.filter(event => isAddressEqual(event.address, results.address)) });
+  assert.equal(logs.length, 1);
+  assert.deepEqual(logs[0].args, { fixtureId, resolutionTx, regulationTx, homeGoals, awayGoals });
+  assert.deepEqual(stored, [resolutionTx, homeGoals, awayGoals]);
 }

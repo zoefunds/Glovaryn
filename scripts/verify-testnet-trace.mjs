@@ -1,20 +1,27 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
+import halfTimeResultsDeployment from '../deployments/half-time-results.json' with { type: 'json' };
+import halfTimeResolverDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
+import multiBookClaimsDeployment from '../deployments/multi-book-win-claims.json' with { type: 'json' };
 import winClaimsDeployment from '../deployments/win-claims.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
+import { halfTimeResultsAbi, verifiedHalfTimeScore, verifyHalfTimeCertificate } from './football-half-time.mjs';
 import { publicClient as litvm } from './litvm.mjs';
 import { fixtureArgs, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
 if (!process.argv[2]) throw new Error('Usage: node scripts/verify-testnet-trace.mjs <manifest.json>');
 const trace = JSON.parse(await readFile(process.argv[2], 'utf8'));
+const halfTimeMarket = trace.market === 'half-time-result';
+assert.ok(trace.market === undefined || halfTimeMarket, 'Unsupported market in testnet trace');
 const book = {
   address: trace.sportsbook,
   abi: parseAbi([
     'function sports() view returns (address)',
+    'function halfTimeResults() view returns (address)',
     'function token() view returns (address)',
     'function freeReserve() view returns (uint256)',
     'function publisher() view returns (address)',
@@ -32,6 +39,9 @@ const book = {
 const hub = { address: trace.registry, abi: registryAbi };
 const lossSettlement = { address: lossDeployment.address, abi: parseAbi(['function release(address sportsbook,uint256[] ids)']) };
 const winClaims = { address: winClaimsDeployment.address, abi: parseAbi(['function claimWins(address sportsbook,uint256[] ids) returns (uint256 claimed)']) };
+const multiBookClaims = { address: multiBookClaimsDeployment.address,
+  abi: parseAbi(['function claimAcrossBooks((address sportsbook,uint256[] ids)[] books) returns (uint256 claimed)']) };
+const halfTimeResults = { address: halfTimeResultsDeployment.address, abi: halfTimeResultsAbi };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
 const token = { address: trace.token, abi: [transfer, ...parseAbi([
@@ -114,6 +124,10 @@ async function verifyPlacement(placement, fixture, funded, live) {
   assert.equal(legs.length, 1);
   assert.equal(legs[0].fixtureId, id);
   assert.equal(legs[0].selection, placement.selection);
+  if (halfTimeMarket) {
+    assert.ok([800, 801, 802].includes(placement.selection), 'Expected a first-half result selection');
+    assert.equal(legs[0].price, placement.price);
+  }
   const paid = getEvent(receipt, token, 'Transfer');
   const placed = getEvent(receipt, book, 'BetPlaced');
   assert.ok(isAddressEqual(paid.from, trace.bettor) && isAddressEqual(paid.to, book.address));
@@ -156,7 +170,7 @@ async function verifyBettorFunding(placements) {
 }
 
 async function verifyCompletion(fixture, placements) {
-  const { certification, claim, claimMethod, ticketId, refunds, lossReleases } = trace.completion;
+  const { certification, claim, claimMethod, ticketId, refunds, lossReleases, halfTime } = trace.completion;
   const [rules, signer, earliestResult] = await Promise.all([
     litvm.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
     litvm.readContract({ ...hub, functionName: 'settlementSigner' }),
@@ -187,6 +201,7 @@ async function verifyCompletion(fixture, placements) {
     ...(appealDeadline > 0n ? { studioAppealDeadline: utc(appealDeadline) } : {}),
     certification, certifiedAt: utc(timestamp), certificationBlock: String(relay.receipt.blockNumber) };
   if (refunds) {
+    assert.equal(halfTime, undefined, 'A voided fixture settles from the regulation certificate');
     assert.deepEqual(refunds.map(refund => refund.ticketId).toSorted(), placements.map(placement => placement.id).toSorted());
     const verifiedRefunds = [];
     for (const refund of refunds) {
@@ -195,12 +210,37 @@ async function verifyCompletion(fixture, placements) {
     return { ...claimProof, result: 'void', refunds: verifiedRefunds };
   }
 
+  assert.equal(Boolean(halfTime), halfTimeMarket, 'Expected a first-half certificate for a first-half ticket');
+  const period = halfTime ? await verifyHalfTime(halfTime, fixture, rules, signer, relay.receipt, client) : undefined;
+  const [gradeHome, gradeAway] = period?.score ?? [home, away];
+  const base = period ? 800 : 100;
+  const settlementBlock = period ? BigInt(period.certificationBlock) : relay.receipt.blockNumber;
   const winner = placements.find(placement => placement.id === ticketId);
-  assert.equal(winner?.selection, home > away ? 100 : home === away ? 101 : 102);
+  assert.equal(winner?.selection, base + (gradeHome > gradeAway ? 0 : gradeHome === gradeAway ? 1 : 2));
   return { ...claimProof, result: 'full time', score: [home, away],
-    ...await verifyClaim({ claim, claimMethod, ticketId }, placements, relay.receipt.blockNumber, 1),
+    ...(period ? { halfTime: period } : {}),
+    ...await verifyClaim({ claim, claimMethod, ticketId }, placements, settlementBlock, 1),
     ...(lossReleases ? { lossReleases: await verifyLossReleases(lossReleases, placements.filter(ticket => ticket.id !== ticketId),
-      relay.receipt.blockNumber) } : {}) };
+      settlementBlock) } : {}) };
+}
+
+async function verifyHalfTime({ studio: studioHash, certification }, fixture, rules, signer, regulation, client) {
+  assert.equal(halfTimeResolverDeployment.chainId, trace.studioChainId);
+  const [receipt, decision] = await Promise.all([
+    litvm.getTransactionReceipt({ hash: certification }),
+    client.getTransaction({ hash: studioHash }),
+  ]);
+  const scores = await verifiedHalfTimeScore(client, halfTimeResolverDeployment.resolver.address, fixtureArgs(hub.address, id, fixture), decision);
+  assert.deepEqual(scores.regulation, [fixture.homeGoals, fixture.awayGoals]);
+  assert.ok(receipt.blockNumber > regulation.blockNumber || receipt.blockNumber === regulation.blockNumber &&
+    receipt.transactionIndex > regulation.transactionIndex, 'Half time must be certified after regulation');
+  await verifyHalfTimeCertificate(litvm, halfTimeResults, receipt, signer, [id, rules, ...scores.halfTime, ...scores.regulation, studioHash], fixture.resolutionTx);
+  const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
+  const deadline = decision.consensus_history?.latestDecision?.appealDeadline;
+  const appealDeadline = /^\d+$/.test(String(deadline)) ? BigInt(deadline) : 0n;
+  assert.ok(timestamp >= appealDeadline, 'Half-time certification must follow the Studio appeal window');
+  return { studio: studioHash, finalization: decision.statusName, certification, certifiedAt: utc(timestamp),
+    certificationBlock: String(receipt.blockNumber), score: scores.halfTime };
 }
 
 async function verifyLossReleases(hashes, losingTickets, certificationBlock) {
@@ -234,11 +274,16 @@ async function verifyLossReleases(hashes, losingTickets, certificationBlock) {
 }
 
 async function verifyClaim({ claim, claimMethod = 'settle', ticketId }, placements, certificationBlock, grade) {
-  assert.ok(claimMethod === 'settle' || claimMethod === 'claimWins' && grade === 1);
-  const batch = claimMethod === 'claimWins';
-  const payout = await transaction(claim, batch ? winClaims : book, claimMethod);
+  const batch = { claimWins: winClaims, claimAcrossBooks: multiBookClaims }[claimMethod];
+  assert.ok(claimMethod === 'settle' || batch && grade === 1);
+  const payout = await transaction(claim, batch ?? book, claimMethod);
   assert.ok(isAddressEqual(payout.tx.from, trace.bettor));
-  if (batch) {
+  if (claimMethod === 'claimAcrossBooks') {
+    assert.equal(multiBookClaimsDeployment.chainId, trace.liteForgeChainId);
+    const [single, extra] = payout.args[0];
+    assert.ok(single && !extra && isAddressEqual(single.sportsbook, book.address));
+    assert.deepEqual(single.ids, [BigInt(ticketId)]);
+  } else if (claimMethod === 'claimWins') {
     assert.equal(winClaimsDeployment.chainId, trace.liteForgeChainId);
     assert.ok(isAddressEqual(payout.args[0], book.address));
     assert.deepEqual(payout.args[1], [BigInt(ticketId)]);
@@ -272,6 +317,13 @@ const [registry, currency, fixture, funded, currentFreeReserve] = await Promise.
 assert.ok(isAddressEqual(registry, hub.address) && isAddressEqual(currency, token.address));
 assert.equal(fixture.eventId, BigInt(trace.eventId));
 assert.equal(fixture.kickoff, BigInt(trace.kickoff));
+if (halfTimeMarket) {
+  assert.equal(halfTimeResultsDeployment.chainId, chainId);
+  assert.ok(isAddressEqual(halfTimeResultsDeployment.registry, hub.address));
+  const reference = await litvm.readContract({ ...book, functionName: 'halfTimeResults' });
+  assert.ok(isAddressEqual(reference, halfTimeResults.address));
+  assert.equal(trace.inPlayQuote, undefined, 'First-half prices are published before kickoff');
+}
 const live = trace.inPlayQuote ? await verifyLiveQuote(fixture, funded) : undefined;
 const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded, live)));
 const bettorFunding = trace.faucetClaim && trace.stakeApproval ? await verifyBettorFunding(placements) : undefined;

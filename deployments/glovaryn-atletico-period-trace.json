@@ -1,0 +1,39 @@
+{
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "market": "half-time-result",
+  "fixtureId": "12",
+  "fixture": "Atlético vs Betis",
+  "eventId": "401882784",
+  "kickoff": "1796587200",
+  "sportsbook": "0x69699b16e4fdfd3b2b7ab1f89b51b6e4789f5a2d",
+  "sportsbookDeployment": "0x1d265115842a264c24d610ae278840abfef779e8560fea6096e9a48a9f91a39a",
+  "registry": "0x1569be82c90551a4917ddf9ee313e8236a3f0512",
+  "token": "0x5b15a8b6c7bd8c3fb104332a61da2a5912290794",
+  "resolver": "0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a",
+  "reserveFunding": "0xd952329bebd1cd886ba54860ec2a77a91d05f8e4fe8bb334c5c18bead1443e60",
+  "freeReserveAtFunding": "30000000",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "faucetClaim": "0xa17949da8b5937f94b2662f65e1e06fe0a28b6c24f078e754213b1c78a73c4d2",
+  "stakeApproval": "0x182a425950a6a0f1e422ac40b679c7eef5c7046796c2f277989d36e0b39b6686",
+  "placements": [
+    {
+      "id": "1",
+      "selection": 800,
+      "price": 2005850,
+      "transaction": "0x1d9f2c911c0feac60c9b02fb916c4911738afb034283d94fc0ffc8d40465b16a"
+    },
+    {
+      "id": "2",
+      "selection": 801,
+      "price": 2502116,
+      "transaction": "0xe2850ec447a24d4f806193041c474a05f4a91294db261136361f240d73c31ed7"
+    },
+    {
+      "id": "3",
+      "selection": 802,
+      "price": 5468133,
+      "transaction": "0xc38276f8d89272ef1c54d4b5becf130935d65d23b147ce3160fbadbcb092e252"
+    }
+  ]
+}

@@ -1,10 +1,10 @@
 import assert from 'node:assert/strict';
-import { decodeFunctionData, encodeFunctionData, isAddressEqual, isHash, keccak256, parseEventLogs, zeroHash } from 'viem';
+import { encodeFunctionData, isAddressEqual, isHash, keccak256, zeroHash } from 'viem';
 import deployment from '../deployments/half-time-results.json' with { type: 'json' };
 import studioDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
-import { verifiedHalfTimeScore } from './football-half-time.mjs';
-import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
+import { halfTimeResultsAbi, verifiedHalfTimeScore, verifyHalfTimeCertificate } from './football-half-time.mjs';
+import { chain, publicClient, walletFor } from './litvm.mjs';
 import { fixtureArgs } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
@@ -17,7 +17,7 @@ if (id >= 2n ** 256n || await publicClient.getChainId() !== chain.id || deployme
   throw new Error('Invalid fixture ID or network.');
 }
 const hub = { address: deployment.registry, abi: registryAbi };
-const results = { address: deployment.address, abi: artifact('HalfTimeResults').abi };
+const results = { address: deployment.address, abi: halfTimeResultsAbi };
 const [fixture, rules, signer, reference, client] = await Promise.all([
   publicClient.readContract({ ...hub, functionName: 'fixture', args: [id] }),
   publicClient.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
@@ -47,15 +47,5 @@ if (!hash) {
   if (await publicClient.sendRawTransaction({ serializedTransaction: signed }) !== hash) throw new Error('Unexpected certification hash.');
 }
 const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 60000 });
-const transaction = await publicClient.getTransaction({ hash });
-assert.ok(transaction.to && isAddressEqual(transaction.to, results.address) && isAddressEqual(transaction.from, signer));
-assert.equal(receipt.status, 'success');
-const call = decodeFunctionData({ abi: results.abi, data: transaction.input });
-assert.equal(call.functionName, 'certify');
-assert.deepEqual([...call.args], expected);
-const [log, extraLog] = parseEventLogs({ abi: results.abi, eventName: 'HalfTimeCertified',
-  logs: receipt.logs.filter(event => isAddressEqual(event.address, results.address)) });
-assert.ok(log && !extraLog);
-assert.deepEqual(log.args, { fixtureId: id, resolutionTx: studioHash.toLowerCase(), regulationTx: fixture.resolutionTx, homeGoals: halfTime[0], awayGoals: halfTime[1] });
-assert.deepEqual(await publicClient.readContract({ ...results, functionName: 'scores', args: [id] }), [studioHash.toLowerCase(), ...halfTime]);
+await verifyHalfTimeCertificate(publicClient, results, receipt, signer, expected, fixture.resolutionTx);
 console.log(JSON.stringify({ fixture: `${fixture.home} vs ${fixture.away}`, studio: studioHash, certification: hash, regulationResolution: fixture.resolutionTx, halfTime, regulation }, null, 2));
