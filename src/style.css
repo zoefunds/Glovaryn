@@ -422,6 +422,7 @@ select { padding: 0 8px; font-size: 13px; }
 .wallet-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
 .wallet-summary span, .claimable-total { color: var(--mute); font-size: 13px; }
 .wallet-summary strong, .claimable-total strong { color: var(--accent); }
+.ticket-views { margin-bottom: 12px; }
 .history-group { margin-top: 10px; padding: 0; }
 .history-group-header { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
 .history-group-header h3 { margin: 0; font-size: 16px; }

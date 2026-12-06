@@ -1,18 +1,29 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { encodeFunctionData } from 'viem';
-import { decimalOdds, gradeNames, readMyTickets, sportsbook, TICKET_UNITS } from './book-data';
+import { canClaimTicket, decimalOdds, gradeNames, readMyTickets, sportsbook, ticketViews, TICKET_UNITS, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixture, legLabel } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { dateLabel, errorMessage } from './network';
 
-export function BookPortfolio({ session }: { session: Session }) {
-  const [page, setPage] = useState(0);
+const firstPage = { offset: 0n };
+const emptyText: Record<TicketView, string> = {
+  All: 'No tickets on this page',
+  Open: 'No open bets on this page',
+  Claimable: 'No claimable payouts on this page',
+  Settled: 'No settled bets on this page',
+};
+
+export function BookPortfolio({ session, account }: { session: Session; account: NonNullable<Session['account']> }) {
+  const [view, setView] = useState<TicketView>('All');
+  const [cursors, setCursors] = useState<TicketCursor[]>([firstPage]);
   const [cashoutId, setCashoutId] = useState<bigint>();
-  const query = useQuery(`fixed-tickets-${session.account}-${page}`, async () => {
-    const result = await readMyTickets(session.account, page);
+  const [retry, setRetry] = useState(0);
+  const cursor = cursors[cursors.length - 1];
+  const query = useQuery(`fixed-tickets-${account}-${view}-${cursor.offset}-${cursor.total}`, async () => {
+    const result = await readMyTickets(account, cursor, view);
     const ids = [...new Set(result.tickets.flatMap(ticket => ticket.legs.map(leg => leg.fixtureId)))];
     const fixtures = new Map<bigint, Awaited<ReturnType<typeof readFixture>>>();
     for (let i = 0; i < ids.length; i += 24) {
@@ -20,7 +31,7 @@ export function BookPortfolio({ session }: { session: Session }) {
       for (const fixture of rows) fixtures.set(fixture.id, fixture);
     }
     return { ...result, fixtures };
-  }, session.refresh, 30000);
+  }, session.refresh + retry, 30000);
   const settle = (id: bigint) => session.send('Settle ticket', sportsbook.address,
     encodeFunctionData({ abi: sportsbook.abi, functionName: 'settle', args: [id] }));
   const data = query.data;
@@ -31,14 +42,24 @@ export function BookPortfolio({ session }: { session: Session }) {
     if (existing) existing.push(ticket);
     else groups.set(key, [ticket]);
   }
-  const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (bet.grade ? 0n : bet.amount), 0n);
+  const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (canClaimTicket(bet) ? bet.amount : 0n), 0n);
+
+  function navigate(pages: TicketCursor[]) {
+    setCashoutId(undefined);
+    setCursors(pages);
+  }
 
   return <section className="book-history"><div className="section-heading"><h2>Bet history</h2>
     {claimable > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></span>}
   </div>
-    {query.error ? <ErrorBox>{errorMessage(query.error)}</ErrorBox> : null}
+    <div className="filter-tabs ticket-views" role="group" aria-label="Bet history status">
+      {ticketViews.map(item => <button type="button" key={item} className={view === item ? 'selected' : ''} aria-pressed={view === item}
+        onClick={() => { setView(item); navigate([firstPage]); }}>{item}</button>)}
+    </div>
+    {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
-    {query.data && !query.data.tickets.length && <Empty title="No fixed-odds bets yet"><a className="text-link" href="#/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
+    {data?.count === 0n && <Empty title="No fixed-odds bets yet"><a className="text-link" href="#/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
+    {data && data.count > 0n && !data.tickets.length && <Empty title={emptyText[view]} />}
     {[...groups].map(([key, tickets]) => {
       const first = tickets[0];
       const fixture = key.startsWith('fixture-') ? data?.fixtures.get(first.legs[0].fixtureId) : undefined;
@@ -64,7 +85,7 @@ export function BookPortfolio({ session }: { session: Session }) {
             {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
           </dl>
           <div className="history-status"><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
-            {ticket.amount > 0n && !ticket.grade && <button className="primary" onClick={() => settle(ticket.id)} disabled={!session.ready || session.busy}>
+            {canClaimTicket(ticket) && <button className="primary" onClick={() => settle(ticket.id)} disabled={!session.ready || session.busy}>
               Receive payout <ArrowUpRight size={15} /></button>}
             {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
               onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
@@ -75,6 +96,12 @@ export function BookPortfolio({ session }: { session: Session }) {
         </div>)}
       </article>;
     })}
-    {query.data && (page > 0 || query.data.count > 8n) && <div className="pagination"><button className="secondary" disabled={page === 0} onClick={() => setPage(page - 1)}>Previous</button><span>Page {page + 1}</span><button className="secondary" disabled={query.data.count <= BigInt(page + 1) * 8n} onClick={() => setPage(page + 1)}>Next</button></div>}
+    {data && (cursors.length > 1 || data.next) && <div className="pagination">
+      <button className="secondary" disabled={cursors.length === 1} onClick={() => navigate(cursors.slice(0, -1))}>Previous</button>
+      <span>Page {cursors.length}</span>
+      <button className="secondary" disabled={!data.next} onClick={() => { if (data.next) navigate([...cursors, data.next]); }}>
+        {data.tickets.length ? 'Next' : 'Continue search'}
+      </button>
+    </div>}
   </section>;
 }

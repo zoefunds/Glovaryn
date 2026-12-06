@@ -323,3 +323,47 @@ test('a missing joint price is explained without marking compatible picks as a c
   await expect(issue).not.toContainText('can’t all win');
   await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('—');
 });
+
+test('Claimable finds a payout behind newer open bets and moves it to Settled after claiming', async ({ page }) => {
+  const [, registrar, signer, , , , , bettor] = await wallet.getAddresses();
+  const fixtureCount = await client.readContract({ ...hub, functionName: 'fixtureCount' });
+  const oldMatch = fixtureCount + 1n;
+  const newMatch = fixtureCount + 2n;
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const price = 2_000_000;
+  const newer = [100, 201, 202, 203, 204, 205, 300, 400, 500].map(selection => ({ selection, price }));
+  async function send(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+
+  await send(hub, registrar, 'registerFixture', [0, 10101n, kickoff, 101, 102, 'Harbor FC', 'Northbridge']);
+  await send(hub, registrar, 'registerFixture', [0, 10102n, kickoff + 86400n, 103, 104, 'Westport', 'Kingsgate']);
+  await send(book, registrar, 'publishPrices', [oldMatch, [{ selection: 100, price }]]);
+  await send(book, registrar, 'publishPrices', [newMatch, newer]);
+  await send(token, bettor, 'claim', []);
+  await send(token, bettor, 'approve', [book.address, 10_000_000n]);
+  await send(book, bettor, 'placeSingles', [[{ fixtureId: oldMatch, selection: 100, price }], 1_000_000n, false]);
+  await send(book, bettor, 'placeSingles', [newer.map(offer => ({ fixtureId: newMatch, ...offer })), 1_000_000n, false]);
+  const beforeResult = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 7200n - beforeResult.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [oldMatch] });
+  await send(hub, signer, 'certifyFixture', [oldMatch, rules, 1, 2, 1, keccak256(stringToHex('older eligible payout'))]);
+
+  await connectTestWallet(page, bettor);
+  await page.goto('/#/portfolio');
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await expect(page.locator('.book-history-entry')).toHaveCount(8);
+  await expect(page.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
+  const views = page.getByRole('group', { name: 'Bet history status' });
+  await views.getByRole('button', { name: 'Claimable' }).click();
+  await expect(page.locator('.book-history-entry')).toHaveCount(1);
+  await expect(page.locator('.claimable-total')).toContainText('2 zUSDC');
+  await page.getByRole('button', { name: 'Receive payout' }).click();
+  await expect(page.getByRole('heading', { name: 'No claimable payouts on this page' })).toBeVisible();
+  await views.getByRole('button', { name: 'Settled' }).click();
+  await expect(page.locator('.book-history-entry')).toHaveCount(1);
+  await expect(page.locator('.book-history-entry')).toContainText('Paid');
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(992_000_000n);
+});

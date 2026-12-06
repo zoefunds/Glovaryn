@@ -187,20 +187,57 @@ export function readCashoutQuote(id: bigint, fraction: number) {
   return rpcClient.readContract({ ...sportsbook, functionName: 'cashoutQuote', args: [id, fraction] });
 }
 
-export async function readMyTickets(account?: Address, page = 0) {
-  if (!account) return { count: 0n, tickets: [] };
+export const ticketViews = ['All', 'Open', 'Claimable', 'Settled'] as const;
+export type TicketView = typeof ticketViews[number];
+export type TicketCursor = { offset: bigint; total?: bigint };
+const ticketPageSize = 8;
+const ticketSearchSize = 32n;
+
+export const canClaimTicket = (ticket: { amount: bigint; grade: number }) => ticket.amount > 0n && ticket.grade === 0;
+
+function matchesTicketView(view: TicketView, ticket: { grade: number; result: number; amount: bigint }) {
+  if (view === 'Open') return ticket.result === 0;
+  if (view === 'Claimable') return canClaimTicket(ticket);
+  if (view === 'Settled') return ticket.result !== 0 && !canClaimTicket(ticket);
+  return true;
+}
+
+export async function readMyTickets(account: Address, cursor: TicketCursor, view: TicketView) {
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
-  const [count, ids, tickets] = await rpcClient.readContract({
-    ...sportsbook, functionName: 'myBets', args: [account, BigInt(page * 8), 8n], blockNumber,
+  const readPage = (offset: bigint, size: bigint) => rpcClient.readContract({
+    ...sportsbook, functionName: 'myBets', args: [account, offset, size], blockNumber,
   });
-  const rows = await Promise.all(ids.map(async (id, index) => {
-    const [[legs, size, groups], [result, amount, cashout]] = await Promise.all([
-      rpcClient.readContract({ ...sportsbook, functionName: 'ticketDetails', args: [id], blockNumber }),
-      rpcClient.readContract({ ...sportsbook, functionName: 'ticketOutcome', args: [id], blockNumber }),
-    ]);
-    return { id, ...tickets[index], legs, size, groups, result, amount, cashout };
+  let newer = 0n;
+  if (cursor.total !== undefined) {
+    const [currentTotal] = await readPage(0n, 0n);
+    if (currentTotal > cursor.total) newer = currentTotal - cursor.total;
+  }
+  const [count, ids, entries] = await readPage(cursor.offset + newer, view === 'All' ? BigInt(ticketPageSize) : ticketSearchSize);
+  const matches = [];
+  let scanned = 0;
+  while (scanned < ids.length && matches.length < ticketPageSize) {
+    const batch = ids.slice(scanned, scanned + ticketPageSize);
+    const outcomes = await Promise.all(batch.map((id, index) => {
+      if ((view === 'Open' || view === 'Claimable') && entries[scanned + index].grade !== 0) return undefined;
+      return rpcClient.readContract({ ...sportsbook, functionName: 'ticketOutcome', args: [id], blockNumber });
+    }));
+    for (const outcome of outcomes) {
+      const index = scanned++;
+      if (!outcome) continue;
+      const [result, amount, cashout] = outcome;
+      const ticket = { id: ids[index], ...entries[index], result, amount, cashout };
+      if (matchesTicketView(view, ticket)) matches.push(ticket);
+      if (matches.length === ticketPageSize) break;
+    }
+  }
+  const tickets = await Promise.all(matches.map(async ticket => {
+    const [legs, size, groups] = await rpcClient.readContract({ ...sportsbook, functionName: 'ticketDetails', args: [ticket.id], blockNumber });
+    return { ...ticket, legs, size, groups };
   }));
-  return { count, tickets: rows };
+  const total = count - newer;
+  const offset = cursor.offset + BigInt(scanned);
+  const next: TicketCursor | undefined = offset < total ? { offset, total } : undefined;
+  return { count, tickets, next };
 }
 
 export const gradeNames = ['Open', 'Won', 'Lost', 'Void', 'Cashed out'] as const;
