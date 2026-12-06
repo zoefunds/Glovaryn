@@ -8,6 +8,7 @@ import { BetTicket } from './ticket';
 import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
+import { useMatchTracker } from './live-match';
 import { OddsHistory } from './odds-history';
 import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { activeCompetitionCount } from '../shared/football-competitions.mjs';
@@ -64,6 +65,7 @@ export function SportsBoard({ session }: { session: Session }) {
   const playing = ordered.find(({ fixture }) => !fixture.result && session.now >= Number(fixture.kickoff) &&
     session.now < Number(fixture.kickoff) + 3 * 3600);
   const featured = playing?.fixture ?? open?.fixture ?? ordered.at(-1)?.fixture;
+  const tracker = useMatchTracker(featured, session.now);
   const terms = searchText(search.trim()).split(/\s+/);
   const matches = ordered.filter(({ fixture: f, day: fixtureDay, search: name }) => {
     const status = fixturePhase(f, session.now);
@@ -92,7 +94,7 @@ export function SportsBoard({ session }: { session: Session }) {
         <p>Tap the odds to add a selection. Place Singles, build a Multiple, or split one zUSDC stake across System combinations.</p>
         <div className="hero-actions"><a className="primary" href="#match-board" onClick={event => { event.preventDefault(); document.getElementById('match-board')?.scrollIntoView({ behavior: 'smooth' }); }}>Browse fixtures <ArrowDownRight size={17} /></a><a className="secondary" href="/faucet">Get test funds <ArrowRight size={16} /></a></div>
       </div>
-      <MatchPitch fixture={featured} now={session.now} error={Boolean(query.error)} />
+      <MatchPitch fixture={featured} tracker={tracker} error={Boolean(query.error)} />
     </section>
     <section id="match-board" className="board" aria-labelledby="board-heading">
       <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div>{query.data && <div className="board-count"><b>{query.data.count.toString()}</b> registered fixtures</div>}</div>
@@ -148,14 +150,19 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const [retry, setRetry] = useState(0);
   const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
+  const tracker = useMatchTracker(fixture, session.now);
+  const matchPhase = tracker.match?.state;
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
-  const inPlay = inPlayWindow(fixture, session.now);
+  const inPlay = inPlayWindow(fixture, session.now) && (matchPhase === undefined || matchPhase === 'in');
   const earlierEdit = inPlay && slip.kind === 'prematch';
   const offers = useQuery(`listed-odds-${slip.kind}-${inPlay}-${fixture.id}`, () => earlierEdit ? Promise.resolve(undefined) : readMarketOffers(fixture.id, slip.kind, inPlay), session.refresh + retry,
     inPlay && !earlierEdit ? 8000 : upcoming ? 30000 : 0);
   const live = offers.data?.live;
-  const canBet = inPlay ? Boolean(live?.open && live.until > session.now) : upcoming;
-  const marketStatus = inPlay ? canBet ? 'In play' : 'Waiting for in-play odds' : fixturePhase(fixture, session.now);
+  const canBet = inPlay ? Boolean(live?.open && live.until > session.now)
+    : upcoming && (matchPhase === undefined || matchPhase === 'pre');
+  const marketStatus = inPlay ? canBet ? 'In play' : 'Waiting for in-play odds'
+    : matchPhase === 'in' ? 'Match in progress' : matchPhase === 'paused' ? 'Match paused'
+      : matchPhase === 'void' ? 'Awaiting void confirmation' : fixturePhase(fixture, session.now);
   const legacy = useQuery(`legacy-${fixture.id}-${selected}`, async () => {
     if (selected === undefined) return;
     const offer = await readOffer(selected);
@@ -209,27 +216,36 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
           {!inPlay && families.has(2) && <p className="muted">Glovaryn models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
         <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} />
-        <MatchPitch fixture={fixture} now={session.now} standalone />
-        <Settlement fixture={fixture} session={session} />
+        <MatchPitch fixture={fixture} tracker={tracker} standalone />
+        <Settlement fixture={fixture} tracker={tracker} session={session} />
         {legacy.data && <ActivityFeed market={legacy.data} session={session} />}
       </div>
       {legacy.data ? <BetTicket market={legacy.data} fixture={fixture} key={`${selected}-${session.account}`} session={session} title={legacy.data.legs.map(leg => legLabel(leg, fixture)).join(' + ')} /> : null}
     </div>
   </div>;
 }
-function Settlement({ fixture, session }: { fixture: Fixture; session: Session }) {
+function Settlement({ fixture, tracker, session }: {
+  fixture: Fixture; tracker: ReturnType<typeof useMatchTracker>; session: Session;
+}) {
   const ready = session.now >= Number(fixture.kickoff) + 5400;
-  const checking = ready && !fixture.result;
+  const phase = tracker.match?.state;
+  const providerFinal = phase === 'post' || phase === 'void';
+  const checking = ready && !fixture.result && (providerFinal || !tracker.watching || tracker.delayed && !phase);
   const decision = useQuery(`football-score-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
   const awaitingCertification = Boolean(decision.data && !fixture.result);
   const delay = useQuery(`certification-delay-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay() : Promise.resolve(undefined), session.refresh);
   const opens = delay.data === undefined ? undefined : fixture.kickoff + delay.data;
   const litvm = fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} certified` : fixture.result === 2 ? 'Void certified'
-    : opens !== undefined && Number(opens) > session.now ? `Certification opens ${dateLabel(opens)}` : 'Awaiting settlement';
-  return <section className="panel evidence-panel"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
+    : opens !== undefined && Number(opens) > session.now ? `Certification opens ${dateLabel(opens)}`
+      : awaitingCertification ? 'Waiting for certification' : 'Waiting for GenLayer';
+  const result = fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} finalized` : fixture.result === 2 ? 'Void finalized'
+    : decision.data?.status === 1 ? `${decision.data.home}–${decision.data.away} finalized` : decision.data?.status === 2 ? 'Void finalized'
+      : phase === 'void' ? 'Checking reported void' : phase === 'post' ? 'Checking full-time result'
+        : tracker.delayed && !phase ? 'Waiting for match feed' : 'Awaiting full time';
+  return <section className="panel evidence-panel" aria-label="Settlement"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
     <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. A certified void refunds all stakes. An unresolved match becomes refundable after seven days.</p>
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
-      <div><dt>GenLayer</dt><dd>{fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} finalized` : fixture.result === 2 ? 'Void finalized' : decision.error ? 'Unable to refresh score' : decision.data?.status === 1 ? `${decision.data.home}–${decision.data.away} finalized` : decision.data?.status === 2 ? 'Void finalized' : ready ? 'Waiting for finalized score' : 'Awaiting full time'}</dd></div>
+      <div><dt>GenLayer</dt><dd>{decision.error && !fixture.result ? 'Unable to refresh score' : result}</dd></div>
       <div><dt>LitVM</dt><dd>{litvm}</dd></div></dl>
     {fixture.result !== 0 && <><p><a className="text-link" href="/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
       <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a></>}

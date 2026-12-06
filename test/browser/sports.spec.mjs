@@ -1,5 +1,7 @@
 import { expect, test } from '@playwright/test';
-import { createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, stringToHex, toFunctionSelector } from 'viem';
+import { bytesToHex, createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, stringToHex, toFunctionSelector } from 'viem';
+import { abi as studioAbi } from 'genlayer-js';
+import { studioDevnet } from 'genlayer-js/chains';
 import { artifact } from '../../scripts/litvm.mjs';
 import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 import { syncPrematchPrices } from '../../scripts/fixture-pricing.mjs';
@@ -395,31 +397,64 @@ test('club crests stay compact on the match board at desktop and mobile widths',
   await expect(crest).toHaveCSS('height', '34px');
 });
 
-test('live tracker depicts reported marker locations and score', async ({ page }) => {
-  const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
-  const latest = await client.getBlock();
-  await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 600n - latest.timestamp)] });
-  await client.request({ method: 'evm_mine', params: [] });
-  await page.route('**/match-feed/eng.1/10002', route =>
-    route.fulfill({
-      json: {
-        header: { id: '10002', league: { slug: 'eng.1' }, competitions: [{
-          status: { type: { state: 'in', shortDetail: "10'" } },
-          competitors: [
-            { homeAway: 'home', team: { id: '103' }, score: '1' },
-            { homeAway: 'away', team: { id: '104' }, score: '0' },
-          ],
-        }] },
-        keyEvents: [{ id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
-          team: { id: '103' }, fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 }],
-      },
-    }));
-  await page.goto('/sports/2');
-  const tracker = page.getByRole('region', { name: 'Match tracker' });
-  await expect(tracker).toContainText('LIVE MATCH TRACKER');
-  await expect(tracker).toContainText('1 : 0');
-  await expect(tracker).toContainText('Goal');
-  await expect(tracker.locator('.incident-origin')).toHaveAttribute('style', /left: 88%;/);
+test('tracker keeps a late live match out of settlement and distinguishes an abandoned match', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  try {
+    const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
+    const latest = await client.getBlock();
+    await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 5500n - latest.timestamp)] });
+    await client.request({ method: 'evm_mine', params: [] });
+    let status = { name: 'STATUS_SECOND_HALF', state: 'in', shortDetail: "84'" };
+    let studioReads = 0;
+    await page.clock.install();
+    await page.route(studioDevnet.rpcUrls.default.http[0], async route => {
+      studioReads += 1;
+      await route.fulfill({ json: { jsonrpc: '2.0', id: route.request().postDataJSON().id, result: bytesToHex(studioAbi.calldata.encode('')) } });
+    });
+    await page.route('**/match-feed/eng.1/10002', route =>
+      route.fulfill({
+        json: {
+          header: { id: '10002', league: { slug: 'eng.1' }, competitions: [{
+            status: { type: status },
+            competitors: [
+              { homeAway: 'home', team: { id: '103' }, score: '1' },
+              { homeAway: 'away', team: { id: '104' }, score: '0' },
+            ],
+          }] },
+          keyEvents: [{ id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
+            team: { id: '103' }, fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 }],
+        },
+      }));
+    await page.goto('/sports/2');
+    const tracker = page.getByRole('region', { name: 'Match tracker' });
+    await expect(tracker).toContainText('LIVE MATCH TRACKER');
+    await expect(tracker).toContainText('1 : 0');
+    await expect(tracker).toContainText('Goal');
+    await expect(tracker.locator('.incident-origin')).toHaveAttribute('style', /left: 88%;/);
+    const settlement = page.getByRole('region', { name: 'Settlement' });
+    await expect(settlement).toContainText('Awaiting full time');
+    expect(studioReads).toBe(0);
+    await page.clock.fastForward(125_000);
+    await expect(tracker).toContainText('Feed delayed');
+    await expect(tracker).toContainText("84'");
+    await expect(settlement).toContainText('Awaiting full time');
+    expect(studioReads).toBe(0);
+
+    status = { name: 'STATUS_ABANDONED', state: 'post', shortDetail: 'ABN' };
+    await page.reload();
+    await expect(tracker).toContainText('Abandoned');
+    await expect(tracker).not.toContainText('Full time');
+    await expect(settlement).toContainText('Checking reported void');
+    await expect.poll(() => studioReads).toBe(1);
+
+    status = { name: 'STATUS_FULL_TIME', state: 'post', shortDetail: 'FT', completed: true };
+    await page.reload();
+    await expect(tracker).toContainText('Full time');
+    await expect(settlement).toContainText('Checking full-time result');
+    await expect.poll(() => studioReads).toBe(2);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
 });
 
 test('desktop bet slip stays in its right column while the fixture scrolls', async ({ page }) => {
