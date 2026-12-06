@@ -26,7 +26,7 @@ const book = {
     'function freeReserve() view returns (uint256)',
     'function publisher() view returns (address)',
     'function depositReserve(uint256 amount)',
-    'function placeSingles((uint64 fixtureId,uint16 selection,uint32 price)[] legs,uint128 amount,bool splitTotal) returns (uint256[])',
+    'function placeSingles((uint64 fixtureId,uint16 selection,uint32 price)[] legs,uint128 amount,bool splitTotal)',
     'function publishLivePrices(uint64 fixtureId,uint64 observedAt,uint16 elapsed,uint8 homeGoals,uint8 awayGoals,(uint16 selection,uint32 price)[] offers,(uint16 home,uint16 away) remainingGoals)',
     'function settle(uint256 id)',
     'function currentGrade(uint256 id) view returns (uint8 grade,uint256 payout)',
