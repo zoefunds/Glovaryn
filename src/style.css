@@ -538,12 +538,12 @@ select { padding: 0 8px; font-size: 13px; }
 .match-commentary-list button:hover, .match-commentary-list button[aria-pressed="true"] { background: #b7f9cc12; }
 .match-commentary-list time, .highlight-replay { color: var(--accent); font: 11px var(--mono); white-space: nowrap; }
 .match-commentary-list li[data-side="away"] time { color: #dad9ff; }
-.match-commentary-list li[data-kind="goal"] strong { color: var(--accent); }
+.match-commentary-list li[data-kind^="goal"] strong { color: var(--accent); }
 .match-commentary-list small { display: block; margin-top: 3px; color: var(--mute); line-height: 1.35; overflow-wrap: anywhere; }
 @container (min-width: 680px) {
   .live-match-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
   .match-commentary { display: flex; flex-direction: column; min-height: 0; }
-  .match-commentary-list { flex: 1; max-height: 300px; }
+  .match-commentary-list { flex: 1; max-height: none; min-height: 160px; contain: size; }
 }
 @media (prefers-reduced-motion: reduce) { .incident-motion, .incident-target, .pitch-player { animation: none; } }
 

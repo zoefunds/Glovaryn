@@ -17,7 +17,10 @@ function resultOf(match, fixture) {
   const status = match.status?.type;
   const kickoff = Date.parse(match.date) / 1000;
   if (!status || !Number.isSafeInteger(kickoff) || !/(?:Z|[+-]\d{2}:?\d{2})$/i.test(match.date)) return null;
-  if (voidStatuses.has(status.name) || BigInt(kickoff) !== fixture.kickoff) return { kickoff, kind: 'void', phase: 'void', home: 0, away: 0 };
+  if (voidStatuses.has(status.name) || BigInt(kickoff) !== fixture.kickoff) {
+    const phase = status.name === 'STATUS_CANCELLED' ? 'STATUS_CANCELED' : voidStatuses.has(status.name) ? status.name : 'RESCHEDULED';
+    return { kickoff, kind: 'void', phase, home: 0, away: 0 };
+  }
   if (!finalStatuses.has(status.name) || status.state !== 'post' || status.completed !== true ||
       ![home.score, away.score].every(validScore)) return null;
   const shootout = [home.shootoutScore, away.shootoutScore];
@@ -81,7 +84,7 @@ export async function confirmedFootballResult(fixture, fetcher = fetch, { includ
         second.away !== awayFinal || second.penalties !== reported.penalties) return null;
     if (homePeriods && awayPeriods && (!corroboratesPeriods(second.homeTeam, homeFinal, phase, homePeriods) ||
         !corroboratesPeriods(second.awayTeam, awayFinal, phase, awayPeriods))) return null;
-    return { kickoff, kind, home, away };
+    return { kickoff, kind, home, away, ...(kind === 'void' ? { reason: phase } : {}) };
   }
   return null;
 }

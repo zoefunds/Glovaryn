@@ -240,10 +240,10 @@ function Settlement({ fixture, tracker, session }: {
       : awaitingCertification ? 'Waiting for certification' : 'Waiting for GenLayer';
   const result = fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} finalized` : fixture.result === 2 ? 'Void finalized'
     : decision.data?.status === 1 ? `${decision.data.home}–${decision.data.away} finalized` : decision.data?.status === 2 ? 'Void finalized'
-      : phase === 'void' ? 'Checking reported void' : phase === 'post' ? 'Checking full-time result'
+      : phase === 'void' ? 'Checking reported interruption' : phase === 'post' ? 'Checking full-time result'
         : tracker.delayed && !phase ? 'Waiting for match feed' : 'Awaiting full time';
   return <section className="panel evidence-panel" aria-label="Settlement"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
-    <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. A certified void refunds all stakes. An unresolved match becomes refundable after seven days.</p>
+    <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. Interruption reports are rechecked before a void is certified. An unresolved match becomes refundable after seven days.</p>
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
       <div><dt>GenLayer</dt><dd>{decision.error && !fixture.result ? 'Unable to refresh score' : result}</dd></div>
       <div><dt>LitVM</dt><dd>{litvm}</dd></div></dl>

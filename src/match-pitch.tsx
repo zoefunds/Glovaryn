@@ -18,7 +18,7 @@ export function MatchPitch({ fixture, tracker, error, standalone }: {
   const home = fixture?.result === 1 ? fixture.homeGoals : current?.home;
   const away = fixture?.result === 1 ? fixture.awayGoals : current?.away;
   const score = showScore && home !== undefined && away !== undefined ? `${home} : ${away}` : 'VS';
-  const clock = fixture?.result === 2 ? 'Void' : final ? 'Full time' : live || interrupted ? current?.clock || 'Live'
+  const clock = final ? 'Full time' : fixture?.result === 2 ? 'Void' : live || interrupted ? current?.clock || 'Live'
     : delayed ? 'Awaiting feed' : 'Kickoff';
   const events = current?.events ?? [];
   const activeReplay = replay && events.find(event => event.id === replay.id);

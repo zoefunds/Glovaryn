@@ -8,7 +8,7 @@ import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-pr
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
 import { confirmedFootballResult } from '../scripts/final-score-feed.mjs';
-import { hub, scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
+import { hub, observeVoid, scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
 import { verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
@@ -195,7 +195,19 @@ test('the full-time worker waits for a matching regulation score on both feed vi
   match.status.type = { state: 'post', name: 'STATUS_ABANDONED' };
   assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
   second.status.type = { state: 'post', name: 'STATUS_CANCELED' };
-  assert.deepEqual(await confirmedFootballResult(inPlayFixture, fetchFeed), { kickoff, kind: 'void', home: 0, away: 0 });
+  assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
+  second.status.type.name = 'STATUS_ABANDONED';
+  const voidResult = await confirmedFootballResult(inPlayFixture, fetchFeed);
+  assert.deepEqual(voidResult, { kickoff, kind: 'void', home: 0, away: 0, reason: 'STATUS_ABANDONED' });
+  const firstReport = observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 5400);
+  assert.equal(firstReport.eligible, false);
+  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 86399, firstReport).eligible, false);
+  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 86400, firstReport).eligible, true);
+  const lateReport = observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90000);
+  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90899, lateReport).eligible, false);
+  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90900, lateReport).eligible, true);
+  assert.equal(observeVoid({ ...voidResult, reason: 'STATUS_CANCELED' }, inPlayFixture.kickoff, kickoff + 90900, lateReport).eligible, false);
+  assert.equal(observeVoid({ kind: 'full-time' }, inPlayFixture.kickoff, kickoff + 7000, firstReport), undefined);
   assert.equal(scoreCheckInterval(100 * 60), 30);
   assert.equal(scoreCheckInterval(125 * 60), 60);
   assert.equal(scoreCheckInterval(4 * 3600), 900);

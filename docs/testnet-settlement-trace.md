@@ -6,6 +6,8 @@ The hosted worker waits for ESPN's match summary and league scoreboard to agree 
 
 Heerenveen vs Cambuur kicked off at 11:15 UTC on December 6, 2026. ESPN marked the match abandoned while the displayed score was 2–1. Under the published settlement rules, an abandoned fixture voids each Single and makes its full stake claimable. The worker verified the Studio result and certified the same hash on LitVM at 13:04:27 UTC. [Match feed](https://glovaryn.vercel.app/match-feed/ned.1/401875524) · [Finalized Studio resolution](https://explorer-studio-dev.genlayer.com/tx/0x605cb4060130d1031d39c48604efff1ea5d8df39198dc58d8648b34c8a155703) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x5fef2e96bd999aa089b227a9fae7198f5f5f5ac42e85f00fc4a9582cfb2840ee)
 
+ESPN later reported full time for Heerenveen vs Cambuur at 2–1 and Go Ahead Eagles vs FC Twente at 3–2. The earlier testnet certifications and refunds remain part of the recorded contract history. The worker now waits through the interruption recheck period before certifying a void. [Heerenveen match history](https://glovaryn.vercel.app/sports/1) · [Go Ahead match history](https://glovaryn.vercel.app/sports/4)
+
 ### Glovaryn pre-match contracts
 
 | Step | Evidence |
@@ -37,7 +39,7 @@ The same registry certification made all three in-play stakes claimable. The bet
 
 ### Go Ahead Eagles vs FC Twente
 
-The test bettor placed separate 1 zUSDC Singles on home, draw and away on the current, earlier and staged sportsbooks. ESPN marked the fixture abandoned with the displayed score at 1–1. The worker relayed the finalized void to the current registry, and the bettor recovered all six current and in-play stakes. The in-play tickets had locked their prices at 0–0 in the second minute. [Finalized Studio resolution](https://explorer-studio-dev.genlayer.com/tx/0x644fb98f8ad7ab359e30e0813ae99aa6ee73c0b8c9c7148bb16209f38d024964) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x8b3432730bddf9e81fb0dcb1866c153d1beb99064c49e47e4617143e9388a010) · [Current refunds](../deployments/glovaryn-winning-trace.json) · [Staged in-play refunds](../deployments/glovaryn-in-play-winning-trace.json) · [Earlier manifest](../deployments/glovaryn-earlier-winning-trace.json)
+The test bettor placed separate 1 zUSDC Singles on home, draw and away on the current, earlier and staged sportsbooks. ESPN marked the fixture abandoned with the displayed score at 1–1. The worker relayed the finalized void to both registries, and the bettor recovered all nine stakes. The in-play tickets had locked their prices at 0–0 in the second minute. [Finalized Studio resolution](https://explorer-studio-dev.genlayer.com/tx/0x644fb98f8ad7ab359e30e0813ae99aa6ee73c0b8c9c7148bb16209f38d024964) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x8b3432730bddf9e81fb0dcb1866c153d1beb99064c49e47e4617143e9388a010) · [Current refunds](../deployments/glovaryn-winning-trace.json) · [Staged in-play refunds](../deployments/glovaryn-in-play-winning-trace.json) · [Earlier refunds](../deployments/glovaryn-earlier-winning-trace.json)
 
 ## Full-time result and winning claim
 

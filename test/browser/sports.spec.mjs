@@ -529,7 +529,7 @@ test('tracker keeps a late live match out of settlement and distinguishes an aba
     await page.reload();
     await expect(tracker).toContainText('Abandoned');
     await expect(tracker).not.toContainText('Full time');
-    await expect(settlement).toContainText('Checking reported void');
+    await expect(settlement).toContainText('Checking reported interruption');
     await expect.poll(() => studioReads).toBe(1);
 
     status = { name: 'STATUS_FULL_TIME', state: 'post', shortDetail: 'FT', completed: true };

@@ -5,6 +5,8 @@ import { workerDestination } from '../scripts/worker-release.mjs';
 export default queue.handleNodeCallback(async (job, metadata) => {
   if (!job || typeof job.id !== 'string' || !/^[1-9]\d{0,19}$/.test(job.id) ||
       !Number.isSafeInteger(job.step) || job.step < 0 ||
+      (job.voidSeen !== undefined && (!Number.isSafeInteger(job.voidSeen?.seenAt) ||
+        typeof job.voidSeen?.reason !== 'string' || job.voidSeen.reason.length > 65)) ||
       (job.hub !== undefined && (typeof job.hub !== 'string' || !/^0x[a-f0-9]{40}$/i.test(job.hub)))) throw new Error('Invalid fixture settlement job.');
   try {
     const destination = await workerDestination();
@@ -16,7 +18,8 @@ export default queue.handleNodeCallback(async (job, metadata) => {
       return;
     }
     const step = job.step + 1;
-    const payload = { id: job.id, step, hub: next.hub, ...(next.hash ? { hash: next.hash, address: next.address } : {}) };
+    const payload = { id: job.id, step, hub: next.hub, ...(next.hash ? { hash: next.hash, address: next.address } : {}),
+      ...(next.voidSeen ? { voidSeen: next.voidSeen } : {}) };
     await queue.send(settlementTopic, payload, {
       idempotencyKey: `fixture-${next.hub}-${job.id}-settlement-${step}`,
       delaySeconds: next.delay,

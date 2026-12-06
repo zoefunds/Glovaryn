@@ -69,7 +69,7 @@ function point(x: unknown, y: unknown): EventPoint | undefined {
 }
 
 function incidentDescription(kind: string, player: string, team: string, alternate?: string) {
-  if (kind === 'goal') return `${player} scores for ${team}.`;
+  if (kind === 'goal' || kind.startsWith('goal-')) return `${player} scores for ${team}.`;
   if (kind === 'shot-on-target') return `${player} puts a shot on target.`;
   if (kind === 'shot-off-target') return `${player} misses the target.`;
   if (kind === 'shot-blocked') return `${player}'s shot is blocked.`;

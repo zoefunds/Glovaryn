@@ -68,6 +68,7 @@ export async function handOffSettlement(job, destination) {
   const hub = target.contract.address;
   await destination.send(settlementTopic, {
     id: job.id, hub, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
+    ...(job.voidSeen ? { voidSeen: job.voidSeen } : {}),
   }, { idempotencyKey: settlementKey(job.id, hub), retentionSeconds: settlementWindow });
 }
 

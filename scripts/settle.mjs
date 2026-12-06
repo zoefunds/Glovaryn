@@ -4,6 +4,7 @@ import { chain, publicClient, walletFor } from './litvm.mjs';
 import { studio } from './studio.mjs';
 import { settlementTargets } from './automatic-settlement.mjs';
 import { fixtureArgs, submitResolution, verifiedScore } from './settlement-core.mjs';
+import { confirmedFootballResult } from './final-score-feed.mjs';
 
 const [rawId, resumeHash] = process.argv.slice(2);
 if (!/^[1-9]\d*$/.test(rawId ?? '') || (resumeHash && !/^0x[a-f\d]{64}$/i.test(resumeHash))) {
@@ -54,6 +55,8 @@ const args = fixtureArgs(hub.address, id, item);
 const client = await studio(process.env.STUDIO_OPERATOR_KEY);
 let hash = resumeHash;
 if (!hash) {
+  const evidence = await confirmedFootballResult(item);
+  if (evidence?.kind !== 'full-time') throw new Error('A matching full-time result is required. The hosted worker rechecks interruption reports.');
   for (const address of resolvers) {
     const existing = await client.readContract({ address, functionName: 'score', args, transactionHashVariant: TransactionHashVariant.LATEST_FINAL });
     if (existing) throw new Error('A GenLayer decision already exists. Run again with its transaction hash.');
@@ -67,6 +70,7 @@ const tx = await client.getTransaction({ hash });
 const resolver = resolvers.find(address => tx.recipient && isAddressEqual(tx.recipient, address));
 if (!resolver) throw new Error('The transaction targeted a resolver outside this fixture registry.');
 const score = await verifiedScore(client, resolver, args, tx);
+if (score[0] === 2) throw new Error('The hosted worker must complete its interruption rechecks before certification.');
 const rules = await publicClient.readContract({ ...hub, functionName: 'fixtureHash', args: [id], blockNumber });
 await write('certifyFixture', [id, rules, ...score, hash]);
 await applyFixture();

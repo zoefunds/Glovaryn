@@ -16,6 +16,8 @@ import { confirmedFootballResult } from './final-score-feed.mjs';
 
 export const adjudicationDelay = 90 * 60;
 export const settlementWindow = 7 * 24 * 60 * 60;
+const voidGrace = 24 * 60 * 60;
+const stableVoid = 15 * 60;
 export const hub = { address: fixtureDeployment.market.address, abi };
 export const archivedHub = { address: archivedFixtures.market.address, abi };
 const activeResolver = resolverDeployment.resolver.address;
@@ -33,6 +35,14 @@ export function scoreCheckInterval(elapsed) {
   if (elapsed < 125 * 60) return 30;
   if (elapsed < 4 * 60 * 60) return 60;
   return elapsed < 12 * 60 * 60 ? 900 : 3600;
+}
+
+export function observeVoid(result, kickoff, now, previous) {
+  if (result?.kind !== 'void') return;
+  const reason = `${result.reason}:${result.kickoff}`;
+  const seenAt = previous?.reason === reason && previous.seenAt <= now && previous.seenAt >= Number(kickoff)
+    ? previous.seenAt : now;
+  return { reason, seenAt, eligible: now >= Math.max(Number(kickoff) + voidGrace, seenAt + stableVoid) };
 }
 
 async function discoverResolution(client, address, args) {
@@ -86,8 +96,13 @@ export async function processSettlement(id, job) {
   const delay = scoreCheckInterval(elapsed);
   const args = fixtureArgs(contract.address, id, fixture);
   let { hash, address } = job;
-  if (!hash && !await confirmedFootballResult(fixture, fetch, { includeExtraTime })) {
-    return { delay, hub: contract.address };
+  const now = Number(block.timestamp);
+  let seen = job.voidSeen;
+  if (!hash) {
+    const evidence = await confirmedFootballResult(fixture, fetch, { includeExtraTime });
+    if (!evidence) return { delay, hub: contract.address };
+    seen = observeVoid(evidence, fixture.kickoff, now, seen);
+    if (seen && !seen.eligible) return { delay, hub: contract.address, voidSeen: seen };
   }
   if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Studio operator is missing.');
   const client = await studio(process.env.STUDIO_OPERATOR_KEY);
@@ -105,15 +120,21 @@ export async function processSettlement(id, job) {
     address = resolvers[0];
     hash = await submitResolution(client, address, args);
     console.log('Studio resolution submitted', String(id), hash);
-    return { delay: 30, address, hash, hub: contract.address };
+    return { delay: 30, address, hash, hub: contract.address, voidSeen: seen };
   }
   if (!validHash.test(hash) || !resolvers.includes(address)) throw new Error('Invalid Studio job identity.');
   const receipt = await client.getTransaction({ hash });
-  if (!terminalStatuses.has(receipt.statusName)) return { delay: 30, address, hash, hub: contract.address };
+  if (!terminalStatuses.has(receipt.statusName)) return { delay: 30, address, hash, hub: contract.address, voidSeen: seen };
   if (receipt.statusName !== 'FINALIZED' || !isSuccessful(receipt)) return { delay: Math.max(300, delay), hub: contract.address };
   const [result, home, away] = await verifiedScore(client, address, args, receipt);
+  if (result === 2) {
+    const evidence = await confirmedFootballResult(fixture, fetch, { includeExtraTime });
+    seen = observeVoid(evidence, fixture.kickoff, now, seen);
+    if (!seen) return { delay, hub: contract.address };
+    if (!seen.eligible) return { delay, address, hash, hub: contract.address, voidSeen: seen };
+  }
   const minimum = await publicClient.readContract({ ...contract, functionName: 'EARLIEST_RESULT' });
-  if (BigInt(elapsed) < minimum) return { delay: Number(minimum) - elapsed, address, hash, hub: contract.address };
+  if (BigInt(elapsed) < minimum) return { delay: Number(minimum) - elapsed, address, hash, hub: contract.address, voidSeen: seen };
   const rules = await publicClient.readContract({ ...contract, functionName: 'fixtureHash', args: [id], blockNumber });
   const proof = { registry, fixtureId: String(id), studioTransaction: hash, resolver: address,
     status: receipt.statusName, execution: receipt.txExecutionResultName, result, home, away };

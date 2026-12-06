@@ -14,9 +14,10 @@ export function canReplay(event: MatchIncident) {
 export function PitchReplay({ event }: { event: MatchIncident }) {
   if (!canReplay(event)) return null;
   const entering = event.kind === 'substitution';
+  const shooting = shot.has(event.kind) || event.kind.startsWith('goal-');
   const orient = ({ x, y }: EventPoint) => event.side === 'away' ? { x: 100 - x, y: 100 - y } : { x, y };
   const start = event.from ?? (entering ? { x: 42, y: 96 } : { x: 56, y: 56 });
-  const end = event.to ?? (shot.has(event.kind) ? { x: 96, y: 50 } : entering
+  const end = event.to ?? (shooting ? { x: 96, y: 50 } : entering
     ? { x: 42, y: 74 } : { x: Math.min(92, start.x + 9), y: start.y });
   const from = orient(start);
   const to = orient(end);
@@ -24,7 +25,7 @@ export function PitchReplay({ event }: { event: MatchIncident }) {
   const defender = orient({ x: Math.min(90, start.x + 12), y: start.y < 48 ? 55 : 44 });
   const finish = entering ? to : orient({ x: Math.max(4, start.x - 2), y: start.y });
   const actor = entering ? from : orient({ x: Math.max(3, start.x - 9), y: start.y });
-  const ball = !entering && (event.from || shot.has(event.kind));
+  const ball = !entering && (event.from || shooting);
   const reported = Boolean(event.from && event.to);
   const initials = event.player?.trim().split(/\s+/).slice(-2).map(word => word[0]).join('') ?? '';
   return <>
