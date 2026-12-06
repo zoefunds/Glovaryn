@@ -313,12 +313,26 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await expect(page.getByRole('heading', { name: 'Bet history' })).toBeVisible();
   await expect(slip).toHaveCount(0);
   const group = page.locator('.history-group').filter({ hasText: 'Harbor FC vs Northbridge' });
+  const expand = group.getByRole('button', { name: 'Expand Harbor FC vs Northbridge' });
+  await expect(expand).toHaveAttribute('aria-expanded', 'false');
+  await expect(group.locator('.history-group-summary')).toContainText('100 zUSDC');
+  await expect(group.locator('.book-history-entry')).toHaveCount(0);
+  const detailsId = await expand.getAttribute('aria-controls');
+  await expect(page.locator(`#${detailsId}`)).toBeHidden();
+  await page.setViewportSize({ width: 320, height: 740 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await expand.press('Enter');
+  const collapse = group.getByRole('button', { name: 'Collapse Harbor FC vs Northbridge' });
+  await expect(collapse).toHaveAttribute('aria-expanded', 'true');
   await expect(group.locator('.book-history-entry')).toHaveCount(3);
   const lost = group.locator('.book-history-entry').filter({ hasText: 'Under 2.5 goals' });
   await expect(lost.getByText('Lost', { exact: true })).toBeVisible();
   await expect(lost.getByText('Payout', { exact: true }).locator('..').locator('dd')).toHaveText('0 zUSDC');
   await expect(lost.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
+  await collapse.click();
+  await expect(group.locator('.book-history-entry')).toHaveCount(0);
   await page.getByRole('button', { name: 'Claim all wins' }).click();
+  await expand.click();
   await expect(group.getByText('Paid', { exact: true })).toHaveCount(2);
   const payoutLink = await page.locator('.toast').getByRole('link', { name: 'View transaction' }).getAttribute('href');
   const receipt = await client.getTransactionReceipt({ hash: payoutLink.split('/').at(-1) });
@@ -397,6 +411,7 @@ test('System and compatible same-match Multiple selections can be placed on-chai
   const copied = async heading => {
     await page.goto('/portfolio');
     const ticket = page.locator('.history-group').filter({ has: page.getByRole('heading', { name: heading }) });
+    await ticket.getByRole('button', { name: `Expand ${heading}` }).click();
     await ticket.getByRole('button', { name: 'Copy booking code' }).click();
     await expect(ticket.getByRole('status')).toHaveText('Booking code copied.');
     const code = await page.evaluate(() => navigator.clipboard.readText());
@@ -446,6 +461,7 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
 
   await expect(page.getByText(/Edited · #/)).toBeVisible();
   const replacement = page.locator('.history-group').filter({ hasText: 'Multiple · 2 matches' });
+  await replacement.getByRole('button', { name: 'Expand Multiple · 2 matches' }).click();
   await replacement.getByRole('button', { name: 'Cashout', exact: true }).click();
   await expect(replacement.getByText('9.7 zUSDC', { exact: true })).toBeVisible();
   await replacement.getByRole('button', { name: 'Confirm cashout' }).click();
@@ -659,6 +675,7 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   await connectTestWallet(page, bettor);
   await page.goto('/portfolio');
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByRole('button', { name: 'Expand Westport vs Kingsgate' }).click();
   await expect(page.locator('.book-history-entry')).toHaveCount(8);
   await expect(page.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
   const views = page.getByRole('group', { name: 'Bet history status' });
@@ -958,6 +975,7 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   await send(hub, signer, 'certifyFixture', [first, rules, 1, 2, 0, keccak256(stringToHex('in-play UI payout'))]);
   await slip.getByRole('link', { name: 'My bets' }).click();
   await expect(page.getByRole('button', { name: 'Current sportsbook' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Expand Multiple · 2 matches' }).click();
   await expect(page.locator('.book-history-entry')).toContainText('County to win');
   await expect(page.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
   const current = await client.getBlock();
@@ -1071,6 +1089,7 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
     await page.getByRole('button', { name: 'Claimable', exact: true }).click();
     await page.getByRole('button', { name: 'Claim all wins' }).click();
     await page.getByRole('button', { name: 'Settled', exact: true }).click();
+    await page.getByRole('button', { name: 'Expand Multiple · Same match' }).click();
     await expect(page.locator('.book-history-entry').first()).toContainText('Paid');
     expect(await client.readContract({ ...period, functionName: 'reserved' })).toBe(0n);
   } finally {

@@ -470,12 +470,20 @@ select { padding: 0 8px; font-size: 13px; }
 .claimable-total > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
 .ticket-views { margin-bottom: 12px; }
 .history-group { margin-top: 12px; padding: 0; overflow: hidden; }
-.history-group-header { display: flex; gap: 10px; align-items: center; padding: 13px 16px; background: var(--layer); }
+.history-group-header { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 10px; align-items: center; padding: 13px 16px; background: var(--layer); }
+.history-group-name { display: flex; gap: 10px; align-items: center; overflow-wrap: anywhere; }
 .history-group-header h3 { margin: 0; font-size: 16px; }
 .history-group-header h3 a:hover { color: var(--accent); }
 .history-group-header span { color: var(--mute); font-size: 11px; }
-.history-crests { display: flex; gap: 4px; }
+.history-crests { display: flex; flex: none; gap: 4px; }
 .history-crests .team-mark { --crest-size: 28px; border-radius: 5px; }
+.history-group-summary { display: flex; gap: 10px 18px; font-size: 13px; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.history-group-summary dt { color: var(--mute); font-size: 11px; }
+.history-group-summary dd { margin-top: 3px; font-weight: 600; }
+.history-group-summary > div + div dd { color: var(--accent); }
+.history-group-toggle { min-height: 40px; padding-inline: 10px; font-size: 12px; }
+.history-group-toggle svg { flex: none; }
+.history-group-toggle[aria-expanded="true"] svg { transform: rotate(180deg); }
 .book-history-entry { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr) 230px; align-items: start; gap: 15px 20px; padding: 14px 16px; border-top: 1px solid var(--line); }
 .history-leg { display: flex; justify-content: space-between; align-items: center; gap: 9px; padding-block: 3px; }
 .history-leg > div { min-width: 0; display: grid; gap: 3px; font-size: 13px; overflow-wrap: anywhere; }
@@ -499,6 +507,8 @@ select { padding: 0 8px; font-size: 13px; }
 .cashout-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .site-slip dd { min-width: 0; overflow-wrap: anywhere; }
 @container (max-width: 650px) {
+  .history-group-header { grid-template-columns: minmax(0, 1fr) auto; }
+  .history-group-summary { grid-column: 1 / -1; grid-row: 2; flex-wrap: wrap; padding-top: 9px; border-top: 1px solid var(--line); }
   .book-history-entry { grid-template-columns: minmax(0, 1fr) auto; gap: 10px 16px; }
   .history-legs { grid-column: 1 / -1; }
   .history-actions { max-width: 160px; }

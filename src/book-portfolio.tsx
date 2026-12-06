@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { ArrowUpRight, Copy } from 'lucide-react';
+import { ArrowUpRight, ChevronDown, Copy } from 'lucide-react';
 import { encodeFunctionData, isAddressEqual } from 'viem';
 import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
@@ -79,6 +79,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   const contract = bookFor(book);
   const [view, setView] = useState<TicketView>('All');
   const [cursors, setCursors] = useState<TicketCursor[]>([firstPage]);
+  const [expandedGroups, setExpandedGroups] = useState(() => new Set<string>());
   const [cashoutId, setCashoutId] = useState<bigint>();
   const [retry, setRetry] = useState(0);
   const cursor = cursors[cursors.length - 1];
@@ -137,40 +138,67 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
       const first = tickets[0];
       const fixture = key.startsWith('fixture-') ? data?.fixtures.get(first.legs[0].fixtureId) : undefined;
       const singleMatchGroup = first.legs.length === 1 && first.groups[0]?.length > 1;
+      const title = fixture ? `${fixture.home} vs ${fixture.away}` : first.size ? `System · ${first.size} of ${first.legs.length}`
+        : singleMatchGroup ? 'Multiple · Same match' : `Multiple · ${first.legs.length} matches`;
+      const collapsible = tickets.length > 1 || first.legs.length > 1 || singleMatchGroup;
+      const expanded = !collapsible || expandedGroups.has(key);
+      const detailsId = `bet-history-${book}-${key}`;
+      const stake = tickets.reduce((total, ticket) => total + ticket.stake, 0n);
+      const toClaim = tickets.reduce((total, ticket) => total + (canClaimTicket(ticket) ? ticket.amount : 0n), 0n);
+      const toggleLabel = expanded ? 'Collapse' : 'Expand';
       return <article key={key} className="panel history-group">
-        <header className="history-group-header">{fixture && <div className="history-crests">
-          <ClubCrest id={fixture.homeId} name={fixture.home} /><ClubCrest id={fixture.awayId} name={fixture.away} away />
-        </div>}<div><h3>{fixture ? <a {...fixtureLink(fixture)}>{fixture.home} vs {fixture.away}</a> : first.size ? `System · ${first.size} of ${first.legs.length}` : singleMatchGroup ? 'Multiple · Same match' : `Multiple · ${first.legs.length} matches`}</h3>
-          <span>{fixture ? `${dateLabel(fixture.kickoff)} · ${tickets.length} ${tickets.length === 1 ? 'Single' : 'Singles'}` : `Ticket #${first.id}`}</span></div>
+        <header className="history-group-header">
+          <div className="history-group-name">{fixture && <div className="history-crests">
+            <ClubCrest id={fixture.homeId} name={fixture.home} /><ClubCrest id={fixture.awayId} name={fixture.away} away />
+          </div>}<div><h3>{fixture ? <a {...fixtureLink(fixture)}>{title}</a> : title}</h3>
+            <span>{fixture ? `${dateLabel(fixture.kickoff)} · ${tickets.length} ${tickets.length === 1 ? 'Single' : 'Singles'}` : `Ticket #${first.id}`}</span></div></div>
+          {collapsible && <>
+            <dl className="history-group-summary">
+              <div><dt>{tickets.length === 1 ? 'Stake' : 'Total stake'}</dt><dd><Amount value={stake} /></dd></div>
+              {toClaim > 0n && <div><dt>To claim</dt><dd><Amount value={toClaim} /></dd></div>}
+            </dl>
+            <button type="button" className="secondary history-group-toggle" aria-label={`${toggleLabel} ${title}`} aria-expanded={expanded}
+              aria-controls={detailsId} onClick={() => {
+                setExpandedGroups(previous => {
+                  const next = new Set(previous);
+                  if (next.has(key)) next.delete(key);
+                  else next.add(key);
+                  return next;
+                });
+                if (expanded && tickets.some(ticket => ticket.id === cashoutId)) setCashoutId(undefined);
+              }}>{toggleLabel} <ChevronDown size={16} aria-hidden="true" /></button>
+          </>}
         </header>
-        {tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
-          <div className="history-legs">{ticket.legs.map((leg, index) => {
-            const match = data?.fixtures.get(leg.fixtureId);
-            const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
-            return <div className="history-leg" key={String(leg.fixtureId)}><div>
-              <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
-              {fixture ? <small>#{String(ticket.id)}</small> : match ? <a className="text-link" {...fixtureLink(match)}>{match.home} vs {match.away}</a> : null}
-            </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
-          })}</div>
-          <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
-            <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.result === 3 ? ticket.grade ? 'Refunded' : 'Refund' :
-              ticket.grade === 1 || ticket.grade === 4 ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
-              <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
-            {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
-          </dl>
-          <div className="history-status" data-result={ticket.result}><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
-            <div className="history-actions">
-              {ticket.result === 3 && canClaimTicket(ticket) && <button className="primary" onClick={() => refund(ticket.id)} disabled={!session.ready || session.busy}>
-                Claim refund <ArrowUpRight size={15} /></button>}
-              {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
-                onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
-              {data?.sameRegistry && <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />}
+        <div id={detailsId} hidden={!expanded}>
+          {expanded && tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
+            <div className="history-legs">{ticket.legs.map((leg, index) => {
+              const match = data?.fixtures.get(leg.fixtureId);
+              const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
+              return <div className="history-leg" key={String(leg.fixtureId)}><div>
+                <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
+                {fixture ? <small>#{String(ticket.id)}</small> : match ? <a className="text-link" {...fixtureLink(match)}>{match.home} vs {match.away}</a> : null}
+              </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
+            })}</div>
+            <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
+              <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.result === 3 ? ticket.grade ? 'Refunded' : 'Refund' :
+                ticket.grade === 1 || ticket.grade === 4 ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
+                <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
+              {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
+            </dl>
+            <div className="history-status" data-result={ticket.result}><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
+              <div className="history-actions">
+                {ticket.result === 3 && canClaimTicket(ticket) && <button className="primary" onClick={() => refund(ticket.id)} disabled={!session.ready || session.busy}>
+                  Claim refund <ArrowUpRight size={15} /></button>}
+                {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
+                  onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
+                {data?.sameRegistry && <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />}
+              </div>
             </div>
-          </div>
-          {cashoutId === ticket.id && !ticket.result && <CashoutPanel
-            key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={book !== 'earlier' && Boolean(data?.sameRegistry)} />}
-        </div>)}
+            {cashoutId === ticket.id && !ticket.result && <CashoutPanel
+              key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
+              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={book !== 'earlier' && Boolean(data?.sameRegistry)} />}
+          </div>)}
+        </div>
       </article>;
     })}
     {data && (cursors.length > 1 || data.next) && <div className="pagination">
