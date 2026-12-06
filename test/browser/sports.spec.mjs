@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createPublicClient, createWalletClient, defineChain, http, keccak256, stringToHex } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, stringToHex } from 'viem';
 import { artifact } from '../../scripts/litvm.mjs';
 import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 
@@ -80,9 +80,14 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await expect(quoteIssue).toContainText('Over 3.5 goals');
   await expect(quoteIssue).toContainText('Under 2.5 goals');
   await expect(quoteIssue).not.toContainText('Under 4.5 goals');
+  const marked = slip.locator('.slip-pick').filter({ hasText: 'Conflicts in this Multiple' });
+  await expect(marked).toHaveCount(2);
+  await expect(marked.filter({ hasText: 'Over 3.5 goals' })).toHaveCount(1);
+  await expect(marked.filter({ hasText: 'Under 2.5 goals' })).toHaveCount(1);
   await expect(slip.getByRole('button', { name: 'Book bet' })).toHaveCount(0);
   await quoteIssue.getByRole('button', { name: 'switch to Singles' }).click();
   await expect(slip.getByRole('button', { name: 'Singles', exact: true })).toHaveAttribute('aria-pressed', 'true');
+  await expect(marked).toHaveCount(0);
 
   await slip.locator('#book-stake').fill('100');
   await expect(slip.getByRole('definition').first()).toContainText('100 zUSDC');
@@ -319,7 +324,7 @@ test('a missing joint price is explained without marking compatible picks as a c
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await slip.getByRole('button', { name: 'Multiple' }).click();
-  const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for these picks.' });
+  const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for this match.' });
   await expect(issue).toContainText('Eastgate vs Forest Athletic');
   await expect(issue).not.toContainText('can’t all win');
   await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('—');
@@ -468,4 +473,71 @@ test('the in-play worker publishes from agreeing observations and pauses on a go
   await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('in-play test score'))]);
   await send(live, bettor, 'settle', [1n]);
   expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(990_000_000n + BigInt(odds) * 10n);
+});
+
+test('in-play checkout keeps the pre-match slip and claims the winning ticket from the live contract', async ({ page }) => {
+  const [owner, registrar, signer, , , , , , publisher, bettor] = await wallet.getAddresses();
+  const live = { address: getContractAddress({ from: owner, nonce: 4n }), abi: artifact('LiveSportsbook').abi };
+  const liveWallet = createWalletClient({ account: publisher, chain, transport: http() });
+  async function send(contract, account, functionName, args) {
+    const tx = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash: tx })).status).toBe('success');
+  }
+
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const first = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  await send(hub, registrar, 'registerFixture', [0, 10801n, kickoff, 52, 82, 'Union FC', 'Redbridge']);
+  await send(hub, registrar, 'registerFixture', [0, 10802n, kickoff + 86400n, 53, 83, 'County', 'Riverside']);
+  await send(book, registrar, 'publishPrices', [first + 1n, [{ selection: 100, price: 2_000_000 }]]);
+  await send(token, publisher, 'claim', []);
+  await send(token, publisher, 'approve', [live.address, 1_000_000_000n]);
+  await send(live, publisher, 'depositReserve', [1_000_000_000n]);
+  if (!(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] }))) await send(token, bettor, 'claim', []);
+
+  const block = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 1810n - block.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  async function postPrice(elapsed) {
+    const observation = { elapsed, homeGoals: 1, awayGoals: 0 };
+    const state = await client.readContract({ ...live, functionName: 'liveState', args: [first] });
+    expect(await applyInPlayObservation({ client, wallet: liveWallet, contract: live, id: first,
+      observedAt: (await client.getBlock()).timestamp, state, observation, baseline: { home: 1400, away: 1100 } })).toBe('published');
+  }
+  await postPrice(1800);
+  await connectTestWallet(page, bettor);
+  await page.goto(`/#/sports/${first + 1n}`);
+  await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByRole('button', { name: 'County to win 2.00' }).click();
+
+  await page.goto(`/#/sports/${first}`);
+  await page.getByRole('button', { name: /^Union FC to win/ }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  const kinds = slip.getByRole('group', { name: 'Bet slip markets' });
+  await expect(kinds.getByRole('button', { name: 'In-play (1)' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(kinds.getByRole('button', { name: 'Pre-match (1)' })).toBeVisible();
+  await expect(slip.getByRole('button', { name: 'Remove County to win' })).toHaveCount(0);
+  await slip.locator('#book-stake').fill('10');
+
+  await client.request({ method: 'evm_increaseTime', params: [50] });
+  await client.request({ method: 'evm_mine', params: [] });
+  await expect(slip.getByText('Waiting for fresh odds on one or more selections.')).toBeVisible({ timeout: 20000 });
+  await expect(slip.getByRole('button', { name: 'Approve zUSDC' })).toBeDisabled();
+  await postPrice(1860);
+  await expect(slip.getByRole('button', { name: 'Accept updated odds' })).toBeVisible({ timeout: 20000 });
+  await slip.getByRole('button', { name: 'Accept updated odds' }).click();
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await slip.getByRole('button', { name: 'Place bet' }).click();
+  await expect(slip).toContainText('Your bet is booked.');
+  expect(await client.readContract({ ...live, functionName: 'betCount' })).toBe(1n);
+
+  const now = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 7200n - now.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [first] });
+  await send(hub, signer, 'certifyFixture', [first, rules, 1, 2, 0, keccak256(stringToHex('in-play UI payout'))]);
+  await slip.getByRole('link', { name: 'My bets' }).click();
+  await expect(page.getByRole('group', { name: 'Bet history markets' }).getByRole('button', { name: 'In-play' })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByRole('button', { name: 'Receive payout' }).click();
+  await expect(page.locator('.book-history-entry')).toContainText('Paid');
+  expect(await client.readContract({ ...live, functionName: 'reserved' })).toBe(0n);
 });

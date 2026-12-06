@@ -5,7 +5,7 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, leagues, legLabel, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { decimalOdds, fixturePrices, readOffers, selectionKey, type Selection } from './book-data';
+import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type BookKind, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
@@ -26,6 +26,9 @@ const fixtureWindow = 192;
 const boardDate = new Intl.DateTimeFormat(undefined, { weekday: 'short', month: 'short', day: 'numeric', timeZone: 'UTC' });
 const utcDay = (kickoff: bigint) => new Date(Number(kickoff) * 1000).toISOString().slice(0, 10);
 const searchText = (text: string) => text.toLowerCase().normalize('NFD').replace(/\p{Diacritic}/gu, '');
+const fixtureFilters = inPlaySportsbook ? ['Upcoming', 'In play', 'Awaiting score', 'Final', 'All'] : ['Upcoming', 'Awaiting score', 'Final', 'All'];
+const inPlayWindow = (fixture: Fixture, now: number) => Boolean(inPlaySportsbook && !fixture.result &&
+  now >= Number(fixture.kickoff) && now < Number(fixture.kickoff) + 7200);
 const fixtureTabs = [
   { label: 'Popular', families: [1, 2, 3, 5] },
   { label: 'Team goals', families: [6, 7] },
@@ -63,6 +66,7 @@ export function SportsBoard({ session }: { session: Session }) {
     const status = fixturePhase(f, session.now);
     return (!league || f.league === Number(league)) && (!day || fixtureDay === day) && terms.every(term => name.includes(term)) &&
       (filter === 'All' || (filter === 'Upcoming' && status === 'Open') || (filter === 'Final' && !!f.result) ||
+        (filter === 'In play' && inPlayWindow(f, session.now)) ||
         (filter === 'Awaiting score' && !f.result && session.now >= Number(f.kickoff)));
   });
   if (filter === 'Final') matches.reverse();
@@ -89,7 +93,7 @@ export function SportsBoard({ session }: { session: Session }) {
     <section id="match-board" className="board" aria-labelledby="board-heading">
       <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div><div className="board-count"><b>{query.data?.count.toString() ?? '—'}</b> registered fixtures</div></div>
       <div className="toolbar">
-        <div className="filter-tabs" role="group" aria-label="Fixture status">{['Upcoming', 'Awaiting score', 'Final', 'All'].map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => { setFilter(item); setPage(0); }} aria-pressed={filter === item}>{item}</button>)}</div>
+        <div className="filter-tabs" role="group" aria-label="Fixture status">{fixtureFilters.map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => { setFilter(item); setPage(0); }} aria-pressed={filter === item}>{item}</button>)}</div>
         <div className="filter-inputs">
           <label className="search"><Search size={15} /><input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} placeholder="Find a team" aria-label="Find a team" /></label>
           <select aria-label="League" value={league} onChange={event => { setLeague(event.target.value); setPage(0); }}><option value="">All leagues</option>{leagues.map((item, index) => <option key={item.slug} value={index}>{item.name}</option>)}</select>
@@ -103,7 +107,7 @@ export function SportsBoard({ session }: { session: Session }) {
       {!query.data && !query.error ? <Loading /> : null}
       {query.data && !matches.length && <Empty kind="search" title="No matching fixtures"><p>Try another team, league, date, or status.</p></Empty>}
       <div className="card-grid">{visible.map(({ fixture }) => {
-        const status = fixturePhase(fixture, session.now);
+        const status = inPlayWindow(fixture, session.now) ? 'Check in-play markets' : fixturePhase(fixture, session.now);
         const odds = (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
         return <article className="market-card fixture-card" key={fixture.id}>
           <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
@@ -112,8 +116,8 @@ export function SportsBoard({ session }: { session: Session }) {
           </a>
           {status === 'Open' && <div className="match-odds" aria-label="Full-time result">{odds.map((price, index) => {
             const pick = pickedOffer(fixture, 100 + index, price);
-            const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
-            return <button className={active ? 'odd chosen' : 'odd'} key={resultShort[index]} disabled={price === 0}
+            const active = slip.picksFor('prematch').some(old => selectionKey(old) === selectionKey(pick));
+            return <button className={active ? 'odd chosen' : 'odd'} key={resultShort[index]} disabled={price === 0 || slip.edit?.book === 'live'}
               aria-label={`${fixture.home} vs ${fixture.away} ${resultNames[index]} ${price ? decimalOdds(price) : 'unpriced'}`}
               aria-pressed={active} onClick={() => slip.toggle(pick)}>
               <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : '—'}</strong>
@@ -140,7 +144,12 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
-  const offers = useQuery(`listed-odds-${fixture.id}`, () => readOffers(fixture.id), session.refresh + retry, upcoming ? 30000 : 0);
+  const kind: BookKind = inPlayWindow(fixture, session.now) ? 'live' : 'prematch';
+  const offers = useQuery(`listed-odds-${kind}-${fixture.id}`, () => readMarketOffers(fixture.id, kind), session.refresh + retry,
+    kind === 'live' ? 8000 : upcoming ? 30000 : 0);
+  const live = offers.data?.live;
+  const canBet = kind === 'live' ? Boolean(live?.open && live.until > session.now) : upcoming;
+  const marketStatus = kind === 'live' ? canBet ? 'In play' : 'Waiting for in-play odds' : fixturePhase(fixture, session.now);
   const legacy = useQuery(`legacy-${fixture.id}-${selected}`, async () => {
     if (selected === undefined) return;
     const offer = await readOffer(selected);
@@ -148,7 +157,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     return offer;
   }, session.refresh, selected !== undefined ? 18000 : 0);
   const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
-  (offers.data ?? []).forEach(offer => {
+  (offers.data?.offers ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
     const line = family === 2 || family === 6 || family === 7 ? offer.selection % 10 - 0.5 : undefined;
     const key = family * 100 + (line === undefined ? 0 : line + 0.5);
@@ -166,29 +175,32 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
       <div className="section-label"><BrandMark /> {leagues[fixture.league].name}</div>
       <div className="match-heading"><ClubCrest key={fixture.homeId} name={fixture.home} id={fixture.homeId} />
         <h1>{fixture.home} <em>vs</em> {fixture.away}</h1><ClubCrest key={fixture.awayId} name={fixture.away} id={fixture.awayId} away /></div>
-      <div className="fixture-title-meta"><span className="date"><Clock3 size={14} /> {dateLabel(fixture.kickoff)}</span><State status={fixturePhase(fixture, session.now)} />
+      <div className="fixture-title-meta"><span className="date"><Clock3 size={14} /> {dateLabel(fixture.kickoff)}</span><State status={marketStatus} />
         {upcoming && <span className="date">Odds close in {duration(Number(fixture.kickoff) - 300 - session.now)}</span>}
         {fixture.result === 1 && <Score fixture={fixture} />}</div>
     </div>
     <div className={legacy.data ? 'detail-grid has-ticket' : 'fixed-odds-layout'}>
       <div className="detail-main">
         <section className="panel football-markets">
-          <div className="section-heading"><div><div className="section-label">Full time</div><h2>Betting markets</h2></div>{upcoming && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
+          <div className="section-heading"><div><div className="section-label">{kind === 'live' ? 'In-play · Full time' : 'Full time'}</div><h2>Betting markets</h2></div>{canBet && <button className="secondary" disabled={Boolean(slip.edit && slip.edit.book !== kind)} onClick={() => { slip.setKind(kind); slip.setOpen(true); }}>Bet slip · {slip.picksFor(kind).length}</button>}</div>
           {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
           {!offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
-          {offers.data && !groups.size && <p className="muted">There are no published odds for this match.</p>}
+          {offers.data && kind === 'live' && !canBet && <p className="muted">Trading is paused until fresh in-play odds arrive.</p>}
+          {offers.data && kind === 'prematch' && !groups.size && <p className="muted">There are no published odds for this match.</p>}
+          {live && canBet && <p className="muted">{live.home}–{live.away} at {Math.floor(live.elapsed / 60)}′ · Modeled odds</p>}
+          {slip.edit && slip.edit.book !== kind && <p className="muted">Finish editing the {slip.edit.book === 'live' ? 'in-play' : 'pre-match'} ticket to select these odds.</p>}
           {availableTabs.length > 1 && <div className="filter-tabs" role="group" aria-label="Market type">
             {availableTabs.map(tab => <button type="button" key={tab.label} aria-pressed={tab === activeTab} className={tab === activeTab ? 'selected' : ''} onClick={() => setMarketTab(tab.label)}>{tab.label}</button>)}
           </div>}
           {[...groups].filter(([, group]) => activeTab?.families.includes(group.family)).sort(([first], [next]) => first - next).map(([key, group]) => <div key={key} className="offer-group">
             <h3>{titles[group.family] ?? 'Other markets'}{group.line !== undefined ? ` · ${group.line}` : ''}</h3><div className="offer-choices odds-choices">{group.prices.map(({ selection, price }) => {
               const pick = pickedOffer(fixture, selection, price);
-              const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
-              return <button className={active ? 'offer-choice chosen' : 'offer-choice'} aria-pressed={active} disabled={!upcoming || !!offers.error}
-                key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
+              const active = slip.picksFor(kind).some(old => selectionKey(old) === selectionKey(pick));
+              return <button className={active ? 'offer-choice chosen' : 'offer-choice'} aria-pressed={active} disabled={!canBet || !!offers.error || Boolean(slip.edit && slip.edit.book !== kind)}
+                key={selection} onClick={() => slip.toggle(pick, kind)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
           </div>)}
-          {families.has(2) && <p className="muted">Z-Market models derivative markets and same-match Multiples from the listed odds.</p>}
+          {kind === 'prematch' && families.has(2) && <p className="muted">Z-Market models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />

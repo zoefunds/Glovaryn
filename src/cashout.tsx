@@ -1,13 +1,14 @@
 import { useState } from 'react';
 import { encodeFunctionData } from 'viem';
-import { readCashoutQuote, sportsbook, TICKET_UNITS, type Leg } from './book-data';
+import { bookFor, readCashoutQuote, TICKET_UNITS, type BookKind, type Leg } from './book-data';
 import { useSlip } from './betslip';
 import { readBookedSelections } from './booking';
 import { useQuery } from './hooks';
 import { Amount, ErrorBox, WalletGate, type Session } from './ui';
 
-export function CashoutPanel({ id, legs, stake, potentialReturn, retired, partials, session }: {
+export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, partials, session }: {
   id: bigint;
+  book: BookKind;
   legs: readonly Leg[];
   stake: bigint;
   potentialReturn: bigint;
@@ -20,7 +21,7 @@ export function CashoutPanel({ id, legs, stake, potentialReturn, retired, partia
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const quote = useQuery(`cashout-${id}-${fraction}`, () => readCashoutQuote(id, fraction), session.refresh + retry, 20000);
+  const quote = useQuery(`cashout-${book}-${id}-${fraction}`, () => readCashoutQuote(id, fraction, book), session.refresh + retry, book === 'live' ? 8000 : 20000);
   const [amount, units] = quote.data ?? [0n, 0];
   const canPartial = partials < (legs.length === 1 ? 10 : 5);
 
@@ -30,8 +31,8 @@ export function CashoutPanel({ id, legs, stake, potentialReturn, retired, partia
     setEditing(true);
     try {
       const original = legs.map(leg => ({ fixtureId: String(leg.fixtureId), selection: leg.selection }));
-      const picks = (await readBookedSelections(original)).filter(pick => session.now < pick.kickoff - 300);
-      startEdit({ id, account: session.account, stake, potentialReturn }, picks);
+      const picks = (await readBookedSelections(original, book)).filter(pick => session.now < pick.until);
+      startEdit({ id, book, account: session.account, stake, potentialReturn }, picks);
       window.location.hash = '/';
     } catch {
       setError('The original selections could not be loaded. Try again.');
@@ -42,8 +43,9 @@ export function CashoutPanel({ id, legs, stake, potentialReturn, retired, partia
 
   async function cashout() {
     if (amount === 0n || session.confirmed === undefined) return;
-    await session.send('Cash out ticket', sportsbook.address, encodeFunctionData({
-      abi: sportsbook.abi, functionName: 'cashout', args: [id, fraction, units, amount, BigInt(session.now + 120)],
+    const contract = bookFor(book);
+    await session.send('Cash out ticket', contract.address, encodeFunctionData({
+      abi: contract.abi, functionName: 'cashout', args: [id, fraction, units, amount, BigInt(session.now + 120)],
     }));
   }
 

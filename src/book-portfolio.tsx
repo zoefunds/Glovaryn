@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { encodeFunctionData } from 'viem';
-import { canClaimTicket, decimalOdds, gradeNames, readMyTickets, sportsbook, ticketViews, TICKET_UNITS, type TicketCursor, type TicketView } from './book-data';
+import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, inPlaySportsbook, readMyTickets, ticketViews, TICKET_UNITS, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixture, legLabel } from './sports-data';
@@ -16,14 +16,28 @@ const emptyText: Record<TicketView, string> = {
   Settled: 'No settled bets on this page',
 };
 
-export function BookPortfolio({ session, account }: { session: Session; account: NonNullable<Session['account']> }) {
+type Props = { session: Session; account: NonNullable<Session['account']> };
+
+export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: BookKind }) {
+  const [book, setBook] = useState(initialBook);
+  return <>
+    {inPlaySportsbook && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
+      {bookKinds.map(kind => <button type="button" className={kind === book ? 'selected' : ''} key={kind} aria-pressed={kind === book}
+        onClick={() => setBook(kind)}>{bookLabel[kind]}</button>)}
+    </div>}
+    <BookHistory key={book} {...props} book={book} />
+  </>;
+}
+
+function BookHistory({ session, account, book }: Props & { book: BookKind }) {
+  const contract = bookFor(book);
   const [view, setView] = useState<TicketView>('All');
   const [cursors, setCursors] = useState<TicketCursor[]>([firstPage]);
   const [cashoutId, setCashoutId] = useState<bigint>();
   const [retry, setRetry] = useState(0);
   const cursor = cursors[cursors.length - 1];
-  const query = useQuery(`fixed-tickets-${account}-${view}-${cursor.offset}-${cursor.total}`, async () => {
-    const result = await readMyTickets(account, cursor, view);
+  const query = useQuery(`fixed-tickets-${book}-${account}-${view}-${cursor.offset}-${cursor.total}`, async () => {
+    const result = await readMyTickets(account, cursor, view, book);
     const ids = [...new Set(result.tickets.flatMap(ticket => ticket.legs.map(leg => leg.fixtureId)))];
     const fixtures = new Map<bigint, Awaited<ReturnType<typeof readFixture>>>();
     for (let i = 0; i < ids.length; i += 24) {
@@ -32,8 +46,8 @@ export function BookPortfolio({ session, account }: { session: Session; account:
     }
     return { ...result, fixtures };
   }, session.refresh + retry, 30000);
-  const settle = (id: bigint) => session.send('Settle ticket', sportsbook.address,
-    encodeFunctionData({ abi: sportsbook.abi, functionName: 'settle', args: [id] }));
+  const settle = (id: bigint) => session.send('Settle ticket', contract.address,
+    encodeFunctionData({ abi: contract.abi, functionName: 'settle', args: [id] }));
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
   for (const ticket of data?.tickets ?? []) {
@@ -92,7 +106,7 @@ export function BookPortfolio({ session, account }: { session: Session; account:
           </div>
           {cashoutId === ticket.id && !ticket.result && <CashoutPanel
             key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} />}
+            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} />}
         </div>)}
       </article>;
     })}

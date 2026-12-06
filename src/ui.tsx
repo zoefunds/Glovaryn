@@ -23,7 +23,7 @@ export function Amount({ value }: { value: bigint }) {
 }
 
 export function State({ status }: { status: string }) {
-  return <span className={`state ${status === 'Open' ? 'active' : ''}`}><span />{status}</span>;
+  return <span className={`state ${status === 'Open' || status === 'In play' ? 'active' : ''}`}><span />{status}</span>;
 }
 
 export function PoolBar({ market }: { market: Market }) {

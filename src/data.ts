@@ -2,20 +2,21 @@ import { parseAbiItem, type Address } from 'viem';
 import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sports-data';
 import { ZUSDAbi } from './abi';
 import { rpcClient, token } from './network';
-import { sportsbook } from './book-data';
+import { inPlaySportsbook, sportsbook } from './book-data';
 
 export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
 
 export async function readBalance(account?: Address) {
   if (!account) return;
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
-  const [balance, available, bookAllowance, gas] = await Promise.all([
+  const [balance, available, bookAllowance, liveAllowance, gas] = await Promise.all([
     rpcClient.readContract({ ...token, functionName: 'balanceOf', args: [account], blockNumber }),
     rpcClient.readContract({ ...token, functionName: 'nextClaimAt', args: [account], blockNumber }),
     rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, sportsbook.address], blockNumber }),
+    inPlaySportsbook ? rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, inPlaySportsbook.address], blockNumber }) : 0n,
     rpcClient.getBalance({ address: account, blockNumber }),
   ]);
-  return { balance, available, bookAllowance, gas };
+  return { balance, available, bookAllowance, liveAllowance, gas };
 }
 
 export async function readTokenFunds(account: Address, spender: Address, address: Address = token.address) {

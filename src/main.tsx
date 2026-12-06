@@ -11,7 +11,7 @@ import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
-import { sportsbook } from './book-data';
+import { inPlaySportsbook, sportsbook, type BookKind } from './book-data';
 import './style.css';
 
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
@@ -26,7 +26,7 @@ function App() {
   useEffect(() => {
     const change = () => {
       const next = window.location.hash.replace(/^#/, '') || '/';
-      if (next === '/portfolio' || next === '/faucet') setOpen(false);
+      if (next === '/portfolio' || next === '/portfolio/live' || next === '/faucet') setOpen(false);
       setRoute(next);
       window.scrollTo(0, 0);
     };
@@ -83,12 +83,13 @@ function App() {
   };
   const match = /^\/sports\/([1-9]\d{0,76})(?:\/([1-9]\d{0,76}))?$/.exec(route);
   const booking = route.startsWith('/booking/') ? route.slice('/booking/'.length) : undefined;
+  const portfolioBook = route === '/portfolio' ? 'prematch' : inPlaySportsbook && route === '/portfolio/live' ? 'live' : undefined;
   return <>
     <header className="topbar"><div className="top-inner">
       <Brand />
       <nav aria-label="Primary">
         <a href="#/" aria-current={route === '/' || match ? 'page' : undefined}>Sports</a>
-        <a href="#/portfolio" aria-current={route === '/portfolio' ? 'page' : undefined}>My bets</a>
+        <a href="#/portfolio" aria-current={portfolioBook ? 'page' : undefined}>My bets</a>
         <a href="#/faucet" aria-current={route === '/faucet' ? 'page' : undefined}>Faucet</a>
       </nav>
       <div className="header-actions"><SlipButton />
@@ -101,14 +102,14 @@ function App() {
       {(walletError || error) && <ErrorBox>{walletError || error}</ErrorBox>}
       {balance.error && account ? <ErrorBox>{net.errorMessage(balance.error)}</ErrorBox> : null}
       {route === '/' ? <SportsBoard session={session} />
-        : route === '/portfolio' ? <Portfolio session={session} />
+        : portfolioBook ? <Portfolio session={session} initialBook={portfolioBook} />
         : route === '/faucet' ? <Faucet session={session} />
         : booking !== undefined ? <BookingPage code={booking} session={session} />
         : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>
-    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${sportsbook.address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a><a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
+    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${sportsbook.address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{inPlaySportsbook && <a href={`${net.explorer}/address/${inPlaySportsbook.address}`} target="_blank" rel="noreferrer">In-play contract <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}
       <div><strong>{tx.label}</strong><p>{tx.phase === 'signature' ? 'Review the request in your wallet.' : tx.phase === 'pending' ? 'Submitted to LitVM. Waiting for confirmation.' : tx.phase === 'confirmed' ? 'Confirmed on LitVM.' : tx.message}</p>
@@ -161,7 +162,7 @@ function LegacyExchange({ session }: { session: Session }) {
   </section>;
 }
 
-function Portfolio({ session }: { session: Session }) {
+function Portfolio({ session, initialBook }: { session: Session; initialBook: BookKind }) {
   const query = useQuery(`portfolio-${session.account}`, () => readPortfolio(session.account), session.refresh, 30000);
   const [filter, setFilter] = useState('All');
   const rows = query.data ?? [];
@@ -171,7 +172,7 @@ function Portfolio({ session }: { session: Session }) {
   return <section className="workspace"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
       <div className="panel wallet-summary"><span>Wallet balance</span><strong>{session.balance ? <Amount value={session.balance.balance} /> : '—'}</strong></div>
-      <BookPortfolio key={session.account} account={session.account} session={session} />
+      <BookPortfolio key={`${session.account}-${initialBook}`} account={session.account} session={session} initialBook={initialBook} />
       {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}
       {!query.data && !query.error ? <Loading count={1} /> : null}

@@ -23,7 +23,7 @@ for (let attempts = 0; ; ++attempts) {
     await new Promise(resolve => setTimeout(resolve, 200));
   }
 }
-const [owner, registrar, signer, , , legacyHolder] = await deployer.getAddresses();
+const [owner, registrar, signer, , , legacyHolder, , , livePublisher] = await deployer.getAddresses();
 async function deploy(contract, args) {
   const { abi, bytecode } = artifact(contract);
   const hash = await deployer.deployContract({ account: owner, abi, bytecode: bytecode.object, args });
@@ -35,6 +35,7 @@ const old = await deploy('ZUSD', []);
 const hub = await deploy('SportsHub', [old.address, signer, registrar]);
 const token = await deploy('ReserveZUSD', [old.address, owner]);
 const book = await deploy('Sportsbook', [hub.address, token.address, registrar, owner]);
+const liveBook = await deploy('LiveSportsbook', [hub.address, token.address, livePublisher, owner]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -63,6 +64,6 @@ for (const [target, functionName, args, account] of [
 }
 web = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '15173', '--strictPort'], {
   stdio: 'inherit',
-  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
+  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_IN_PLAY_SPORTSBOOK: liveBook.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
 });
 web.once('exit', code => process.exit(code ?? 1));
