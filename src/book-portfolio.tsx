@@ -98,7 +98,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
           })}</div>
           <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
             <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.result === 3 ? ticket.grade ? 'Refunded' : 'Refund' :
-              ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
+              ticket.grade === 1 || ticket.grade === 4 ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
               <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
             {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
           </dl>
