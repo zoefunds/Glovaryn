@@ -199,7 +199,7 @@ export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = fals
   return { offers: open ? offers : [], live: { open, until, elapsed, home, away } };
 }
 
-export async function verifySlip(selections: readonly Selection[], grouped: boolean, kind: BookKind) {
+export async function verifySlip(selections: readonly Selection[], fixturesToQuote: ReadonlySet<string>, kind: BookKind) {
   const contract = bookFor(kind);
   const blockNumber = kind === 'live' ? await rpcClient.getBlockNumber({ cacheTime: 0 }) : undefined;
   const byId = groupByFixture(selections);
@@ -208,7 +208,7 @@ export async function verifySlip(selections: readonly Selection[], grouped: bool
       const fixtureId = BigInt(id);
       const inPlay = group.some(pick => pick.live);
       const { offers, live } = await readMarketOffers(fixtureId, kind, inPlay, blockNumber);
-      const canQuote = grouped && group.length > 1 && group.length <= MAX_GROUP_PICKS && group.every(pick => Boolean(pick.live) === inPlay) &&
+      const canQuote = fixturesToQuote.has(id) && group.every(pick => Boolean(pick.live) === inPlay) &&
         group.every(pick => offers.some(offer => offer.selection === pick.selection));
       const jointPrice = canQuote ? await rpcClient.readContract({ ...contract, functionName: 'matchQuote', args: [fixtureId, group.map(pick => pick.selection)], blockNumber }) : 0;
       const until = live?.open ? Math.min(live.until, group[0].kickoff + 7200) : 0;

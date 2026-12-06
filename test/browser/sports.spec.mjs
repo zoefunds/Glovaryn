@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, stringToHex } from 'viem';
+import { createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, stringToHex, toFunctionSelector } from 'viem';
 import { artifact } from '../../scripts/litvm.mjs';
 import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 import { syncPrematchPrices } from '../../scripts/fixture-pricing.mjs';
@@ -75,17 +75,38 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   await expect(slip.getByRole('button', { name: 'Remove Over 2.5 goals' })).toHaveCount(0);
   await expect(slip.getByRole('button', { name: 'Singles' })).toHaveAttribute('aria-pressed', 'true');
-  await slip.getByRole('button', { name: 'Multiple' }).click();
   const quoteIssue = slip.getByRole('alert').filter({ hasText: 'These picks can’t all win together.' });
-  await expect(quoteIssue).toContainText('Harbor FC vs Northbridge');
-  await expect(quoteIssue).toContainText('Over 3.5 goals');
-  await expect(quoteIssue).toContainText('Under 2.5 goals');
-  await expect(quoteIssue).not.toContainText('Under 4.5 goals');
   const marked = slip.locator('.slip-pick').filter({ hasText: 'Conflicts in this Multiple' });
-  await expect(marked).toHaveCount(2);
-  await expect(marked.filter({ hasText: 'Over 3.5 goals' })).toHaveCount(1);
-  await expect(marked.filter({ hasText: 'Under 2.5 goals' })).toHaveCount(1);
-  await expect(slip.getByRole('button', { name: 'Book bet' })).toHaveCount(0);
+  const resumeRpc = Promise.withResolvers();
+  const quoteSelector = toFunctionSelector('matchQuote(uint64,uint16[])');
+  let quoteReads = 0;
+  const pauseRpc = async route => {
+    if (route.request().method() === 'POST') {
+      const request = route.request().postDataJSON();
+      if (request.method === 'eth_call' && request.params[0]?.data?.startsWith(quoteSelector)) ++quoteReads;
+      await resumeRpc.promise;
+    }
+    await route.continue();
+  };
+  await page.route(rpc + '/', pauseRpc);
+  try {
+    await slip.getByRole('button', { name: 'Multiple' }).click();
+    await expect(quoteIssue).toContainText('Harbor FC vs Northbridge');
+    await expect(quoteIssue).toContainText('Over 3.5 goals');
+    await expect(quoteIssue).toContainText('Under 2.5 goals');
+    await expect(quoteIssue).not.toContainText('Under 4.5 goals');
+    await expect(marked).toHaveCount(2);
+    await expect(marked.filter({ hasText: 'Over 3.5 goals' })).toHaveCount(1);
+    await expect(marked.filter({ hasText: 'Under 2.5 goals' })).toHaveCount(1);
+    await expect(slip.getByRole('button', { name: 'Book bet' })).toHaveCount(0);
+    await expect(slip.getByText('Available sportsbook reserve')).toHaveCount(0);
+    resumeRpc.resolve();
+    await expect(slip.getByText('Available sportsbook reserve')).toBeVisible();
+    expect(quoteReads).toBe(0);
+  } finally {
+    resumeRpc.resolve();
+    await page.unroute(rpc + '/', pauseRpc);
+  }
   await quoteIssue.getByRole('button', { name: 'switch to Singles' }).click();
   await expect(slip.getByRole('button', { name: 'Singles', exact: true })).toHaveAttribute('aria-pressed', 'true');
   await expect(marked).toHaveCount(0);

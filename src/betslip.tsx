@@ -184,8 +184,22 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const stake = stakeAmount(stakeInput);
   const keys = picks.map(selectionKey).join(',');
   const needsJointQuote = !edit && mode === 'multiple' && duplicates;
+  const { scoreConflicts, fixturesToQuote } = useMemo(() => {
+    const scoreConflicts = new Map<string, Selection[]>();
+    const fixturesToQuote = new Set<string>();
+    if (needsJointQuote) {
+      for (const group of matchGroups) {
+        if (group.length < 2 || group.length > MAX_GROUP_PICKS) continue;
+        const { fixtureId } = group[0];
+        const conflict = findScoreConflict(group);
+        if (conflict.length) scoreConflicts.set(fixtureId, conflict);
+        else fixturesToQuote.add(fixtureId);
+      }
+    }
+    return { scoreConflicts, fixturesToQuote };
+  }, [needsJointQuote, matchGroups]);
   const hasLivePicks = picks.some(pick => pick.live);
-  const priceCheck = useQuery(`slip-${kind}-${open}-${keys}-${needsJointQuote}`, () => open && picks.length ? verifySlip(picks, needsJointQuote, kind) : Promise.resolve(undefined), session.refresh + retry, open && picks.length ? hasLivePicks ? 8000 : 30000 : 0);
+  const priceCheck = useQuery(`slip-${kind}-${open}-${keys}-${needsJointQuote}`, () => open && picks.length ? verifySlip(picks, fixturesToQuote, kind) : Promise.resolve(undefined), session.refresh + retry, open && picks.length ? hasLivePicks ? 8000 : 30000 : 0);
   const editQuote = useQuery(`edit-quote-${kind}-${open}-${edit?.id}-${session.account}`,
     () => open && edit && edit.account === session.account ? readCashoutQuote(edit.id, TICKET_UNITS, kind) : Promise.resolve(undefined),
     session.refresh + retry, open && edit ? kind === 'live' ? 8000 : 20000 : 0);
@@ -197,16 +211,14 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   }));
   const oversizedGroup = needsJointQuote && groups.some(group => group.selections.length > MAX_GROUP_PICKS);
   const noJointQuote = needsJointQuote && groups.some(group => group.price === 0);
-  const quoteIssues = useMemo(() => {
-    if (!needsJointQuote || !current || priceCheck.error) return [];
-    return matchGroups.flatMap(group => {
-      const first = group[0];
-      if (group.length < 2 || group.length > MAX_GROUP_PICKS || current.quotes.get(first.fixtureId) ||
-          group.some(pick => !current.prices.get(selectionKey(pick)))) return [];
-      return [{ first, conflict: findScoreConflict(group) }];
-    });
-  }, [needsJointQuote, current, priceCheck.error, matchGroups]);
-  const openQuoteIssues = quoteIssues.filter(({ first }) => session.now < deadlineFor(first));
+  const openQuoteIssues = needsJointQuote ? matchGroups.flatMap(group => {
+    const first = group[0];
+    const conflict = scoreConflicts.get(first.fixtureId);
+    if (conflict && (first.live || session.now < deadlineFor(first))) return [{ first, conflict }];
+    if (!fixturesToQuote.has(first.fixtureId) || !current || priceCheck.error || session.now >= deadlineFor(first) ||
+        current.quotes.get(first.fixtureId) || group.some(pick => !current.prices.get(selectionKey(pick)))) return [];
+    return [{ first, conflict: [] }];
+  }) : [];
   const conflictingPicks = new Set(openQuoteIssues.flatMap(({ conflict }) => conflict.map(selectionKey)));
   const history = kind === activeBook ? '/portfolio' : '/portfolio/earlier';
   const changed = Boolean(current && picks.some(pick => {
@@ -304,7 +316,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {openQuoteIssues.length > 0 && <ErrorBox>
         {openQuoteIssues.map(({ first, conflict }) => <span className="joint-quote-issue" key={first.fixtureId}>
           <strong>{first.match}</strong>
-          {conflict.length ? <>These picks can’t all win together. {conflict.map(pick => pick.label).join(' + ')}.</> : 'Combined odds are unavailable for this match. Its selections are still priced individually.'}
+          {conflict.length ? <>These picks can’t all win together. {conflict.map(pick => pick.label).join(' + ')}.</> : 'Combined odds are unavailable for these picks. Individual odds are available.'}
         </span>)}
         Change the picks or <button className="link-button" onClick={() => setMode('singles')}>switch to Singles</button>.
       </ErrorBox>}
