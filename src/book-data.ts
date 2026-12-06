@@ -454,6 +454,8 @@ export type TicketView = typeof ticketViews[number];
 export type TicketCursor = { offset: bigint; total?: bigint };
 const ticketGroupsPerPage = 20;
 const ticketReadSize = 8;
+// A deployless read returns its data as contract code. Two maximum-size tickets fit LiteForge's code size limit.
+const ticketDetailsReadSize = 2;
 const ticketWindow = 32n;
 const ticketSearchSize = 2 * Number(ticketWindow);
 
@@ -496,10 +498,13 @@ export async function readMyTickets(account: Address, cursor: TicketCursor, view
         return matchesTicketView(view, ticket) ? ticket : undefined;
       }));
       const matches = candidates.filter(ticket => ticket !== undefined);
-      const details = matches.length ? await rpcClient.multicall({
-        deployless: true, allowFailure: false, batchSize: 0, blockNumber,
-        contracts: matches.map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const })),
-      }) : [];
+      const detailReads = [];
+      for (let offset = 0; offset < matches.length; offset += ticketDetailsReadSize) {
+        const contracts = matches.slice(offset, offset + ticketDetailsReadSize)
+          .map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const }));
+        detailReads.push(rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 0, blockNumber, contracts }));
+      }
+      const details = (await Promise.all(detailReads)).flat();
       let detailIndex = 0;
       for (const ticket of candidates) {
         if (ticket) {

@@ -767,9 +767,9 @@ test('fixture discovery filters beyond the newest 24 registrations and loads the
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
-test('a 50-selection booking and slip use bounded price reads and require updated odds', async ({ page }) => {
+test('50-selection bookings, slips and history keep RPC reads bounded', async ({ page }) => {
   const snapshot = await client.request({ method: 'evm_snapshot' });
-  const [, registrar] = await wallet.getAddresses();
+  const [, registrar, , , , , , , , bettor] = await wallet.getAddresses();
   const first = await client.readContract({ ...hub, functionName: 'fixtureCount' }) + 1n;
   const kickoff = (await client.getBlock()).timestamp + 7200n;
   const picks = [];
@@ -779,7 +779,7 @@ test('a 50-selection booking and slip use bounded price reads and require update
   try {
     for (let i = 0; i < 50; i++) {
       const id = first + BigInt(i);
-      const price = i === 1 ? 3_000_000 : 2_000_000;
+      const price = i === 1 ? 1_300_000 : 1_100_000;
       const register = await wallet.writeContract({ ...hub, account: registrar, functionName: 'registerFixture',
         args: [0, BigInt(15100 + i), kickoff, 101, 102, `North ${i}`, `South ${i}`],
       });
@@ -803,7 +803,7 @@ test('a 50-selection booking and slip use bounded price reads and require update
     expect(reads.every(([call, block]) => !call.to && block !== 'latest')).toBe(true);
 
     const publish = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
-      args: [first + 1n, [{ selection: 100, price: 3_500_000 }]],
+      args: [first + 1n, [{ selection: 100, price: 1_350_000 }]],
     });
     expect((await client.waitForTransactionReceipt({ hash: publish })).status).toBe('success');
     reads.length = 0;
@@ -815,8 +815,35 @@ test('a 50-selection booking and slip use bounded price reads and require update
     expect(reads.every(([call, block]) => !call.to && block !== 'latest')).toBe(true);
     await accept.click();
     const selection = page.locator('.slip-pick').filter({ hasText: /^North 1 to win/ });
-    await expect(selection).toContainText('3.50');
+    await expect(selection).toContainText('1.35');
     await expect(accept).not.toBeVisible();
+
+    async function send(target, functionName, args) {
+      const hash = await wallet.writeContract({ ...target, account: bettor, functionName, args });
+      expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+    }
+    if (!await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })) await send(token, 'claim', []);
+    await send(token, 'approve', [book.address, 4_000_000n]);
+    const legs = picks.map((_, index) => ({ fixtureId: first + BigInt(index), selection: 100, price: index === 1 ? 1_350_000 : 1_100_000 }));
+    for (let i = 0; i < 4; ++i) await send(book, 'placeMultiple', [legs, 1_000_000n]);
+
+    const detailsSelector = toFunctionSelector('ticketDetails(uint256)').slice(2);
+    const detailsReads = [];
+    page.on('request', request => {
+      if (request.url() !== rpc + '/' || request.method() !== 'POST') return;
+      const body = request.postDataJSON();
+      const data = body.method === 'eth_call' ? body.params[0].data : undefined;
+      if (data?.includes(detailsSelector)) detailsReads.push(data.split(detailsSelector).length - 1);
+    });
+    await connectTestWallet(page, bettor);
+    await page.goto('/portfolio');
+    await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+    const groups = page.locator('.history-group');
+    await expect(groups).toHaveCount(4);
+    expect(detailsReads).toEqual([2, 2]);
+    await groups.first().getByRole('button', { name: 'Expand Multiple · 50 matches' }).click();
+    await expect(groups.first().locator('.history-leg')).toHaveCount(50);
+    await expect(groups.first().getByText('North 49 to win')).toBeVisible();
   } finally {
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }
