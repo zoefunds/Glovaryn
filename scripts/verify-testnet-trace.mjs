@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
 import originalTrace from '../deployments/testnet-settlement-trace.json' with { type: 'json' };
+import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { publicClient as litvm } from './litvm.mjs';
@@ -28,6 +29,7 @@ const book = {
   ]),
 };
 const hub = { address: trace.registry, abi: registryAbi };
+const lossSettlement = { address: lossDeployment.address, abi: parseAbi(['function release(address sportsbook,uint256[] ids)']) };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
 const token = { address: trace.token, abi: [transfer, ...parseAbi([
@@ -152,7 +154,7 @@ async function verifyBettorFunding(placements) {
 }
 
 async function verifyCompletion(fixture, placements) {
-  const { certification, claim, ticketId, refunds } = trace.completion;
+  const { certification, claim, ticketId, refunds, lossReleases } = trace.completion;
   const [rules, signer, earliestResult] = await Promise.all([
     litvm.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
     litvm.readContract({ ...hub, functionName: 'settlementSigner' }),
@@ -194,7 +196,39 @@ async function verifyCompletion(fixture, placements) {
   const winner = placements.find(placement => placement.id === ticketId);
   assert.equal(winner?.selection, home > away ? 100 : home === away ? 101 : 102);
   return { ...claimProof, result: 'full time', score: [home, away],
-    ...await verifyClaim({ claim, ticketId }, placements, relay.receipt.blockNumber, 1) };
+    ...await verifyClaim({ claim, ticketId }, placements, relay.receipt.blockNumber, 1),
+    ...(lossReleases ? { lossReleases: await verifyLossReleases(lossReleases, placements.filter(ticket => ticket.id !== ticketId),
+      relay.receipt.blockNumber) } : {}) };
+}
+
+async function verifyLossReleases(hashes, losingTickets, certificationBlock) {
+  assert.equal(lossDeployment.chainId, trace.liteForgeChainId);
+  const remaining = new Map(losingTickets.map(ticket => [BigInt(ticket.id), ticket]));
+  const releases = [];
+  for (const hash of hashes) {
+    const { receipt, args: [address, ids] } = await transaction(hash, lossSettlement, 'release');
+    assert.ok(isAddressEqual(address, book.address));
+    assert.ok(receipt.blockNumber > certificationBlock);
+    const transfers = parseEventLogs({ abi: token.abi, eventName: 'Transfer',
+      logs: receipt.logs.filter(log => isAddressEqual(log.address, token.address)) });
+    assert.equal(transfers.length, 0, 'Losing stakes must stay in the sportsbook');
+    const settled = parseEventLogs({ abi: book.abi, eventName: 'BetSettled',
+      logs: receipt.logs.filter(log => isAddressEqual(log.address, book.address)) });
+    const released = [];
+    for (const { args } of settled) {
+      assert.ok(ids.includes(args.betId));
+      assert.deepEqual([args.grade, args.payout], [2, 0n]);
+      const before = remaining.get(args.betId);
+      if (!before) continue;
+      assert.deepEqual(await litvm.readContract({ ...book, functionName: 'currentGrade', args: [args.betId] }), [2, 0n]);
+      released.push({ ticketId: before.id, stakeRetained: before.stake, liabilityReleased: before.potentialReturn });
+      remaining.delete(args.betId);
+    }
+    assert.ok(released.length > 0, 'Expected a released ticket in every listed transaction');
+    releases.push({ transaction: hash, tickets: released });
+  }
+  assert.equal(remaining.size, 0, 'Every losing test ticket must be released');
+  return releases;
 }
 
 async function verifyClaim({ claim, ticketId }, placements, certificationBlock, grade) {

@@ -1,0 +1,34 @@
+{
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "registry": "0xf6b55121302ce5764ab3b403e848554c7ffd4aac",
+  "sportsbook": "0x9b89670813f33d0b9d1ef3352f232d53a91c14a6",
+  "token": "0xbfe1532cae6b200ec155fbe92ec415ed74cc8833",
+  "sportsbookDeployment": "0x7d86780a402d85ee11bd85a84ec9c8ff060898a26abda9c1244d577b78a9ae3c",
+  "reserveFunding": "0xc4cbc5efa0dc89eeb4a14e21b49945a1a28136c7a135862f4edcd93312711b9f",
+  "freeReserveAtFunding": "2000000000000000",
+  "fixtureId": "21",
+  "eventId": "401882785",
+  "kickoff": "1796570100",
+  "bettor": "0x75217f287e622dA6dE69a8f4569802787f000c8A",
+  "resolver": "0xAEEC3d98B4704660A2d350d501E00c196d76A226",
+  "faucetClaim": "0x7284cc4eb962a0df5d0f2d0c66ce860ccfd60bb7f9295395abdcce35dc3bfa94",
+  "placements": [
+    {
+      "id": "24",
+      "selection": 100,
+      "transaction": "0x7cff370033aef9affa9ca7b93f6925ec00300c75053f3651c4e955b1881f5937"
+    },
+    {
+      "id": "25",
+      "selection": 101,
+      "transaction": "0x391e432e9a0bb95a3caf4a449408e100f9a9746837052f6299ed2cfdab067638"
+    },
+    {
+      "id": "26",
+      "selection": 102,
+      "transaction": "0xc74554d17976400b08e719ea47e47b0307bec098d0d391e01b3dcb6ba41de48b"
+    }
+  ],
+  "stakeApproval": "0x6b15b7225f136615c41bbe2e473a414380dea6fc15d250a62c69cbad7610fca1"
+}
