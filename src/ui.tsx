@@ -54,14 +54,19 @@ export function BrandMark({ className = "" }: { className?: string }) {
   return <img className={`brand-mark ${className}`} src="/brand/z-market-mark.png" alt="" aria-hidden="true" />;
 }
 
+const localCrests = import.meta.glob<string>('./assets/crests/*.webp', { eager: true, import: 'default', query: '?url&no-inline' });
+const espnCrests = 'https://a.espncdn.com/i/teamlogos/soccer';
 
 export function ClubCrest({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
-  const [attempt, setAttempt] = useState(0);
-  const variant = attempt === 0 ? '500' : '500-dark';
+  const [failed, setFailed] = useState({ id, count: 0 });
+  const attempt = failed.id === id ? failed.count : 0;
+  const local = localCrests[`./assets/crests/${id}.webp`];
+  const sources = [...(local ? [local] : []), `${espnCrests}/500/${id}.png`, `${espnCrests}/500-dark/${id}.png`];
+  const source = sources[attempt];
   const initials = name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 3).toUpperCase();
   return <span className={`team-mark ${away ? 'away' : ''}`}>
-    {attempt < 2
-      ? <img className="club-crest" src={`https://a.espncdn.com/i/teamlogos/soccer/${variant}/${id}.png`} alt={`${name} crest`} width={32} height={32} decoding="async" loading="lazy" onError={() => setAttempt(value => value + 1)} />
+    {source
+      ? <img key={source} className="club-crest" src={source} alt={`${name} crest`} width={32} height={32} decoding="async" loading="lazy" onError={() => setFailed({ id, count: attempt + 1 })} />
       : <abbr title={name} className="crest-fallback">{initials}</abbr>}
   </span>;
 }

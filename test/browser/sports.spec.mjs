@@ -593,3 +593,20 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   await page.getByRole('button', { name: 'Receive payout' }).click();
   await expect(page.locator('.book-history-entry')).toContainText('Paid');
 });
+
+test('fixtures show the verified crests when ESPN has no image', async ({ page }) => {
+  const [, registrar] = await wallet.getAddresses();
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const id = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  const hash = await wallet.writeContract({ ...hub, account: registrar, functionName: 'registerFixture',
+    args: [37, 401932176n, kickoff, 132911, 19414, 'Colombe', 'Simba SC'] });
+  await client.waitForTransactionReceipt({ hash });
+  await page.route('https://a.espncdn.com/**', route => route.abort());
+  await page.goto(`/#/sports/${id}`);
+  for (const name of ['Colombe', 'Simba SC']) {
+    const crest = page.locator('.match-heading').getByRole('img', { name: `${name} crest` });
+    await expect(crest).toBeVisible();
+    await expect.poll(() => crest.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
+    await expect(crest).toHaveCSS('object-fit', 'contain');
+  }
+});

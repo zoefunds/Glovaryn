@@ -28,6 +28,20 @@ Each selection is a binary pari-mutuel pool. The displayed YES share is the YES 
 
 Vite outputs a static site. The browser reads contracts directly over HTTP RPC and writes through an injected wallet. The Vercel fixture importer schedules private, delayed settlement jobs without a database. Retries carry the Studio transaction hash and recover submissions by matching the resolver address and calldata. The production environment holds the restricted testnet registrar, Studio operator, and LitVM certification keys as sensitive variables.
 
+The match board, tracker, fixture details, and ticket history use the same crest renderer. It uses the ESPN team ID to look up a verified local asset or the ESPN crest. Local crests cover gaps found while checking the December 6–7, 2026 fixture feeds. File names in `src/assets/crests` are ESPN team IDs.
+
+| Team | Crest source |
+| --- | --- |
+| Colombe Sportive | [Global Sports Archive](https://globalsportsarchive.com/en/soccer/team/colombe-sportive-du-dja-et-lobo/190/overview), corroborated by [Simba SC's official match listing](https://simbasc.co.tz/) |
+| Simba SC | [Simba Sports Club](https://simbasc.co.tz/) |
+| Salisbury | [Salisbury FC](https://www.salisburyfc.co.uk/) |
+| Plymouth Parkway | [Plymouth Parkway FC](https://www.ppfc.co.uk/) |
+| Horoya | [Horoya Athletic Club](https://horoyaac.com/) |
+| Pyramids | [Pyramids FC](https://pyramidsfc.com/) |
+| Wiliete | [Liga Unitel Girabola](https://www.ligaunitelgirabola.com/teams/wiliete) |
+| Petro de Luanda | [Petro Atlético](https://petroatletico.co.ao/quem-somos/historia) |
+| Nouadhibou | [Mauritanian Football Federation](https://www.ffrim.org/equipes/fc-nouadhibou) |
+
 ## References
 
 - [Functional reference repository](https://github.com/Afghanistan8/hive)
