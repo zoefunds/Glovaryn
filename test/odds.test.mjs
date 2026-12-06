@@ -6,6 +6,8 @@ import { priceCheckpointMessages } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { inPlaySeedSlots } from '../scripts/in-play-queue.mjs';
+import { confirmedFootballResult } from '../scripts/final-score-feed.mjs';
+import { scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
 
 const raw = {
   provider: { id: '100' },
@@ -94,6 +96,37 @@ function inPlaySource() {
     board: { leagues: [{ slug: 'usa.1' }], events: [{ id: '17', competitions: [structuredClone(match)] }] },
   };
 }
+
+test('the full-time worker waits for a matching regulation score on both feed views', async () => {
+  const { summary, board } = inPlaySource();
+  const [match] = summary.header.competitions;
+  const [second] = board.events[0].competitions;
+  const requests = [];
+  function fetchFeed(url) {
+    requests.push(url);
+    const body = url.includes('/summary?') ? summary : url.endsWith('20261205') ? board : { ...board, events: [] };
+    return new Response(JSON.stringify(body));
+  }
+  assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
+  assert.equal(requests.length, 1);
+  match.status.type = { state: 'post', name: 'STATUS_FULL_TIME', completed: true };
+  second.status.type = structuredClone(match.status.type);
+  second.competitors[1].score = '1';
+  assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
+  second.competitors[1].score = '0';
+  const kickoff = Number(inPlayFixture.kickoff);
+  assert.deepEqual(await confirmedFootballResult(inPlayFixture, fetchFeed), { kickoff, kind: 'full-time', home: 1, away: 0 });
+  assert.ok(requests.some(url => url.endsWith('20261205')));
+  second.competitors[1].shootoutScore = 2;
+  assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
+  match.status.type = { state: 'post', name: 'STATUS_ABANDONED' };
+  assert.equal(await confirmedFootballResult(inPlayFixture, fetchFeed), null);
+  second.status.type = { state: 'post', name: 'STATUS_CANCELED' };
+  assert.deepEqual(await confirmedFootballResult(inPlayFixture, fetchFeed), { kickoff, kind: 'void', home: 0, away: 0 });
+  assert.equal(scoreCheckInterval(100 * 60), 30);
+  assert.equal(scoreCheckInterval(125 * 60), 60);
+  assert.equal(scoreCheckInterval(4 * 3600), 900);
+});
 
 test('in-play prices use corroborated goals and a regulation clock', () => {
   const { summary, board } = inPlaySource();

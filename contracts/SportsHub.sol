@@ -22,7 +22,7 @@ contract SportsHub is PoolLedger {
         bytes32 resolutionTx;
     }
 
-    uint256 public constant EARLIEST_RESULT = 2 hours;
+    uint256 public constant EARLIEST_RESULT = 90 minutes;
     uint64 public constant KICKOFF_BUFFER = 5 minutes;
     address public immutable fixtureRegistrar;
     uint256 public fixtureCount;

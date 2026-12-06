@@ -19,6 +19,9 @@ export async function readFixture(id: bigint) {
   const fixture = await rpcClient.readContract({ ...sportsHub, functionName: 'fixture', args: [id] });
   return { id, ...fixture };
 }
+export function readCertificationDelay() {
+  return rpcClient.readContract({ ...sportsHub, functionName: 'EARLIEST_RESULT' });
+}
 export type Fixture = Awaited<ReturnType<typeof readFixture>>;
 export async function readFixtures(limit: number) {
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });

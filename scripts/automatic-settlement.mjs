@@ -1,6 +1,5 @@
 import { isSuccessful } from 'genlayer-js';
 import { isAddressEqual } from 'viem';
-import leagues from '../shared/leagues.json' with { type: 'json' };
 import fixtureDeployment from '../deployments/sports.json' with { type: 'json' };
 import archivedFixtures from '../deployments/sports-previous.json' with { type: 'json' };
 import resolverDeployment from '../deployments/football-studio.json' with { type: 'json' };
@@ -11,6 +10,7 @@ import abi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { fixtureArgs, matchesResolution, submitResolution, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
+import { confirmedFootballResult } from './final-score-feed.mjs';
 
 export const adjudicationDelay = 90 * 60;
 export const settlementWindow = 7 * 24 * 60 * 60;
@@ -22,34 +22,13 @@ export const settlementTargets = [
   { contract: archivedHub, resolvers: [activeResolver, archivedResolver.resolver.address, previousResolver.resolver.address] },
 ];
 const terminalStatuses = new Set(['FINALIZED', 'CANCELED', 'CANCELLED']);
-const voidStatuses = new Set(['STATUS_POSTPONED', 'STATUS_CANCELED', 'STATUS_CANCELLED', 'STATUS_ABANDONED']);
 const validHash = /^0x[a-f0-9]{64}$/i;
 
-// Check for work before asking validators to fetch the evidence themselves.
-export function sourceSaysFinished(header, fixture) {
-  const slug = leagues[fixture.league]?.slug;
-  if (!slug || header?.league?.slug !== slug || header.league.isTournament !== false ||
-      String(header.id) !== String(fixture.eventId) || header.competitions?.length !== 1) return false;
-  const [match] = header.competitions;
-  if (String(match.id) !== String(fixture.eventId) || match.competitors?.length !== 2) return false;
-  const home = match.competitors.find(team => team.homeAway === 'home');
-  const away = match.competitors.find(team => team.homeAway === 'away');
-  if (String(home?.team?.id) !== String(fixture.homeId) || String(away?.team?.id) !== String(fixture.awayId)) return false;
-  const status = match.status?.type;
-  const kickoff = Date.parse(match.date) / 1000;
-  if (!status || !Number.isSafeInteger(kickoff)) return false;
-  if (voidStatuses.has(status.name) || BigInt(kickoff) !== fixture.kickoff) return true;
-  return status.name === 'STATUS_FULL_TIME' && status.state === 'post' && status.completed === true &&
-    home.shootoutScore == null && away.shootoutScore == null;
-}
-
-async function sourceReady(fixture) {
-  const slug = leagues[fixture.league]?.slug;
-  if (!slug) throw new Error('Unsupported fixture league.');
-  const url = `https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${fixture.eventId}`;
-  const response = await fetch(url, { signal: AbortSignal.timeout(8500) });
-  if (!response.ok) throw new Error(`Football feed returned HTTP ${response.status}.`);
-  return sourceSaysFinished((await response.json()).header, fixture);
+export function scoreCheckInterval(elapsed) {
+  if (elapsed < 100 * 60) return 60;
+  if (elapsed < 125 * 60) return 30;
+  if (elapsed < 4 * 60 * 60) return 60;
+  return elapsed < 12 * 60 * 60 ? 900 : 3600;
 }
 
 async function discoverResolution(client, address, args) {
@@ -99,10 +78,10 @@ export async function processSettlement(id, job) {
     return;
   }
   if (elapsed < adjudicationDelay) return { delay: adjudicationDelay - elapsed, hub: contract.address };
-  const delay = elapsed < 4 * 60 * 60 ? 60 : elapsed < 12 * 60 * 60 ? 900 : 3600;
+  const delay = scoreCheckInterval(elapsed);
   const args = fixtureArgs(contract.address, id, fixture);
   let { hash, address } = job;
-  if (!hash && !await sourceReady(fixture)) return { delay, hub: contract.address };
+  if (!hash && !await confirmedFootballResult(fixture)) return { delay, hub: contract.address };
   if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Studio operator is missing.');
   const client = await studio(process.env.STUDIO_OPERATOR_KEY);
   if (!hash) {

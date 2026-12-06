@@ -63,7 +63,12 @@ contract SportsHubTest {
         require(sports.market(marketId).participants == 3 && sports.positionCount(ALICE) == 1);
         require(sports.claimable(marketId, ALICE) == 0);
 
-        vm.warp(KICKOFF + 2 hours);
+        bytes32 rules = sports.fixtureHash(fixtureId);
+        vm.warp(KICKOFF + 90 minutes - 1);
+        vm.expectRevert(PoolLedger.WrongSettlementWindow.selector);
+        vm.prank(SIGNER);
+        sports.certifyFixture(fixtureId, rules, SportsHub.Result.Complete, 2, 1, SOURCE_TX);
+        vm.warp(KICKOFF + 90 minutes);
         _certify(SportsHub.Result.Complete, 2, 1);
         sports.applyResult(marketId);
         require(sports.market(marketId).outcome == PoolLedger.Outcome.Yes);

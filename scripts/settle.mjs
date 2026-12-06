@@ -47,7 +47,7 @@ if (item.result !== 0 || verifiedBlock.timestamp >= item.kickoff + 604800n) {
   console.log(item.result ? 'Certified score applied.' : 'Timeout refund applied.');
   process.exit(0);
 }
-const opens = item.kickoff + 7200n;
+const opens = item.kickoff + await publicClient.readContract({ ...hub, functionName: 'EARLIEST_RESULT', blockNumber });
 if (verifiedBlock.timestamp < opens) throw new Error(`Settlement opens ${new Date(Number(opens) * 1000).toISOString()}.`);
 
 const args = fixtureArgs(hub.address, id, item);

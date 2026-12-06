@@ -548,7 +548,7 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   expect(tickets[0].potentialReturn).toBe(BigInt(legs[0].price) * 20n);
 
   const now = await client.getBlock();
-  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 7200n - now.timestamp)] });
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 5400n - now.timestamp)] });
   await client.request({ method: 'evm_mine', params: [] });
   const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [first] });
   await send(hub, signer, 'certifyFixture', [first, rules, 1, 2, 0, keccak256(stringToHex('in-play UI payout'))]);
@@ -557,7 +557,7 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   await expect(page.locator('.book-history-entry')).toContainText('County to win');
   await expect(page.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
   const current = await client.getBlock();
-  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 86400n + 7200n - current.timestamp)] });
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 86400n + 5400n - current.timestamp)] });
   await client.request({ method: 'evm_mine', params: [] });
   const laterRules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [upcoming] });
   await send(hub, signer, 'certifyFixture', [upcoming, laterRules, 1, 1, 0, keccak256(stringToHex('pre-match UI payout'))]);

@@ -3,7 +3,7 @@ import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, 
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
-import { fixturePhase, leagues, legLabel, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
+import { fixturePhase, leagues, legLabel, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
 import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
@@ -214,13 +214,20 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
 }
 function Settlement({ fixture, session }: { fixture: Fixture; session: Session }) {
   const ready = session.now >= Number(fixture.kickoff) + 5400;
-  const decision = useQuery(`football-score-${fixture.id}-${ready}-${fixture.result}`, () => ready && !fixture.result ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, ready && !fixture.result ? 60000 : 0);
+  const checking = ready && !fixture.result;
+  const decision = useQuery(`football-score-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
+  const awaitingCertification = Boolean(decision.data && !fixture.result);
+  const delay = useQuery(`certification-delay-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay() : Promise.resolve(undefined), session.refresh);
+  const opens = delay.data === undefined ? undefined : fixture.kickoff + delay.data;
+  const litvm = fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} certified` : fixture.result === 2 ? 'Void certified'
+    : opens !== undefined && Number(opens) > session.now ? `Certification opens ${dateLabel(opens)}` : 'Awaiting settlement';
   return <section className="panel evidence-panel"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
     <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. A certified void refunds all stakes. An unresolved match becomes refundable after seven days.</p>
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
       <div><dt>GenLayer</dt><dd>{fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} finalized` : fixture.result === 2 ? 'Void finalized' : decision.error ? 'Unable to refresh score' : decision.data?.status === 1 ? `${decision.data.home}–${decision.data.away} finalized` : decision.data?.status === 2 ? 'Void finalized' : ready ? 'Waiting for finalized score' : 'Awaiting full time'}</dd></div>
-      <div><dt>LitVM</dt><dd>{fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} certified` : fixture.result === 2 ? 'Void certified' : 'Awaiting settlement'}</dd></div></dl>
-    {fixture.result !== 0 && <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a>}
+      <div><dt>LitVM</dt><dd>{litvm}</dd></div></dl>
+    {fixture.result !== 0 && <><p><a className="text-link" href="#/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
+      <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a></>}
   </section>;
 }
 
