@@ -452,8 +452,10 @@ export function readCashoutQuote(id: bigint, fraction: number, kind: BookKind) {
 export const ticketViews = ['All', 'Open', 'Claimable', 'Settled'] as const;
 export type TicketView = typeof ticketViews[number];
 export type TicketCursor = { offset: bigint; total?: bigint };
-const ticketPageSize = 8;
-const ticketSearchSize = 32n;
+const ticketGroupsPerPage = 20;
+const ticketReadSize = 8;
+const ticketWindow = 32n;
+const ticketSearchSize = 2 * Number(ticketWindow);
 
 export const canClaimTicket = (ticket: { amount: bigint; grade: number }) => ticket.amount > 0n && ticket.grade === 0;
 
@@ -475,32 +477,43 @@ export async function readMyTickets(account: Address, cursor: TicketCursor, view
     const [currentTotal] = await readPage(0n, 0n);
     if (currentTotal > cursor.total) newer = currentTotal - cursor.total;
   }
-  const [count, ids, entries] = await readPage(cursor.offset + newer, view === 'All' ? BigInt(ticketPageSize) : ticketSearchSize);
-  const matches = [];
+  const tickets = [];
+  const groupKeys = new Set<string>();
+  const start = cursor.offset + newer;
   let scanned = 0;
-  while (scanned < ids.length && matches.length < ticketPageSize) {
-    const batch = ids.slice(scanned, scanned + ticketPageSize);
-    const outcomes = await Promise.all(batch.map((id, index) => {
-      if ((view === 'Open' || view === 'Claimable') && entries[scanned + index].grade !== 0) return undefined;
-      return rpcClient.readContract({ ...contract, functionName: 'ticketOutcome', args: [id], blockNumber });
-    }));
-    for (const outcome of outcomes) {
-      const index = scanned++;
-      if (!outcome) continue;
-      const [result, amount, cashout] = outcome;
-      const ticket = { id: ids[index], ...entries[index], result, amount, cashout };
-      if (matchesTicketView(view, ticket)) matches.push(ticket);
-      if (matches.length === ticketPageSize) break;
+  let count = 0n;
+  // Stop before consuming the first ticket that needs a new card beyond the page limit.
+  scan: while (scanned < ticketSearchSize) {
+    const [total, ids, entries] = await readPage(start + BigInt(scanned), ticketWindow);
+    count = total;
+    for (let from = 0; from < ids.length; from += ticketReadSize) {
+      const batch = ids.slice(from, from + ticketReadSize);
+      const candidates = await Promise.all(batch.map(async (id, index) => {
+        const entry = entries[from + index];
+        if ((view === 'Open' || view === 'Claimable') && entry.grade !== 0) return undefined;
+        const [result, amount, cashout] = await rpcClient.readContract({ ...contract, functionName: 'ticketOutcome', args: [id], blockNumber });
+        const ticket = { id, ...entry, result, amount, cashout };
+        return matchesTicketView(view, ticket) ? ticket : undefined;
+      }));
+      const matches = candidates.filter(ticket => ticket !== undefined);
+      const details = matches.length ? await rpcClient.multicall({
+        deployless: true, allowFailure: false, batchSize: 0, blockNumber,
+        contracts: matches.map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const })),
+      }) : [];
+      let detailIndex = 0;
+      for (const ticket of candidates) {
+        if (ticket) {
+          const [legs, size, groups] = details[detailIndex++];
+          const groupKey = legs.length === 1 && (groups[0]?.length ?? 0) < 2 ? `fixture-${legs[0].fixtureId}` : `ticket-${ticket.id}`;
+          if (!groupKeys.has(groupKey) && groupKeys.size === ticketGroupsPerPage) break scan;
+          groupKeys.add(groupKey);
+          tickets.push({ ...ticket, legs, size, groups, groupKey });
+        }
+        ++scanned;
+      }
     }
+    if (start + BigInt(scanned) >= count) break;
   }
-  const details = matches.length ? await rpcClient.multicall({
-    deployless: true, allowFailure: false, batchSize: 0, blockNumber,
-    contracts: matches.map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const })),
-  }) : [];
-  const tickets = matches.map((ticket, index) => {
-    const [legs, size, groups] = details[index];
-    return { ...ticket, legs, size, groups };
-  });
   const total = count - newer;
   const offset = cursor.offset + BigInt(scanned);
   const next: TicketCursor | undefined = offset < total ? { offset, total } : undefined;

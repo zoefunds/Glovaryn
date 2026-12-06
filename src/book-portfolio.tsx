@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, Copy } from 'lucide-react';
-import { encodeFunctionData, isAddressEqual } from 'viem';
+import { encodeFunctionData, isAddressEqual, type Address } from 'viem';
 import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
@@ -17,6 +17,15 @@ const emptyText: Record<TicketView, string> = {
 };
 
 type Props = { session: Session; account: NonNullable<Session['account']> };
+
+async function loadFixtures(ids: readonly bigint[], registry: Address, blockNumber: bigint) {
+  const fixtures = new Map<bigint, Fixture>();
+  for (let offset = 0; offset < ids.length; offset += 24) {
+    const rows = await readFixtureGroup(ids.slice(offset, offset + 24), registry, blockNumber);
+    for (const fixture of rows) fixtures.set(fixture.id, fixture);
+  }
+  return fixtures;
+}
 
 function CopyTicketBooking({ code }: { code: string }) {
   const [status, setStatus] = useState<'copied' | 'manual'>();
@@ -85,32 +94,36 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   const cursor = cursors[cursors.length - 1];
   const query = useQuery(`fixed-tickets-${book}-${account}-${view}-${cursor.offset}-${cursor.total}`, async () => {
     const result = await readMyTickets(account, cursor, view, book);
-    const ids = [...new Set(result.tickets.flatMap(ticket => ticket.legs.map(leg => leg.fixtureId)))];
-    const fixtures = new Map<bigint, Fixture>();
-    const registry = ids.length ? await readBookRegistry(book) : sportsHub.address;
-    for (let i = 0; i < ids.length; i += 24) {
-      const rows = await readFixtureGroup(ids.slice(i, i + 24), registry, result.blockNumber);
-      for (const fixture of rows) fixtures.set(fixture.id, fixture);
-    }
-    return { ...result, fixtures, sameRegistry: isAddressEqual(registry, sportsHub.address) };
+    const ids = [...new Set(result.tickets.filter(ticket => ticket.groupKey.startsWith('fixture-')).map(ticket => ticket.legs[0].fixtureId))];
+    const registry = result.tickets.length ? await readBookRegistry(book) : sportsHub.address;
+    const fixtures = await loadFixtures(ids, registry, result.blockNumber);
+    return { ...result, fixtures, registry, sameRegistry: isAddressEqual(registry, sportsHub.address) };
   }, session.refresh + retry, 30000);
   const refund = (id: bigint) => session.send('Claim refund', contract.address,
     encodeFunctionData({ abi: contract.abi, functionName: 'settle', args: [id] }));
 
   const data = query.data;
+  const expandedFixtureIds = new Set<bigint>();
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
   let wins = 0n;
   let refunds = 0n;
   for (const ticket of data?.tickets ?? []) {
-    const key = ticket.legs.length === 1 && !ticket.groups.some(group => group.length > 1) ? `fixture-${ticket.legs[0].fixtureId}` : `ticket-${ticket.id}`;
-    const existing = groups.get(key);
+    const existing = groups.get(ticket.groupKey);
     if (existing) existing.push(ticket);
-    else groups.set(key, [ticket]);
+    else groups.set(ticket.groupKey, [ticket]);
+    if (expandedGroups.has(ticket.groupKey)) {
+      for (const leg of ticket.legs) {
+        if (!data?.fixtures.has(leg.fixtureId)) expandedFixtureIds.add(leg.fixtureId);
+      }
+    }
     if (canClaimTicket(ticket)) {
       if (ticket.result === 1) wins += ticket.amount;
       else refunds += ticket.amount;
     }
   }
+  const detailIds = [...expandedFixtureIds];
+  const details = useQuery(`bet-fixtures-${data?.registry}-${detailIds.join(',')}`,
+    () => data ? loadFixtures(detailIds, data.registry, data.blockNumber) : Promise.resolve(undefined), retry);
   const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: matchPath(fixture.id) }
     : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
 
@@ -131,6 +144,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
       </dl>}
     </div>
     {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
+    {details.error ? <ErrorBox>Couldn’t load match details. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
     {data?.count === 0n && <Empty title="No fixed-odds bets yet"><a className="text-link" href="/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
     {data && data.count > 0n && !data.tickets.length && <Empty title={emptyText[view]} />}
@@ -172,7 +186,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
         <div id={detailsId} hidden={!expanded}>
           {expanded && tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
             <div className="history-legs">{ticket.legs.map((leg, index) => {
-              const match = data?.fixtures.get(leg.fixtureId);
+              const match = data?.fixtures.get(leg.fixtureId) ?? details.data?.get(leg.fixtureId);
               const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
               return <div className="history-leg" key={String(leg.fixtureId)}><div>
                 <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
