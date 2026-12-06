@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
 import { encodeFunctionData, isAddressEqual } from 'viem';
-import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, inPlaySportsbook, readBookRegistry, readMyTickets, ticketViews, TICKET_UNITS, type BookKind, type TicketCursor, type TicketView } from './book-data';
+import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, ticketViews, TICKET_UNITS, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixture, legLabel, sportSourceLink, sportsHub, type Fixture } from './sports-data';
@@ -21,7 +21,7 @@ type Props = { session: Session; account: NonNullable<Session['account']> };
 export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: BookKind }) {
   const [book, setBook] = useState(initialBook);
   return <>
-    {inPlaySportsbook && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
+    {bookKinds.length > 1 && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
       {bookKinds.map(kind => <button type="button" className={kind === book ? 'selected' : ''} key={kind} aria-pressed={kind === book}
         onClick={() => setBook(kind)}>{bookLabel[kind]}</button>)}
     </div>}
@@ -109,7 +109,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
           </div>
           {cashoutId === ticket.id && !ticket.result && <CashoutPanel
             key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={Boolean(data?.sameRegistry)} />}
+            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={book !== 'earlier' && Boolean(data?.sameRegistry)} />}
         </div>)}
       </article>;
     })}

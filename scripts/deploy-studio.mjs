@@ -13,7 +13,7 @@ if (!resumeHash && !process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY to d
 const client = await studio(process.env.DEPLOY_KEY);
 const code = new Uint8Array(readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url)));
 const schema = await client.getContractSchemaForCode(code);
-if (!schema.methods.resolve || !schema.methods.decision || !schema.methods.competition_count) throw new Error('Unexpected resolver schema.');
+if (!schema.methods.resolve || !schema.methods.decision || !schema.methods.competition_count || !schema.methods.brand) throw new Error('Unexpected resolver schema.');
 
 let hash = resumeHash;
 if (!hash) {
@@ -33,7 +33,9 @@ const competitionCount = Number(await client.readContract({
   address, functionName: 'competition_count', args: [], transactionHashVariant: TransactionHashVariant.LATEST_FINAL,
 }));
 if (competitionCount !== catalog.length) throw new Error('Deployed resolver has an unexpected competition count.');
-const data = { chainId: 61997, competitionCount, regulationPeriods: true,
+const brand = await client.readContract({ address, functionName: 'brand', args: [], transactionHashVariant: TransactionHashVariant.LATEST_FINAL });
+if (brand !== 'Glovaryn') throw new Error('Unexpected resolver brand.');
+const data = { chainId: 61997, brand, competitionCount, regulationPeriods: true,
   resolver: { address, tx: hash, sourceSha256: createHash('sha256').update(code).digest('hex') } };
 writeFileSync(output, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
 console.log(data);

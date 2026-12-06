@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
-import { parseUnits } from 'viem';
-import { artifact, publicClient, walletFor } from './litvm.mjs';
+import { isAddressEqual, parseUnits } from 'viem';
+import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
 const [raw, claimFlag] = process.argv.slice(2);
 if (!/^\d+(\.\d{1,6})?$/.test(raw ?? '')) {
@@ -8,11 +8,14 @@ if (!/^\d+(\.\d{1,6})?$/.test(raw ?? '')) {
 }
 const amount = parseUnits(raw, 6);
 if (amount <= 0n) throw new Error('Reserve deposit must be positive.');
-const record = name => JSON.parse(readFileSync(new URL(`../deployments/${name}.json`, import.meta.url)));
-const sportsbook = { address: record('sportsbook').address, abi: artifact('Sportsbook').abi };
+const record = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook.json', import.meta.url)));
+if (await publicClient.getChainId() !== chain.id || record.chainId !== chain.id) throw new Error('Wrong LiteForge chain.');
+const sportsbook = { address: record.address, abi: artifact('Sportsbook').abi };
 const currency = await publicClient.readContract({ ...sportsbook, functionName: 'token' });
 const token = { address: currency, abi: artifact('ZUSD').abi };
 const wallet = walletFor('TREASURY_KEY');
+const treasury = await publicClient.readContract({ ...sportsbook, functionName: 'treasury' });
+if (!isAddressEqual(treasury, wallet.account.address) || !isAddressEqual(currency, record.currency)) throw new Error('Wrong treasury or payment token.');
 async function send(config, functionName, args = []) {
   const { request } = await publicClient.simulateContract({ ...config, functionName, args, account: wallet.account });
   const hash = await wallet.writeContract(request);

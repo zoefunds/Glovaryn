@@ -66,10 +66,12 @@ for (const [target, functionName, args, account] of [
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
 for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], ['15173', '', hub], ['15175', expandedBook.address, expandedHub]]) {
+  const migrated = registry.address === expandedHub.address;
   const server = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'], {
     stdio: 'inherit',
     env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address,
-      VITE_SPORTSBOOK: book.address, VITE_IN_PLAY_SPORTSBOOK: liveAddress, VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
+      VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
+      VITE_EARLIER_SPORTSBOOK: migrated ? book.address : '', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
   });
   servers.push(server);
   server.once('exit', code => process.exit(code ?? 1));

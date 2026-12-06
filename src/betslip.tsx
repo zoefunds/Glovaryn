@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { activeBook, BOOKING_LIMIT, bookFor, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
@@ -219,7 +219,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
     return [{ first, conflict: [] }];
   }) : [];
   const conflictingPicks = new Set(openQuoteIssues.flatMap(({ conflict }) => conflict.map(selectionKey)));
-  const history = kind === activeBook ? '/portfolio' : '/portfolio/earlier';
+  const history = bookHistoryPath(kind);
   const changed = Boolean(current && picks.some(pick => {
     const listed = current.prices.get(selectionKey(pick));
     return listed && listed !== pick.price;

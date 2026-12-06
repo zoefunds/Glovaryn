@@ -172,11 +172,15 @@ def fixture_key(hub: str, fixture_id: int, league: int, event: int, kickoff: int
     return f"{hub.lower()}:{fixture_id}:{league}:{event}:{kickoff}:{home_id}:{away_id}"
 
 
-class FootballResolver(gl.Contract):
+class GlovarynFootballResolver(gl.Contract):
     scores: TreeMap[str, str]
 
     def __init__(self):
         pass
+
+    @gl.public.view
+    def brand(self) -> str:
+        return "Glovaryn"
 
     @gl.public.view
     def competition_count(self) -> u8:

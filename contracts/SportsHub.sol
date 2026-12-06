@@ -6,6 +6,8 @@ import {PoolLedger} from "./PoolLedger.sol";
 import {FootballRules} from "./FootballRules.sol";
 
 contract SportsHub is PoolLedger {
+    string public constant BRAND = "Glovaryn";
+
     enum Result { Pending, Complete, Void }
 
     struct Fixture {

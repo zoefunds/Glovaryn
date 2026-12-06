@@ -1,8 +1,10 @@
 import { isSuccessful } from 'genlayer-js';
 import { isAddressEqual } from 'viem';
 import fixtureDeployment from '../deployments/sports.json' with { type: 'json' };
+import earlierFixtures from '../deployments/sports-earlier.json' with { type: 'json' };
 import archivedFixtures from '../deployments/sports-previous.json' with { type: 'json' };
 import resolverDeployment from '../deployments/football-studio.json' with { type: 'json' };
+import earlierResolver from '../deployments/football-studio-earlier.json' with { type: 'json' };
 import utcScoreboardResolver from '../deployments/football-studio-utc-scoreboard.json' with { type: 'json' };
 import archivedResolver from '../deployments/football-studio-archive.json' with { type: 'json' };
 import previousResolver from '../deployments/football-studio-previous.json' with { type: 'json' };
@@ -18,8 +20,10 @@ export const hub = { address: fixtureDeployment.market.address, abi };
 export const archivedHub = { address: archivedFixtures.market.address, abi };
 const activeResolver = resolverDeployment.resolver.address;
 export const settlementTargets = [
-  { contract: hub, resolvers: [activeResolver, utcScoreboardResolver.resolver.address] },
-  { contract: archivedHub, resolvers: [activeResolver, archivedResolver.resolver.address, previousResolver.resolver.address] },
+  { contract: hub, resolvers: [activeResolver], includeExtraTime: resolverDeployment.regulationPeriods },
+  { contract: { address: earlierFixtures.market.address, abi },
+    resolvers: [earlierResolver.resolver.address, utcScoreboardResolver.resolver.address], includeExtraTime: earlierResolver.regulationPeriods },
+  { contract: archivedHub, resolvers: [earlierResolver.resolver.address, archivedResolver.resolver.address, previousResolver.resolver.address], includeExtraTime: false },
 ];
 const terminalStatuses = new Set(['FINALIZED', 'CANCELED', 'CANCELLED']);
 const validHash = /^0x[a-f0-9]{64}$/i;
@@ -66,7 +70,7 @@ export async function processSettlement(id, job) {
   const registry = job.hub ?? archivedHub.address;
   const target = settlementTargets.find(({ contract }) => contract.address.toLowerCase() === registry.toLowerCase());
   if (!target) throw new Error('Unknown fixture registry.');
-  const { contract, resolvers } = target;
+  const { contract, resolvers, includeExtraTime } = target;
   if (await publicClient.getChainId() !== chain.id || fixtureDeployment.chainId !== chain.id) throw new Error('Wrong LitVM chain.');
   const block = await publicClient.getBlock();
   if (block.number < 2n) throw new Error('LitVM has insufficient confirmation depth.');
@@ -81,7 +85,7 @@ export async function processSettlement(id, job) {
   const delay = scoreCheckInterval(elapsed);
   const args = fixtureArgs(contract.address, id, fixture);
   let { hash, address } = job;
-  if (!hash && !await confirmedFootballResult(fixture, fetch, { includeExtraTime: resolverDeployment.regulationPeriods === true })) {
+  if (!hash && !await confirmedFootballResult(fixture, fetch, { includeExtraTime })) {
     return { delay, hub: contract.address };
   }
   if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Studio operator is missing.');

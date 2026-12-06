@@ -1,6 +1,19 @@
 # Public testnet settlement trace
 
-This trace follows fixture 1, Heerenveen vs Cambuur, on the public pre-match sportsbook. Kickoff is scheduled for December 6, 2026 at 11:15 UTC. The LitVM registry permits this fixture's certification from 13:15 UTC. The hosted worker waits for the match feeds to agree on full time and for GenLayer Studio Next to finalize its decision.
+Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:15 UTC. Glovaryn's registry permits certification from 12:45 UTC. The earlier registry permits certification from 13:15 UTC. The hosted worker waits for the match feeds to agree on full time and for GenLayer Studio Next to finalize its decision.
+
+## Glovaryn contracts
+
+| Step | Evidence |
+| --- | --- |
+| Reserve funding | [LiteForge deposit](https://explorer.testnet.liteforge.zeeve.net/tx/0xc4cbc5efa0dc89eeb4a14e21b49945a1a28136c7a135862f4edcd93312711b9f). The resulting free reserve was 2,000,000,000 zUSDC. |
+| Bettor funding | [1,000 zUSDC faucet claim](https://explorer.testnet.liteforge.zeeve.net/tx/0xe79747f19024e903697bba69cd645196c802f5c0780786af72d7f564121bf105) and [3 zUSDC approval](https://explorer.testnet.liteforge.zeeve.net/tx/0x211260356833ee2967f436c7b297983649fef946681edb2ce74cf76457733c93). |
+| Home win Single | [LiteForge ticket 1](https://explorer.testnet.liteforge.zeeve.net/tx/0x497d814dcddcde9aa2d7d2fe538e21c68c35a2d829a4e2d3438537d7625d4af3), 1 zUSDC. |
+| Draw Single | [LiteForge ticket 2](https://explorer.testnet.liteforge.zeeve.net/tx/0x6391fe06d86a8e84cfb3ba93c8263a2a8e74432b991e4aa0a76a9bb73ac9d017), 1 zUSDC. |
+| Away win Single | [LiteForge ticket 3](https://explorer.testnet.liteforge.zeeve.net/tx/0x229d57cf7806ce85058928de17912c0aa6f190ab6e284a2b97035572bdddbd42), 1 zUSDC. |
+| Resolution and payout | Pending the real fixture's final score. |
+
+## Earlier contracts
 
 | Step | Evidence |
 | --- | --- |
@@ -15,6 +28,6 @@ Each outcome has a separate testnet Single so the trace can follow whichever res
 
 ## Verify the evidence
 
-Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs`. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It also checks transaction calldata, stake transfers, the locked ticket returns, and placement before the betting cutoff.
+Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs deployments/glovaryn-settlement-trace.json`. Run the command without a manifest path to verify the earlier trace. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It also checks transaction calldata, stake transfers, locked ticket returns, and placement before the betting cutoff.
 
 Once the certification and claim hashes are recorded, the same script checks the successful finalized Studio transaction, the exact fixture identity and stored score, the matching hash and result in the LiteForge certification receipt, and the subsequent winning payout transfer to the original bettor. [Transaction manifest](../deployments/testnet-settlement-trace.json)

@@ -1,11 +1,13 @@
 import assert from 'node:assert/strict';
-import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs } from 'viem';
-import trace from '../deployments/testnet-settlement-trace.json' with { type: 'json' };
+import { readFile } from 'node:fs/promises';
+import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
+import originalTrace from '../deployments/testnet-settlement-trace.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { publicClient as litvm } from './litvm.mjs';
 import { fixtureArgs, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
+const trace = process.argv[2] ? JSON.parse(await readFile(process.argv[2], 'utf8')) : originalTrace;
 const book = {
   address: trace.sportsbook,
   abi: parseAbi([
@@ -24,7 +26,12 @@ const book = {
 const hub = { address: trace.registry, abi: registryAbi };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
-const token = { address: trace.token, abi: [transfer] };
+const token = { address: trace.token, abi: [transfer, ...parseAbi([
+  'function claim()',
+  'function approve(address spender,uint256 value) returns (bool)',
+  'event FaucetClaimed(address indexed wallet,uint256 amount,uint256 nextClaim)',
+  'event Approval(address indexed owner,address indexed spender,uint256 value)',
+])] };
 const id = BigInt(trace.fixtureId);
 const amount = value => formatUnits(value, 6);
 
@@ -91,6 +98,27 @@ async function verifyPlacement(placement, fixture, funded) {
   return { ...placement, block: String(receipt.blockNumber), stake: amount(stake), potentialReturn: amount(placed.potentialReturn) };
 }
 
+async function verifyBettorFunding(placements) {
+  const [faucet, approval] = await Promise.all([
+    transaction(trace.faucetClaim, token, 'claim'),
+    transaction(trace.stakeApproval, token, 'approve'),
+  ]);
+  assert.ok(isAddressEqual(faucet.tx.from, trace.bettor) && isAddressEqual(approval.tx.from, trace.bettor));
+  const minted = getEvent(faucet.receipt, token, 'Transfer');
+  const claimed = getEvent(faucet.receipt, token, 'FaucetClaimed');
+  assert.ok(isAddressEqual(minted.from, zeroAddress) && isAddressEqual(minted.to, trace.bettor) && isAddressEqual(claimed.wallet, trace.bettor));
+  assert.equal(minted.value, 1_000_000_000n);
+  assert.equal(claimed.amount, minted.value);
+  const { timestamp } = await litvm.getBlock({ blockNumber: faucet.receipt.blockNumber });
+  assert.equal(claimed.nextClaim, timestamp + 259200n);
+  const approved = getEvent(approval.receipt, token, 'Approval');
+  assert.ok(isAddressEqual(approved.owner, trace.bettor) && isAddressEqual(approved.spender, book.address));
+  assert.equal(approved.value, approval.args[1]);
+  assert.ok(isAddressEqual(approval.args[0], book.address) && faucet.receipt.blockNumber <= approval.receipt.blockNumber &&
+    placements.every(placement => BigInt(placement.block) > approval.receipt.blockNumber));
+  return { faucet: faucet.receipt.transactionHash, claimed: amount(claimed.amount), approval: approval.receipt.transactionHash };
+}
+
 async function verifyCompletion(fixture, placements) {
   const { certification, claim, ticketId } = trace.completion;
   const [rules, signer, earliestResult] = await Promise.all([
@@ -147,6 +175,7 @@ assert.ok(isAddressEqual(registry, hub.address) && isAddressEqual(currency, toke
 assert.equal(fixture.eventId, BigInt(trace.eventId));
 assert.equal(fixture.kickoff, BigInt(trace.kickoff));
 const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded)));
+const bettorFunding = trace.faucetClaim && trace.stakeApproval ? await verifyBettorFunding(placements) : undefined;
 const completion = trace.completion ? await verifyCompletion(fixture, placements) : undefined;
 console.log(JSON.stringify({ fixture: `${fixture.home} vs ${fixture.away}`, funded, currentFreeReserve: amount(currentFreeReserve),
-  placements, status: completion ? 'complete' : fixture.result ? 'awaiting claim evidence' : 'awaiting finalized result', completion }, null, 2));
+  bettorFunding, placements, status: completion ? 'complete' : fixture.result ? 'awaiting claim evidence' : 'awaiting finalized result', completion }, null, 2));

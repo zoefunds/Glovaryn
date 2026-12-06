@@ -1,12 +1,13 @@
 {
   "chainId": 4441,
-  "competitionCount": 10,
+  "brand": "Glovaryn",
+  "competitionCount": 40,
   "registrar": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
   "settlementSigner": "0xa676326A66c8Ff131B89426fcC6F3416076f6e33",
-  "currency": "0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7",
+  "currency": "0xbfe1532cae6b200ec155fbe92ec415ed74cc8833",
   "market": {
-    "address": "0x228f7432092937b5df560bf919bed525a5ea7918",
-    "tx": "0x28db48202efb5c9d0e167964aa88d893b44411876975a84fb91a4942be30455a",
-    "block": "78300750"
+    "address": "0xf6b55121302ce5764ab3b403e848554c7ffd4aac",
+    "tx": "0x19d5a61b5006113f2b6877a861eac74c9b7fcc5c18410a71f50035f0a3aad4c8",
+    "block": "78424157"
   }
 }

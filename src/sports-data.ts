@@ -71,7 +71,7 @@ export function fixturePhase(fixture: Fixture, now: number) {
   if (fixture.result === 2) return 'Void';
   if (now < Number(fixture.kickoff) - 300) return 'Open';
   if (now >= Number(fixture.kickoff) + 604800) return 'Refund available';
-  if (now >= Number(fixture.kickoff) + 7200) return 'Awaiting resolution';
+  if (now >= Number(fixture.kickoff) + 5400) return 'Awaiting resolution';
   if (now >= Number(fixture.kickoff)) return 'Staking closed';
   return 'Closed for kickoff';
 }

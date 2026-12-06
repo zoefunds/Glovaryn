@@ -1,6 +1,7 @@
 import { isAddress, isAddressEqual, parseAbi, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
+import earlierDeployment from '../deployments/sportsbook-earlier.json';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
@@ -11,16 +12,33 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
+const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK || (import.meta.env.VITE_SPORTSBOOK ? undefined : earlierDeployment.address);
+if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
+export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
+  (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
+export type BookKind = 'prematch' | 'live' | 'earlier';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
-export const bookKinds = ['prematch', 'live'] as const;
-export type BookKind = typeof bookKinds[number];
-export const bookLabel = { prematch: 'Earlier tickets', live: 'Current sportsbook' } as const;
+export const bookKinds: BookKind[] = inPlaySportsbook ? ['prematch', 'live'] : ['prematch'];
+if (earlierSportsbook) bookKinds.push('earlier');
+export const bookLabel = {
+  prematch: inPlaySportsbook ? earlierSportsbook ? 'Earlier pre-match tickets' : 'Earlier tickets' : 'Current sportsbook',
+  live: 'Current sportsbook',
+  earlier: 'Earlier tickets',
+} as const;
+export function bookHistoryPath(kind: BookKind) {
+  if (kind === activeBook) return '/portfolio';
+  return kind === 'earlier' || !earlierSportsbook ? '/portfolio/earlier' : '/portfolio/prematch';
+}
 const liveMarketAbi = parseAbi([
   'function liveOpen(uint64 id) view returns (bool)',
   'function liveState(uint64 id) view returns (uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, bool trading)',
 ]);
 export function bookFor(kind: BookKind) {
   if (kind === 'prematch') return sportsbook;
+  if (kind === 'earlier') {
+    if (!earlierSportsbook) throw new Error('Earlier tickets are unavailable.');
+    return earlierSportsbook;
+  }
   if (!inPlaySportsbook) throw new Error('In-play betting is unavailable.');
   return inPlaySportsbook;
 }

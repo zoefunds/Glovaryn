@@ -10,6 +10,8 @@ import {FootballRules} from "./FootballRules.sol";
 import {ScoreModel} from "./ScoreModel.sol";
 
 contract Sportsbook is ReentrancyGuard {
+    string public constant BRAND = "Glovaryn";
+
     using SafeERC20 for IERC20;
 
     enum Grade { Pending, Won, Lost, Void, CashedOut }

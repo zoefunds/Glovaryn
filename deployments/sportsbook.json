@@ -1,12 +1,14 @@
 {
   "chainId": 4441,
-  "registry": "0x228f7432092937b5df560bf919bed525a5ea7918",
+  "brand": "Glovaryn",
+  "registry": "0xf6b55121302ce5764ab3b403e848554c7ffd4aac",
   "publisher": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
   "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
-  "currency": "0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7",
-  "address": "0x7a99d36e3f1b305d29813f465da493e483f92241",
-  "tx": "0xf4e89d952d5ad919b9f4495cdb1c12a6d7127eefb11a624b4841211f093c89f4",
-  "block": "78300776",
+  "currency": "0xbfe1532cae6b200ec155fbe92ec415ed74cc8833",
+  "address": "0x9b89670813f33d0b9d1ef3352f232d53a91c14a6",
+  "tx": "0x7d86780a402d85ee11bd85a84ec9c8ff060898a26abda9c1244d577b78a9ae3c",
+  "reserveFunding": "0xc4cbc5efa0dc89eeb4a14e21b49945a1a28136c7a135862f4edcd93312711b9f",
+  "block": "78424185",
   "models": true,
   "cashout": true
 }

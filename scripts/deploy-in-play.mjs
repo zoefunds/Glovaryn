@@ -1,9 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
-import prematch from '../deployments/sportsbook.json' with { type: 'json' };
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
 const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook-in-play.json', import.meta.url);
+const prematch = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook.json', import.meta.url)));
 if (existsSync(output)) throw new Error('In-play deployment record already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
 
@@ -46,20 +46,21 @@ if (!isAddressEqual(transaction.from, wallet.account.address) || transaction.to 
 }
 
 const contract = { address, abi };
-const [code, activeRegistry, activeToken, activePublisher, activeTreasury, open, reserve] = await Promise.all([
+const [code, activeRegistry, activeToken, activePublisher, activeTreasury, state, reserve, brand] = await Promise.all([
   publicClient.getCode({ address }),
   publicClient.readContract({ ...contract, functionName: 'sports' }),
   publicClient.readContract({ ...contract, functionName: 'token' }),
   publicClient.readContract({ ...contract, functionName: 'publisher' }),
   publicClient.readContract({ ...contract, functionName: 'treasury' }),
-  publicClient.readContract({ ...contract, functionName: 'liveOpen', args: [1n] }),
+  publicClient.readContract({ ...contract, functionName: 'liveState', args: [1n] }),
   publicClient.readContract({ ...contract, functionName: 'freeReserve' }),
+  publicClient.readContract({ ...contract, functionName: 'BRAND' }),
 ]);
 if (code?.length !== deployedBytecode.object.length || !isAddressEqual(activeRegistry, registry) ||
     !isAddressEqual(activeToken, currency) || !isAddressEqual(activePublisher, publisher) ||
-    !isAddressEqual(activeTreasury, treasury) || open || reserve !== 0n) {
+    !isAddressEqual(activeTreasury, treasury) || state[0] !== 0n || state[4] || reserve !== 0n || brand !== 'Glovaryn') {
   throw new Error('The staged sportsbook configuration did not match the expected deployment.');
 }
-const record = { chainId: chain.id, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber) };
+const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber) };
 writeFileSync(output, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log(record);

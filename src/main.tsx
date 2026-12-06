@@ -11,7 +11,7 @@ import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
-import { activeBook, inPlaySportsbook, sportsbook, type BookKind } from './book-data';
+import { bookHistoryPath, bookKinds, earlierSportsbook, inPlaySportsbook, sportsbook, type BookKind } from './book-data';
 import './style.css';
 
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
@@ -26,7 +26,7 @@ function App() {
   useEffect(() => {
     const change = () => {
       const next = window.location.hash.replace(/^#/, '') || '/';
-      if (next === '/portfolio' || next === '/portfolio/live' || next === '/portfolio/earlier' || next === '/faucet') setOpen(false);
+      if (next === '/portfolio' || next.startsWith('/portfolio/') || next === '/faucet') setOpen(false);
       setRoute(next);
       window.scrollTo(0, 0);
     };
@@ -83,8 +83,8 @@ function App() {
   };
   const match = /^\/sports\/([1-9]\d{0,76})(?:\/([1-9]\d{0,76}))?$/.exec(route);
   const booking = route.startsWith('/booking/') ? route.slice('/booking/'.length) : undefined;
-  const portfolioBook = route === '/portfolio' ? activeBook : inPlaySportsbook && route === '/portfolio/live' ? 'live'
-    : inPlaySportsbook && route === '/portfolio/earlier' ? 'prematch' : undefined;
+  const portfolioBook = inPlaySportsbook && route === '/portfolio/live' ? 'live' : bookKinds.find(kind => bookHistoryPath(kind) === route);
+  const previousBook = earlierSportsbook ?? (inPlaySportsbook ? sportsbook : undefined);
   return <>
     <header className="topbar"><div className="top-inner">
       <Brand />
@@ -110,7 +110,7 @@ function App() {
         : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>
-    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{inPlaySportsbook && <a href={`${net.explorer}/address/${sportsbook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
+    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{previousBook && <a href={`${net.explorer}/address/${previousBook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}
       <div><strong>{tx.label}</strong><p>{tx.phase === 'signature' ? 'Review the request in your wallet.' : tx.phase === 'pending' ? 'Submitted to LitVM. Waiting for confirmation.' : tx.phase === 'confirmed' ? 'Confirmed on LitVM.' : tx.message}</p>
