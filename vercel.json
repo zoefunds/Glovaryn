@@ -3,9 +3,16 @@
   "framework": "vite",
   "buildCommand": "npm run build",
   "outputDirectory": "dist",
-  "functions": { "api/import-fixtures.mjs": { "maxDuration": 300 } },
+  "functions": {
+    "api/import-fixtures.mjs": { "maxDuration": 300 },
+    "api/settle-fixture.mjs": {
+      "maxDuration": 120,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "z-market-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+    }
+  },
   "crons": [
     { "path": "/api/import-fixtures?group=a", "schedule": "0 1 * * *" },
-    { "path": "/api/import-fixtures?group=b", "schedule": "0 3 * * *" }
+    { "path": "/api/import-fixtures?group=b", "schedule": "0 3 * * *" },
+    { "path": "/api/import-fixtures?group=settlement", "schedule": "0 5 * * *" }
   ]
 }

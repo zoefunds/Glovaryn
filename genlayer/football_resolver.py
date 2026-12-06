@@ -108,7 +108,7 @@ class FootballResolver(gl.Contract):
         if event == 0 or home_id == 0 or away_id == 0 or home_id == away_id:
             raise gl.vm.UserError("Invalid event or teams")
         now = int(datetime.now(timezone.utc).timestamp())
-        if now < kickoff + 7200 or now >= kickoff + 604800:
+        if now < kickoff + 5400 or now >= kickoff + 604800:
             raise gl.vm.UserError("Outside sports adjudication window")
         key = fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id)
         if self.scores.get(key, ""):

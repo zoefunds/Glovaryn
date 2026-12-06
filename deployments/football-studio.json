@@ -1,8 +1,8 @@
 {
   "chainId": 61997,
   "resolver": {
-    "address": "0xDc4F3528bcD1972e367A1D0fcd48372d55B7528c",
-    "tx": "0x21afad61b58c5ea4824a8da2d068ea03d7d44c53d58d3dce9f6652e77ba515e0",
-    "sourceSha256": "0150426e41ee2b9365aa4bebd7675da31229983ed766aa1cd7420f1eeb910ed1"
+    "address": "0x43B93e1Ff46EbA71e1007D5A36773C49D38F8658",
+    "tx": "0x160b6ef668205838c376c391eec5830162a92aa89e8eaa4b03f933ad0573f699",
+    "sourceSha256": "54a046e248364bff870c46d620ac90a0186c9503175d3c4d4f3eafd712f66aea"
   }
 }

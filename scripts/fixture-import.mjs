@@ -31,7 +31,7 @@ function extractFixture(league, event) {
   return { league, eventId: BigInt(event.id), kickoff: BigInt(kickoff), homeId: Number(home.id), awayId: Number(away.id), names, offers: readListedOdds(match.odds) };
 }
 
-export async function importFixtures({ privateKey, group = 'all', dryRun = false, max = 60, deadline = Date.now() + 270_000 }) {
+export async function importFixtures({ privateKey, group = 'all', dryRun = false, max = 60, deadline = Date.now() + 270_000, onFixture }) {
   const chainId = await publicClient.getChainId();
   if (chainId !== chain.id || sports.chainId !== chain.id) throw new Error('Expected LiteForge chain 4441.');
   let wallet;
@@ -94,6 +94,7 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
         errors.push(`Event ${f.eventId}: fixture identity changed after registration`);
         continue;
       }
+      onFixture?.({ id, kickoff: saved.kickoff });
       const existing = await publicClient.readContract({ ...sportsbook, functionName: 'offersFor', args: [id] });
       const updated = existing.length !== f.offers.length ||
         existing.some((offer, i) => offer.selection !== f.offers[i].selection || offer.price !== f.offers[i].price);

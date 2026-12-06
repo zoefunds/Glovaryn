@@ -12,3 +12,7 @@ writeFileSync(new URL('../shared/registrar-abi.json', import.meta.url), JSON.str
 const priceMethods = new Set(['publisher', 'offersFor', 'publishPrices']);
 const priceAbi = artifact('Sportsbook').abi.filter(item => item.type === 'function' && priceMethods.has(item.name));
 writeFileSync(new URL('../shared/price-abi.json', import.meta.url), JSON.stringify(priceAbi, null, 2) + '\n');
+
+const settlementMethods = new Set(['applyResults', 'certifyFixture', 'EARLIEST_RESULT', 'fixture', 'fixtureCount', 'fixtureHash', 'fixtureMarketCount', 'fixtureMarket', 'market', 'settlementSigner']);
+const settlementAbi = artifact('SportsHub').abi.filter(item => item.type === 'function' && settlementMethods.has(item.name));
+writeFileSync(new URL('../shared/settlement-abi.json', import.meta.url), JSON.stringify(settlementAbi, null, 2) + '\n');

@@ -1,0 +1,301 @@
+[
+  {
+    "type": "function",
+    "name": "EARLIEST_RESULT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "applyResults",
+    "inputs": [
+      {
+        "name": "ids",
+        "type": "uint256[]",
+        "internalType": "uint256[]"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "certifyFixture",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "rules",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      },
+      {
+        "name": "result",
+        "type": "uint8",
+        "internalType": "enum SportsHub.Result"
+      },
+      {
+        "name": "homeGoals",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "awayGoals",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "resolutionTx",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "fixture",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct SportsHub.Fixture",
+        "components": [
+          {
+            "name": "kickoff",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "eventId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "homeId",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "awayId",
+            "type": "uint32",
+            "internalType": "uint32"
+          },
+          {
+            "name": "league",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "home",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "away",
+            "type": "string",
+            "internalType": "string"
+          },
+          {
+            "name": "result",
+            "type": "uint8",
+            "internalType": "enum SportsHub.Result"
+          },
+          {
+            "name": "homeGoals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "awayGoals",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "resolutionTx",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixtureCount",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixtureHash",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixtureMarket",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "index",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "fixtureMarketCount",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "market",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct PoolLedger.Market",
+        "components": [
+          {
+            "name": "start",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "closes",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "outcome",
+            "type": "uint8",
+            "internalType": "enum PoolLedger.Outcome"
+          },
+          {
+            "name": "creator",
+            "type": "address",
+            "internalType": "address"
+          },
+          {
+            "name": "yes",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "no",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "participants",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "paid",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "winningRedeemed",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "resolutionTx",
+            "type": "bytes32",
+            "internalType": "bytes32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "settlementSigner",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  }
+]
