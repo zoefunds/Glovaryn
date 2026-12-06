@@ -1,6 +1,7 @@
 import { http } from 'viem';
 
 export const liteForgePolicy = { concurrency: 6, interval: 55, timeout: 9_000 };
+export const liteForgeMaxLogRange = 3000n;
 export const studioPolicy = { concurrency: 1, interval: 2_200, timeout: 12_000 };
 
 const readMethod = /^(eth_(?:chainId|blockNumber|call|estimateGas|feeHistory|gasPrice|maxPriorityFeePerGas|get\w+)|gen_(?:call|get\w+)|sim_(?:call|get\w+))$/;

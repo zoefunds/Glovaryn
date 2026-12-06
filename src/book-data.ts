@@ -1,7 +1,9 @@
-import { isAddress, isAddressEqual, parseAbi, type Address } from 'viem';
+import { decodeFunctionData, isAddress, isAddressEqual, parseAbi, parseAbiItem, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import earlierDeployment from '../deployments/sportsbook-earlier.json';
+import liveDeployment from '../deployments/sportsbook-in-play.json';
+import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
@@ -233,6 +235,47 @@ export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = fals
   const [observedAt, elapsed, home, away] = state;
   const until = Number(observedAt) + Math.min(45, 5400 - elapsed);
   return { offers: open ? offers : [], live: { open, until, elapsed, home, away } };
+}
+
+const pricesPublished = parseAbiItem('event PricesPublished(uint64 indexed fixtureId, uint256 count)');
+const publicationAbi = [...SportsbookAbi, ...parseAbi([
+  'function publishLivePrices(uint64 id, uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, (uint16 selection, uint32 price)[] offers, (uint16 home, uint16 away) remainingGoals)',
+])] as const;
+const priceHistoryWindow = 2n * liteForgeMaxLogRange;
+export type PriceCursor = { block: bigint; logIndex?: number };
+
+export async function readPriceHistory(id: bigint, kind: BookKind, before?: PriceCursor) {
+  const book = await currentFixtureBook(kind);
+  const record = kind === 'live' ? liveDeployment : deployment;
+  const first = isAddressEqual(book.address, record.address as Address) ? BigInt(record.block) : 0n;
+  const end = before?.block ?? await rpcClient.getBlockNumber();
+  const start = end - first >= priceHistoryWindow ? end - priceHistoryWindow + 1n : first;
+  const ranges = [];
+  for (let fromBlock = start; fromBlock <= end; fromBlock += liteForgeMaxLogRange) {
+    const last = fromBlock + liteForgeMaxLogRange - 1n;
+    ranges.push(rpcClient.getLogs({ address: book.address, event: pricesPublished, args: { fixtureId: id },
+      fromBlock, toBlock: last < end ? last : end, strict: true }));
+  }
+  const logs = (await Promise.all(ranges)).flat()
+    .filter(log => before?.logIndex === undefined || log.blockNumber < before.block || log.logIndex < before.logIndex)
+    .sort((a, b) => a.blockNumber === b.blockNumber ? b.logIndex - a.logIndex : a.blockNumber > b.blockNumber ? -1 : 1);
+  const page = logs.slice(0, 5);
+  const rows = await Promise.all(page.map(async log => {
+    const [transaction, block] = await Promise.all([
+      rpcClient.getTransaction({ hash: log.transactionHash }), rpcClient.getBlock({ blockNumber: log.blockNumber }),
+    ]);
+    const call = decodeFunctionData({ abi: publicationAbi, data: transaction.input });
+    const live = call.functionName === 'publishLivePrices';
+    const offers = live ? call.args[5] : call.functionName === 'publishPrices' || call.functionName === 'publishModeledPrices' ? call.args[1] : undefined;
+    if (!offers || !transaction.to || !isAddressEqual(transaction.to, book.address) ||
+        call.args?.[0] !== id || BigInt(offers.length) !== log.args.count) throw new Error('Price publication could not be verified.');
+    const odds = [100, 101, 102].map(selection => offers.find(offer => offer.selection === selection)?.price ?? 0);
+    return { hash: log.transactionHash, timestamp: block.timestamp, live, odds };
+  }));
+  const last = page.at(-1);
+  const next: PriceCursor | undefined = last && logs.length > page.length ? { block: last.blockNumber, logIndex: last.logIndex }
+    : start > first ? { block: start - 1n } : undefined;
+  return { rows, next };
 }
 
 export async function verifySlip(selections: readonly Selection[], fixturesToQuote: ReadonlySet<string>, kind: BookKind) {

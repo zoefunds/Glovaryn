@@ -8,6 +8,7 @@ import { BetTicket } from './ticket';
 import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
+import { OddsHistory } from './odds-history';
 import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 
@@ -207,6 +208,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
           </div>)}
           {!inPlay && families.has(2) && <p className="muted">Glovaryn models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
+        <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} />
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />
         {legacy.data && <ActivityFeed market={legacy.data} session={session} />}

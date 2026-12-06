@@ -198,6 +198,22 @@ select { padding: 0 8px; font-size: 13px; }
 
 .detail-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(290px, 355px); align-items: start; gap: 15px; }
 .detail-main { display: grid; gap: 15px; min-width: 0; }
+.odds-history summary { display: flex; gap: 8px; align-items: center; cursor: pointer; font-weight: 650; list-style: none; }
+.odds-history summary::-webkit-details-marker { display: none; }
+.odds-history summary svg { color: var(--accent); flex: none; }
+.odds-history summary svg:last-child { margin-left: auto; }
+.odds-history[open] summary svg:last-child { transform: rotate(180deg); }
+.odds-history-content { margin-top: 12px; }
+.odds-history table { border-collapse: collapse; width: 100%; text-align: right; font-size: 12px; }
+.odds-history :is(th, td) { border-block-end: 1px solid var(--line); padding: 8px 4px; }
+.odds-history th { font-weight: 500; }
+.odds-history thead { color: var(--mute); }
+.odds-history th:first-child { text-align: left; padding-left: 0; }
+.odds-history td { font: 500 12px var(--mono); }
+.odds-history th small { display: block; color: var(--mute); margin-top: 2px; }
+.odds-history th a { color: var(--accent); }
+.odds-history th svg { vertical-align: middle; }
+.odds-history-controls { display: flex; gap: 8px; justify-content: flex-end; margin-top: 12px; }
 .ticket { position: sticky; top: 14px; }
 .ticket h2, .evidence-panel h2, .activity-panel h2 { margin: 6px 0 12px; }
 .chart-panel h2 { font-size: 36px; margin-top: 9px; font-variant-numeric: tabular-nums; }

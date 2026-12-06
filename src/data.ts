@@ -3,6 +3,7 @@ import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sp
 import { ZUSDAbi } from './abi';
 import { rpcClient, token } from './network';
 import { inPlaySportsbook, sportsbook } from './book-data';
+import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 
 export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
 
@@ -63,7 +64,6 @@ export async function readActivity(id: bigint) {
   const latest = await rpcClient.getBlockNumber({ cacheTime: 0 });
   const target = latest > 24999n && latest - 24999n > sportsGenesis ? latest - 24999n : sportsGenesis;
   const chunks = [];
-  const liteForgeMaxLogRange = 3000n;
   for (let from = target; from <= latest; from += liteForgeMaxLogRange) {
     const to = from + liteForgeMaxLogRange - 1n;
     chunks.push(rpcClient.getLogs({

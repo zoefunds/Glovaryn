@@ -62,6 +62,39 @@ test('clean URLs support legacy bookmarks, page reloads and browser history', as
   await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
 });
 
+test('odds history reads published prices when opened and links to the LitVM transaction', async ({ page }) => {
+  const [, registrar] = await wallet.getAddresses();
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  try {
+    const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices', args: [1n, [
+      { selection: 100, price: 2_100_000 }, { selection: 101, price: 3_150_000 }, { selection: 102, price: 3_600_000 },
+    ]] });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+    const ranges = [];
+    await page.route(`${rpc}/`, async route => {
+      if (route.request().method() === 'POST') {
+        const request = route.request().postDataJSON();
+        if (request.method === 'eth_getLogs') ranges.push(request.params[0]);
+      }
+      await route.continue();
+    });
+    await page.goto('/sports/1');
+    await expect(page.getByRole('button', { name: 'Harbor FC to win 2.10' })).toBeVisible();
+    expect(ranges).toHaveLength(0);
+    await page.getByText('Odds history', { exact: true }).click();
+    const table = page.getByRole('table', { name: 'Published full-time result odds' });
+    const latest = table.locator('tbody tr').first();
+    await expect(latest.locator('td')).toHaveText(['2.10', '3.15', '3.60']);
+    await expect(latest.getByRole('link')).toHaveAttribute('href', `https://explorer.testnet.liteforge.zeeve.net/tx/${hash}`);
+    await expect(table.locator('tbody tr').nth(1).locator('td')).toHaveText(['2.00', '3.20', '3.75']);
+    expect(ranges.length).toBeGreaterThan(0);
+    expect(ranges.length).toBeLessThanOrEqual(2);
+    expect(ranges.every(range => BigInt(range.toBlock) - BigInt(range.fromBlock) < 3000n)).toBeTruthy();
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
 test('a wallet can convert earlier zUSDC to the reserve-backed token at face value', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[5];
   await connectTestWallet(page, bettor);

@@ -55,6 +55,8 @@ To run on Vercel Hobby for personal testnet use, configure the production-only s
 
 Upcoming fixtures also get price checks one hour and 15 minutes before kickoff. The recovery job can check nearby fixtures immediately. The worker confirms the source fixture identity and publishes only changed, usable pre-match prices. An incomplete feed leaves the current offers available. A confirmed schedule change or early start suspends the offers. Prices remain locked for accepted tickets, and eligible Cashout quotes use the latest published odds.
 
+Open Odds history on a fixture to see full-time result prices from actual LitVM publications. Each row links to its transaction. The app loads history on demand and keeps log requests within LiteForge's 3,000-block limit.
+
 The in-play worker runs in read-only audit mode. The staged contract uses the same fixture registry and zUSDC. In-play staking opens after the live feed is verified and a reserve is funded.
 
 ### Tests and trust model
