@@ -79,9 +79,11 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
     args: [1n, rules, 1, 3, 1, keccak256(stringToHex('isolated sportsbook browser test'))],
   });
   await client.waitForTransactionReceipt({ hash });
-  await slip.getByRole('button', { name: 'Close bet slip' }).click();
-  await page.getByRole('link', { name: 'My bets' }).first().click();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'My bets' }).click();
   await expect(page.getByRole('heading', { name: 'Bet history' })).toBeVisible();
+  await expect(slip).toHaveCount(0);
+  const group = page.locator('.history-group').filter({ hasText: 'Harbor FC vs Northbridge' });
+  await expect(group.locator('.book-history-entry')).toHaveCount(3);
   const first = page.locator('.book-history-entry').filter({ hasText: 'Under 4.5 goals' });
   await first.getByRole('button', { name: 'Receive payout' }).click();
   await expect(first.getByText('Paid')).toBeVisible();

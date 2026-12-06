@@ -145,7 +145,8 @@ function SlipPanel({ session, initialMode }: { session: Session; initialMode?: S
   const [stakeStyle, setStakeStyle] = useState<'total' | 'each'>('total');
   const [retry, setRetry] = useState(0);
   const [notice, setNotice] = useState('');
-  const duplicates = new Set(picks.map(pick => pick.fixtureId)).size !== picks.length;
+  const fixtureCount = new Set(picks.map(pick => pick.fixtureId)).size;
+  const duplicates = fixtureCount !== picks.length;
   const mode = !duplicates && modeOverride === 'multiple' && picks.length >= 2 ? 'multiple' : 'singles';
   const stake = stakeAmount(stakeInput);
   const keys = picks.map(selectionKey).join(',');
@@ -218,8 +219,10 @@ function SlipPanel({ session, initialMode }: { session: Session; initialMode?: S
     {!picks.length ? <><p>Tap an available price to add a selection.</p><BookingTools close={() => setOpen(false)} /></> : <>
       <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">
         <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
-        <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={duplicates || picks.length < 2} title={duplicates ? 'Multiples use one selection per fixture.' : undefined}>Multiple</button>
+        <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={duplicates || picks.length < 2} aria-describedby={duplicates || picks.length < 2 ? 'multiple-availability' : undefined}>Multiple</button>
       </div>
+      {fixtureCount < 2 ? <p className="slip-note" id="multiple-availability">A Multiple needs picks from at least two different matches. Keep one pick per match.</p>
+        : duplicates ? <p className="slip-note" id="multiple-availability">Remove the extra picks from each match to use a Multiple.</p> : null}
       <div className="slip-selection-tools"><span>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</span><button className="link-button" onClick={() => change([])}>Remove all</button></div>
       <div className="slip-picks">{picks.map((pick, index) => {
         const key = selectionKey(pick);
@@ -232,8 +235,6 @@ function SlipPanel({ session, initialMode }: { session: Session; initialMode?: S
           <button className="icon-button" type="button" aria-label={`Remove ${pick.label}`} onClick={() => remove(key)}><X size={15} /></button>
         </div>;
       })}</div>
-      {duplicates && <p className="slip-note">Selections from the same match can be placed as separate Singles.</p>}
-      {mode === 'multiple' && picks.length === 1 && <p>Add a selection from another match.</p>}
       {mode === 'singles' && picks.length > MAX_SINGLES && <ErrorBox>Place up to {MAX_SINGLES} Singles in one transaction.</ErrorBox>}
       {priceCheck.error ? <ErrorBox>Couldn’t refresh prices. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
       {changed && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}

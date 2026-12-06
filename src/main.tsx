@@ -8,7 +8,7 @@ import { readBalance, readPortfolio, studioExplorer } from './data';
 import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session, type Send } from './ui';
 import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
-import { BookSlip, SlipButton, SlipProvider } from './betslip';
+import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
 import { sportsbook } from './book-data';
@@ -22,14 +22,17 @@ function Brand() {
 
 function App() {
   const [route, setRoute] = useState(window.location.hash.replace(/^#/, '') || '/');
+  const { setOpen } = useSlip();
   useEffect(() => {
     const change = () => {
-      setRoute(window.location.hash.replace(/^#/, '') || '/');
+      const next = window.location.hash.replace(/^#/, '') || '/';
+      if (next === '/portfolio' || next === '/faucet') setOpen(false);
+      setRoute(next);
       window.scrollTo(0, 0);
     };
     window.addEventListener('hashchange', change);
     return () => window.removeEventListener('hashchange', change);
-  }, []);
+  }, [setOpen]);
   const { wallet, provider, connect, error } = useWallet();
   const { estimated: now, confirmed } = useChainTime();
   const [refresh, setRefresh] = useState(0);
@@ -135,15 +138,13 @@ function Portfolio({ session }: { session: Session }) {
   const [filter, setFilter] = useState('All');
   const rows = query.data ?? [];
   const claimable = rows.reduce((sum, item) => sum + item.position.claimable, 0n);
-  const active = rows.reduce((sum, item) => sum + (item.market.outcome === 0 ? item.position.yes + item.position.no : 0n), 0n);
-  const realized = rows.reduce((sum, item) => sum + (item.market.outcome ? item.position.redeemed + item.position.claimable - item.position.yes - item.position.no : 0n), 0n);
   const visible = rows.filter(r => filter === 'All' || (filter === 'In progress' ? !r.market.outcome : filter === 'Claimable' ? r.position.claimable > 0n : !!r.market.outcome));
   const redeem = (id: bigint) => session.send('Redeem payout', sportsHub.address, encodeFunctionData({ abi: sportsHub.abi, functionName: 'redeem', args: [id] }));
   return <section className="workspace"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
-      <div className="stats">{[['Wallet balance', session.balance?.balance], ['Stake in progress', query.data && active], ['Claimable', query.data && claimable], ['Resolved P&L', query.data && realized]].map(([label, value]) => <div className="panel stat" key={String(label)}><span>{label}</span><strong>{typeof value === 'bigint' ? <Amount value={value} /> : '—'}</strong></div>)}</div>
+      <div className="panel wallet-summary"><span>Wallet balance</span><strong>{session.balance ? <Amount value={session.balance.balance} /> : '—'}</strong></div>
       <BookPortfolio session={session} />
-      {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div></div>}
+      {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}
       {!query.data && !query.error ? <Loading count={1} /> : null}
       {rows.length > 0 && !visible.length && <Empty title="No pool bets in this view"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}

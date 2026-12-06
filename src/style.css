@@ -416,9 +416,29 @@ select { padding: 0 8px; font-size: 13px; }
 .booking-pick { grid-template-columns: 1fr auto; }
 .booking-pick > strong { color: var(--accent); }
 .book-history { margin: 24px 0; }
-.book-history-entry { margin-top: 10px; }
-.history-legs > div { display: flex; justify-content: space-between; padding-block: 8px; gap: 12px; border-bottom: 1px solid var(--line); }
-.history-legs > div > div { display: grid; gap: 3px; font-size: 13px; }
+.wallet-summary { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 14px 18px; }
+.wallet-summary span, .claimable-total { color: var(--mute); font-size: 13px; }
+.wallet-summary strong, .claimable-total strong { color: var(--accent); }
+.history-group { margin-top: 10px; padding: 0; }
+.history-group-header { display: flex; gap: 10px; align-items: center; padding: 12px 16px; }
+.history-group-header h3 { margin: 0; font-size: 16px; }
+.history-group-header span { color: var(--mute); font-size: 11px; }
+.history-crests { display: flex; gap: 4px; }
+.history-crests .team-mark { --crest-size: 28px; border-radius: 5px; }
+.book-history-entry { display: grid; grid-template-columns: minmax(145px, 1fr) minmax(200px, auto) minmax(70px, auto); align-items: center; gap: 16px; padding: 10px 16px; border-top: 1px solid var(--line); }
+.history-leg { display: flex; justify-content: space-between; align-items: center; gap: 9px; padding-block: 3px; }
+.history-leg > div { min-width: 0; display: grid; gap: 3px; font-size: 13px; overflow-wrap: anywhere; }
+.history-price { font: 12px var(--mono); color: var(--accent); }
+.history-amounts { display: grid; grid-template-columns: repeat(2, minmax(75px, 1fr)); gap: 10px; font-size: 13px; }
+.history-amounts dt { font-size: 11px; color: var(--mute); }
+.history-amounts dd { margin: 4px 0 0; overflow-wrap: anywhere; }
+.history-status { display: flex; align-items: flex-end; flex-direction: column; gap: 5px; }
+.history-status > button { min-height: 32px; padding: 4px 8px; font-size: 11px; }
+@media (max-width: 640px) {
+  .book-history-entry { grid-template-columns: 1fr auto; gap: 8px; }
+  .history-legs { grid-column: 1 / -1; }
+  .history-amounts { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
 .toast { z-index: 17; }
 @media (max-width: 600px) {
   .header-actions { gap: 5px; }
