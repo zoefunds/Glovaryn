@@ -78,6 +78,16 @@ export async function scheduleFirstHalf(id, kickoff, destination = queue) {
   });
 }
 
+export async function recoverFirstHalf(id, client = publicClient, destination = queue) {
+  const block = await client.getBlock();
+  const count = await client.readContract({ ...hub, functionName: 'fixtureCount', blockNumber: block.number });
+  if (id < 1n || id > count) return false;
+  const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [id], blockNumber: block.number });
+  if (fixture.result === 2 || block.timestamp >= fixture.kickoff + BigInt(settlementWindow)) return false;
+  await scheduleFirstHalf(String(id), fixture.kickoff, destination);
+  return true;
+}
+
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
   return fixtures.flatMap(({ id, kickoff }) => {
     const untilKickoff = Number(kickoff) - now;

@@ -4,7 +4,7 @@ import { abi } from 'genlayer-js';
 import { NonceTooLowError } from 'viem';
 import { addFirstHalfMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
@@ -136,6 +136,29 @@ test('first-half settlement has a distinct queue identity and survives worker ha
   await handOffSettlement({ ...job, step: 2, hash, address }, destination);
   assert.deepEqual(messages[1][1], { ...job, hash, address });
   assert.equal(messages[1][2].idempotencyKey, settings.idempotencyKey);
+});
+
+test('first-half recovery only queues a registered fixture within its settlement window', async () => {
+  const messages = [];
+  const destination = { send: async (...args) => { messages.push(args); } };
+  const start = 1_796_587_200n;
+  let fixture = { kickoff: start, result: 1 };
+  const client = {
+    getBlock: async () => ({ number: 123n, timestamp: start + 7200n }),
+    readContract: async ({ functionName, blockNumber }) => {
+      assert.equal(blockNumber, 123n);
+      return functionName === 'fixtureCount' ? 28n : fixture;
+    },
+  };
+  assert.equal(await recoverFirstHalf(29n, client, destination), false);
+  fixture = { kickoff: start, result: 2 };
+  assert.equal(await recoverFirstHalf(12n, client, destination), false);
+  fixture = { kickoff: start - 604800n, result: 1 };
+  assert.equal(await recoverFirstHalf(12n, client, destination), false);
+  assert.equal(messages.length, 0);
+  fixture = { kickoff: start, result: 1 };
+  assert.equal(await recoverFirstHalf(12n, client, destination), true);
+  assert.deepEqual(messages[0][1], { id: '12', hub: hub.address, step: 0, firstHalf: true });
 });
 
 test('price checkpoints queue at one hour and fifteen minutes and expire at the betting cutoff', () => {

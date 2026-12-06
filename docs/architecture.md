@@ -106,4 +106,6 @@ The staged sportsbook accepts first-half result and goal-total prices before kic
 
 The price worker checks whether the match feed advertises full play-by-play coverage. When the first-half sportsbook is active, it schedules adjudication before publishing any first-half odds. The hosted job waits for the regulation certification, asks Studio Next to verify both halves and relays the matching first-half verdict to LitVM. First-half markets appear in the match page only when their prices have been published. [Price worker](../scripts/fixture-pricing.mjs) · [Settlement worker](../scripts/automatic-settlement.mjs)
 
+For recovery or a staged test, the cron-authenticated `/api/import-fixtures?group=first-half-settlement&fixture=<ID>` route queues the same adjudication job for a registered fixture within its settlement window. The queue deduplicates the job by fixture and registry. [Recovery route](../api/import-fixtures.mjs)
+
 Production tickets continue to use their original sportsbook addresses. The deployment verifier checks their exact creation and runtime bytecode hashes and constructor settings. The `verifiedBuild.sourceRevision` recorded in each applicable manifest reproduces the original compiler build. The staged sportsbook and pricing contract are verified against the current source. [Deployment verification](../scripts/verify-deployments.mjs)

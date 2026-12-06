@@ -78,8 +78,17 @@ async function currentFixtureBook(kind: BookKind) {
 }
 
 const bookingPrefix = `G2-${fixtureNamespace.slice(2)}-`;
-const liveBookingPrefix = inPlaySportsbook ? `G2L-${fixtureNamespace.slice(2)}-${inPlaySportsbook.address.slice(2).toLowerCase()}-` : undefined;
+const livePrefixFor = (address: Address) => `G2L-${fixtureNamespace.slice(2)}-${address.slice(2).toLowerCase()}-`;
+const liveBookingPrefix = inPlaySportsbook ? livePrefixFor(inPlaySportsbook.address) : undefined;
 const mixedBookingPrefix = liveBookingPrefix?.replace('G2L-', 'G3-');
+const earlierLivePrefix = liveBookingPrefix && earlierSportsbook ? livePrefixFor(earlierSportsbook.address) : undefined;
+const bookingFormats = [
+  { prefix: bookingPrefix, phase: 'prematch' },
+  { prefix: liveBookingPrefix, phase: 'live' },
+  { prefix: mixedBookingPrefix, phase: 'mixed' },
+  { prefix: earlierLivePrefix, phase: 'live' },
+  { prefix: earlierLivePrefix?.replace('G2L-', 'G3-'), phase: 'mixed' },
+] as const;
 export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
@@ -178,10 +187,10 @@ export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: num
 
 export function parseBooking(code: string) {
   const lowered = code.toLowerCase().replace(/^z(?=[23])/, 'g');
-  const namespace = [mixedBookingPrefix, liveBookingPrefix, bookingPrefix].find(candidate => candidate && lowered.startsWith(candidate.toLowerCase()));
-  if (!namespace || code.length > BOOKING_LIMIT) return null;
-  const body = code.slice(namespace.length);
-  const format = namespace === mixedBookingPrefix ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i;
+  const namespace = bookingFormats.find(({ prefix }) => prefix && lowered.startsWith(prefix.toLowerCase()));
+  if (!namespace?.prefix || code.length > BOOKING_LIMIT) return null;
+  const body = code.slice(namespace.prefix.length);
+  const format = namespace.phase === 'mixed' ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i;
   if (!format.test(body)) return null;
   const [prefix, ...selections] = body.split('-');
   if (selections.length > MAX_LEGS) return null;
@@ -190,7 +199,7 @@ export function parseBooking(code: string) {
   const size = mode === 'system' ? Number(prefix.slice(1)) : undefined;
   const picks: PickId[] = selections.map(item => {
     const [fixtureId, code] = item.split('.');
-    return { fixtureId, selection: Number(code.slice(0, 3)), live: namespace === liveBookingPrefix || code.length > 3 ? true : undefined };
+    return { fixtureId, selection: Number(code.slice(0, 3)), live: namespace.phase === 'live' || code.length > 3 ? true : undefined };
   });
   const groups = [...groupByFixture(picks).values()];
   if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID) ||

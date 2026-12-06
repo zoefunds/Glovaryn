@@ -1056,3 +1056,43 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }
 });
+
+test('draft links from the earlier in-play sportsbook load at the current price after a cutover', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, registrar, , , , , , , publisher] = await wallet.getAddresses();
+  const earlier = getContractAddress({ from: owner, nonce: 4n });
+  const period = { address: getContractAddress({ from: owner, nonce: 10n }), abi: artifact('PeriodSportsbook').abi };
+  const id = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  const current = await client.getBlock();
+  const kickoff = current.timestamp + 3600n;
+  try {
+    const registered = await wallet.writeContract({ ...hub, account: registrar, functionName: 'registerFixture',
+      args: [0, 16402n, kickoff, 52, 82, 'Pine City', 'Southport'] });
+    expect((await client.waitForTransactionReceipt({ hash: registered })).status).toBe('success');
+    await client.request({ method: 'evm_increaseTime', params: [3660] });
+    await client.request({ method: 'evm_mine', params: [] });
+    const block = await client.getBlock();
+    const price = await wallet.writeContract({ ...period, account: publisher, functionName: 'publishLivePrices',
+      args: [id, block.timestamp, 60, 0, 0, [{ selection: 100, price: 2_250_000 }], { home: 1400, away: 1100 }] });
+    expect((await client.waitForTransactionReceipt({ hash: price })).status).toBe('success');
+
+    const namespace = hub.address.slice(2).toLowerCase();
+    await page.goto(`http://127.0.0.1:15176/booking/G2L-${namespace}-${earlier.slice(2)}-S-${id}.100`);
+    await expect(page.locator('.booking-pick')).toContainText('2.25');
+    await page.goto(`http://127.0.0.1:15176/booking/G3-${namespace}-${earlier.slice(2)}-S-${id}.100L`);
+    await expect(page.locator('.booking-pick')).toContainText('In-play');
+    await expect(page.locator('.booking-pick')).toContainText('2.25');
+    await page.getByRole('button', { name: 'Load into bet slip' }).click();
+    const slip = page.getByRole('complementary', { name: 'Bet slip' });
+    await expect(slip.locator('.slip-pick')).toContainText('Pine City to win');
+    await expect(slip.locator('#book-stake')).toHaveValue('');
+    await slip.getByRole('button', { name: 'Book bet' }).click();
+    const booking = await slip.getByLabel('Booking link').inputValue();
+    expect(booking.toLowerCase()).toContain(period.address.slice(2).toLowerCase());
+
+    await page.goto(`http://127.0.0.1:15176/booking/G3-${'f'.repeat(40)}-${earlier.slice(2)}-S-${id}.100L`);
+    await expect(page.getByRole('heading', { name: 'Invalid booking code' })).toBeVisible();
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
