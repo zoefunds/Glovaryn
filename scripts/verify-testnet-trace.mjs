@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
 import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
+import winClaimsDeployment from '../deployments/win-claims.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { publicClient as litvm } from './litvm.mjs';
@@ -30,6 +31,7 @@ const book = {
 };
 const hub = { address: trace.registry, abi: registryAbi };
 const lossSettlement = { address: lossDeployment.address, abi: parseAbi(['function release(address sportsbook,uint256[] ids)']) };
+const winClaims = { address: winClaimsDeployment.address, abi: parseAbi(['function claimWins(address sportsbook,uint256[] ids) returns (uint256 claimed)']) };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
 const token = { address: trace.token, abi: [transfer, ...parseAbi([
@@ -154,7 +156,7 @@ async function verifyBettorFunding(placements) {
 }
 
 async function verifyCompletion(fixture, placements) {
-  const { certification, claim, ticketId, refunds, lossReleases } = trace.completion;
+  const { certification, claim, claimMethod, ticketId, refunds, lossReleases } = trace.completion;
   const [rules, signer, earliestResult] = await Promise.all([
     litvm.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
     litvm.readContract({ ...hub, functionName: 'settlementSigner' }),
@@ -196,7 +198,7 @@ async function verifyCompletion(fixture, placements) {
   const winner = placements.find(placement => placement.id === ticketId);
   assert.equal(winner?.selection, home > away ? 100 : home === away ? 101 : 102);
   return { ...claimProof, result: 'full time', score: [home, away],
-    ...await verifyClaim({ claim, ticketId }, placements, relay.receipt.blockNumber, 1),
+    ...await verifyClaim({ claim, claimMethod, ticketId }, placements, relay.receipt.blockNumber, 1),
     ...(lossReleases ? { lossReleases: await verifyLossReleases(lossReleases, placements.filter(ticket => ticket.id !== ticketId),
       relay.receipt.blockNumber) } : {}) };
 }
@@ -231,10 +233,18 @@ async function verifyLossReleases(hashes, losingTickets, certificationBlock) {
   return releases;
 }
 
-async function verifyClaim({ claim, ticketId }, placements, certificationBlock, grade) {
-  const payout = await transaction(claim, book, 'settle');
+async function verifyClaim({ claim, claimMethod = 'settle', ticketId }, placements, certificationBlock, grade) {
+  assert.ok(claimMethod === 'settle' || claimMethod === 'claimWins' && grade === 1);
+  const batch = claimMethod === 'claimWins';
+  const payout = await transaction(claim, batch ? winClaims : book, claimMethod);
   assert.ok(isAddressEqual(payout.tx.from, trace.bettor));
-  assert.equal(payout.args[0], BigInt(ticketId));
+  if (batch) {
+    assert.equal(winClaimsDeployment.chainId, trace.liteForgeChainId);
+    assert.ok(isAddressEqual(payout.args[0], book.address));
+    assert.deepEqual(payout.args[1], [BigInt(ticketId)]);
+  } else {
+    assert.equal(payout.args[0], BigInt(ticketId));
+  }
   assert.ok(payout.receipt.blockNumber > certificationBlock);
   const paid = getEvent(payout.receipt, token, 'Transfer');
   const settled = getEvent(payout.receipt, book, 'BetSettled');
@@ -246,7 +256,7 @@ async function verifyClaim({ claim, ticketId }, placements, certificationBlock, 
   assert.equal(amount(paid.value), grade === 3 ? ticket.stake : ticket.potentialReturn);
   assert.deepEqual(await litvm.readContract({ ...book, functionName: 'currentGrade', args: [BigInt(ticketId)] }), [grade, paid.value]);
   const claimBlock = await litvm.getBlock({ blockNumber: payout.receipt.blockNumber });
-  return { claim, claimedAt: utc(claimBlock.timestamp), claimBlock: String(claimBlock.number), ticketId, payout: amount(paid.value) };
+  return { claim, claimMethod, claimedAt: utc(claimBlock.timestamp), claimBlock: String(claimBlock.number), ticketId, payout: amount(paid.value) };
 }
 
 const chainId = await litvm.getChainId();

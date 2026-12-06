@@ -1,0 +1,44 @@
+{
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "fixtureId": "1",
+  "fixture": "Juventus vs Udinese",
+  "sportsbook": "0xb459d7c5d3546c5db35c9d9a7bb14754de1b8bcf",
+  "sportsbookDeployment": "0xe7ad6150ced362a48a3ffab36f2c6f048512af26c3feea5e83062b09b75e1819",
+  "registry": "0x1569be82c90551a4917ddf9ee313e8236a3f0512",
+  "token": "0x5b15a8b6c7bd8c3fb104332a61da2a5912290794",
+  "resolver": "0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a",
+  "reserveFunding": "0x393eb426a5a30f4a0fe8a0159a4d7d110f522dbf6804c76992b95ba59764eb25",
+  "freeReserveAtFunding": "2000000000000000",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "placements": [
+    {
+      "id": "1",
+      "selection": 100,
+      "transaction": "0x2915019354ba139626e0c2b04afc700b3bbf3b13522265c4f44b962a19c5c58d"
+    },
+    {
+      "id": "2",
+      "selection": 101,
+      "transaction": "0xb8b33567c440efe105cc5c7d0cfd898b0076e9ddea38ab7a2ad443fe3ac6e06d"
+    },
+    {
+      "id": "3",
+      "selection": 102,
+      "transaction": "0x3203cd5258ee0199644cc5bed893348499e64f4e8cacfb4677e21eb7aca1f1a4"
+    }
+  ],
+  "faucetClaim": "0xa17949da8b5937f94b2662f65e1e06fe0a28b6c24f078e754213b1c78a73c4d2",
+  "stakeApproval": "0xe0d1621cd82f8d4016116e14910459a295879bd522ff1db1514ff45dc2803795",
+  "eventId": "401875006",
+  "kickoff": "1796576400",
+  "completion": {
+    "certification": "0xfad8602fa79c817eec8a7fba1ee2b3dd7918898bdfbe91622b9b30ba3c2c0278",
+    "claim": "0x6f06afe2629e58652137a88c015322dd60993ca3e701eef6f49caa3af646a766",
+    "ticketId": "1",
+    "claimMethod": "claimWins",
+    "lossReleases": [
+      "0x8408c725c79c72cff3e3fbf19d1071076a645d9a1b6502f599726c6ea37d1796"
+    ]
+  }
+}

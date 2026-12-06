@@ -25,7 +25,7 @@ export function matchesResolution(calldata, args, method = 'resolve') {
   }
 }
 
-async function submitFixtureCall(client, address, args, functionName) {
+export async function submitFixtureCall(client, address, args, functionName) {
   const call = { address, functionName, args };
   const estimate = await client.estimateTransactionFeesForWrite({ ...call, appealRounds: 1n, rotations: [1n, 1n] });
   return await client.writeContract({ ...call, fees: { distribution: estimate.distribution, feeValue: estimate.feeValue } });

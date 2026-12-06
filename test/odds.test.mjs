@@ -10,6 +10,7 @@ import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
 import { hub, scoreCheckInterval, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
+import { halfTimeMethod, halfTimeView, verifiedHalfTimeScore } from '../scripts/football-half-time.mjs';
 import { verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
@@ -190,6 +191,25 @@ test('certification accepts only a successful finalized Studio receipt for the e
   assert.deepEqual(await verifiedScore(client, resolver, args, receipt), [1, 2, 1]);
   assert.equal(read.mock.callCount(), 1);
   assert.deepEqual(read.mock.calls[0].arguments[0].args, args);
+});
+
+test('half-time certification rejects other fixtures and scores that exceed regulation', async context => {
+  const resolver = `0x${'a'.repeat(40)}`;
+  const args = [hub.address, 1n, 6, 401875524n, 1796555700n, 42, 77];
+  const data = { calldata: { raw: [...abi.calldata.encode(new Map([['', halfTimeMethod], ['args', args]]))] } };
+  const receipt = { recipient: resolver, data, statusName: 'FINALIZED', txExecutionResultName: 'FINISHED_WITH_RETURN' };
+  const read = context.mock.fn(async () => '1796555700|1|0|2|1');
+  const client = { readContract: read };
+
+  await assert.rejects(verifiedHalfTimeScore(client, resolver, args, { ...receipt, statusName: 'ACCEPTED' }), /successful Studio finalization/);
+  await assert.rejects(verifiedHalfTimeScore(client, resolver, [...args.slice(0, -1), 78], receipt), /different half-time fixture rules/);
+  await assert.rejects(verifiedHalfTimeScore(client, `0x${'b'.repeat(40)}`, args, receipt), /different half-time fixture rules/);
+  assert.equal(read.mock.callCount(), 0);
+  assert.deepEqual(await verifiedHalfTimeScore(client, resolver, args, receipt), { halfTime: [1, 0], regulation: [2, 1] });
+  assert.deepEqual(read.mock.calls[0].arguments[0].args, args);
+  assert.equal(read.mock.calls[0].arguments[0].functionName, halfTimeView);
+  read.mock.mockImplementation(async () => '1796555700|3|0|2|1');
+  await assert.rejects(verifiedHalfTimeScore(client, resolver, args, receipt), /Inconsistent finalized half-time evidence/);
 });
 
 const inPlayFixture = { league: 8, eventId: 17n, kickoff: 1_796_517_000n, homeId: 42, awayId: 77 };

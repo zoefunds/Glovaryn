@@ -9,11 +9,13 @@ import unittest
 
 
 def load_rules():
-    path = Path(__file__).resolve().parents[1] / "genlayer" / "football_resolver.py"
-    source = ast.parse(path.read_text())
-    funcs = [node for node in source.body if isinstance(node, (ast.Assign, ast.FunctionDef))]
+    directory = Path(__file__).resolve().parents[1] / "genlayer"
     scope = {"re": re, "datetime": datetime, "timezone": timezone}
-    exec(compile(ast.Module(body=funcs, type_ignores=[]), str(path), "exec"), scope)
+    for name in ("football_resolver.py", "football_half_time.py"):
+        path = directory / name
+        source = ast.parse(path.read_text())
+        funcs = [node for node in source.body if isinstance(node, (ast.Assign, ast.FunctionDef))]
+        exec(compile(ast.Module(body=funcs, type_ignores=[]), str(path), "exec"), scope)
     return scope
 
 
@@ -158,6 +160,68 @@ class ResolverEvidenceTests(unittest.TestCase):
             wins([203, 213], 2, 1)
         with self.assertRaises(ValueError):
             wins([100, 202, 214, 300, 421, 501, 602, 712, 611], 2, 1)
+
+
+class HalfTimeEvidenceTests(unittest.TestCase):
+    def setUp(self):
+        self.match = copy.deepcopy(MATCH)
+        self.away, self.home = self.match["competitors"]
+        self.away["linescores"] = [{"displayValue": "0"}, {"displayValue": "1"}]
+        self.home["linescores"] = [{"displayValue": "1"}, {"displayValue": "1"}]
+        self.data = {"keyEvents": [self.goal(1, 1, 337), self.marker("halftime", 1), self.goal(2, 2, 337),
+                                   self.goal(3, 2, 382), self.marker("end-regular-time", 2)]}
+
+    @staticmethod
+    def goal(id, period, team):
+        return {"id": str(id), "type": {"type": "goal"}, "period": {"number": period},
+                "team": {"id": str(team)}, "scoringPlay": True}
+
+    @staticmethod
+    def marker(name, period):
+        return {"type": {"type": name}, "period": {"number": period}}
+
+    def normalize(self, scoreboard=None):
+        evidence = RULES["read_match"](self.match, KICKOFF, 337, 382)
+        if scoreboard is None:
+            scoreboard = copy.deepcopy(self.match)
+            for team in scoreboard["competitors"]:
+                del team["linescores"]
+        return RULES["normalized_half_time"](self.data, scoreboard, evidence, KICKOFF, 337, 382)
+
+    def test_first_half_score_is_separate_from_regulation(self):
+        self.assertEqual(self.normalize(), f"{KICKOFF}|1|0|2|1")
+        self.assertEqual(self.normalize(self.match), f"{KICKOFF}|1|0|2|1")
+
+    def test_missing_markers_and_replayed_goals_fail_closed(self):
+        events = self.data["keyEvents"]
+        marker = events.pop(1)
+        with self.assertRaisesRegex(ValueError, "boundaries unavailable"):
+            self.normalize()
+        events.insert(1, marker)
+        events.insert(1, self.goal(1, 1, 337))
+        with self.assertRaisesRegex(ValueError, "duplicate goal"):
+            self.normalize()
+
+    def test_inconsistent_goal_periods_and_scoreboard_values_fail_closed(self):
+        scoreboard = copy.deepcopy(self.match)
+        scoreboard["competitors"][1]["linescores"] = [{"value": 0}, {"value": 2}]
+        with self.assertRaisesRegex(ValueError, "scoreboard period scores disagree"):
+            self.normalize(scoreboard)
+        self.data["keyEvents"][0]["period"]["number"] = 2
+        with self.assertRaisesRegex(ValueError, "goal timeline disagree"):
+            self.normalize()
+        self.match["status"]["type"]["completed"] = False
+        with self.assertRaisesRegex(ValueError, "No completed regulation score"):
+            self.normalize()
+
+    def test_extra_time_and_shootout_never_count_as_regulation(self):
+        self.match["status"]["type"]["name"] = "STATUS_FINAL_PEN"
+        self.home["score"], self.away["score"] = "3", "3"
+        self.home["shootoutScore"], self.away["shootoutScore"] = 5, 4
+        self.away["linescores"].extend({"value": value} for value in (0, 2, 4))
+        self.home["linescores"].extend({"value": value} for value in (1, 0, 5))
+        self.data["keyEvents"].extend((self.goal(4, 3, 337), self.goal(5, 4, 382), self.goal(6, 4, 382), self.goal(7, 5, 337)))
+        self.assertEqual(self.normalize(), f"{KICKOFF}|1|0|2|1")
 
 
 if __name__ == "__main__":

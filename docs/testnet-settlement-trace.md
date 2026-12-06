@@ -11,3 +11,29 @@ Studio Next finalized deployment of the new Glovaryn resolver. It fetches the ES
 The new resolver's test invocation used a reserved fixture ID outside the sportsbook board. It finalized a 2–2 regulation score and returned the expected decisions for a draw, a home win, and combined goals selections. [Fresh resolver test transaction](https://explorer-studio-dev.genlayer.com/tx/0xc245ad694b56f1ca3412f5469065474381639ca3362cdfa53fd27e395ca12c2c)
 
 Run `forge build`, then `node scripts/verify-deployments.mjs` to verify the deployed bytecode, chain settings and exact Studio contract source. `node scripts/verify-testnet-trace.mjs <manifest.json>` verifies a completed fixture trace from its recorded receipts. Both commands read the public testnets without wallet keys.
+
+## Juventus vs Udinese on December 6, 2026
+
+The fresh sportsbook accepted three 1 zUSDC Singles before kickoff. GenLayer independently finalized Juventus's **4–0** win. The hosted relay certified that result and its exact Studio transaction hash on the LitVM registry at 18:50:14 UTC. The audit wallet later used **Claim all wins** to receive **1.47619 zUSDC** in a single transaction. The two losing tickets each paid 0 and their stakes remained in the sportsbook. [Trace manifest](../deployments/glovaryn-fresh-juventus-trace.json)
+
+| Step | Verified testnet transaction |
+| --- | --- |
+| Reserve deposit and resulting free reserve of 2,000,000,000 zUSDC | [LiteForge reserve funding](https://explorer.testnet.liteforge.zeeve.net/tx/0x393eb426a5a30f4a0fe8a0159a4d7d110f522dbf6804c76992b95ba59764eb25) |
+| Winning Single placed at 1.47619 | [LiteForge ticket #1](https://explorer.testnet.liteforge.zeeve.net/tx/0x2915019354ba139626e0c2b04afc700b3bbf3b13522265c4f44b962a19c5c58d) |
+| Two losing Singles accepted at 3.95 and 6.50 | [LiteForge ticket #2](https://explorer.testnet.liteforge.zeeve.net/tx/0xb8b33567c440efe105cc5c7d0cfd898b0076e9ddea38ab7a2ad443fe3ac6e06d) · [LiteForge ticket #3](https://explorer.testnet.liteforge.zeeve.net/tx/0x3203cd5258ee0199644cc5bed893348499e64f4e8cacfb4677e21eb7aca1f1a4) |
+| Independent final verdict of 4–0 | [GenLayer Studio Next resolution](https://explorer-studio-dev.genlayer.com/tx/0xd57370617e0a5ab849ec634f501d882ca7881ebe7ce0ab24e77f619fd98581d1) |
+| Authorized relay referencing that exact Studio hash | [LiteForge fixture certification](https://explorer.testnet.liteforge.zeeve.net/tx/0xfad8602fa79c817eec8a7fba1ee2b3dd7918898bdfbe91622b9b30ba3c2c0278) |
+| Settled both losses and unlocked 10.45 zUSDC of reserved liability | [LiteForge loss settlement](https://explorer.testnet.liteforge.zeeve.net/tx/0x8408c725c79c72cff3e3fbf19d1071076a645d9a1b6502f599726c6ea37d1796) |
+| Settled ticket #1 and paid 1.47619 zUSDC to the bettor | [LiteForge winning claim](https://explorer.testnet.liteforge.zeeve.net/tx/0x6f06afe2629e58652137a88c015322dd60993ca3e701eef6f49caa3af646a766) |
+
+Run `node scripts/verify-testnet-trace.mjs deployments/glovaryn-fresh-juventus-trace.json` to reproduce the receipt verification. It checks placement before kickoff, the finalized Studio receipt and fixture arguments, the matching LitVM certificate after the appeal deadline, the payout transfer and zero transfers for the losses.
+
+## Staged first-half evidence
+
+The first-half resolver finalized Barrow vs Kidderminster at **1–0 at half time** and **2–2 after regulation**. It also finalized Chelsea vs Liverpool at **1–0 at half time** and **3–0 after regulation**. Both historical checks use a reserved fixture ID. The staged LitVM contract is bound to the current fixture registry and checks the submitted first-half evidence against an existing regulation certification before it can store a score. First-half betting remains staged. [Cup verdict](https://explorer-studio-dev.genlayer.com/tx/0xb2ab11beb2271c8df546d275d0dbc74b9b54dcae0ad0a297140adddf7c2e757f) · [League verdict](https://explorer-studio-dev.genlayer.com/tx/0x02c2041eccb7fdd7458df547caa487258dfeb33af0ebc4a25bf10a791d096ecc) · [LitVM deployment](https://explorer.testnet.liteforge.zeeve.net/tx/0x1361192395931a27c45136573a8d6717e70cc53ac428bb29a2109804bbd5eb50)
+
+Reproduce the recorded Studio verification with `node scripts/verify-half-time.mjs --cup 0xb2ab11beb2271c8df546d275d0dbc74b9b54dcae0ad0a297140adddf7c2e757f`.
+
+The first-half relay also ran on the registered Juventus fixture. GenLayer verified **1–0 at half time** and **4–0 after regulation**. The staged LitVM contract accepted that score after checking the existing 4–0 certification and recorded both Studio hashes. [Studio first-half verdict](https://explorer-studio-dev.genlayer.com/tx/0x6888eef7174b3fa30b96a39cced40918b48c017ff2e8999a89bde36ab3fc1349) · [LiteForge first-half certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x7c5f6216668d0a59e5f2da380b0736fd41e6bb846ebf6d7201150e96c35b8ce1)
+
+Run `node scripts/certify-half-time.mjs 1 0x6888eef7174b3fa30b96a39cced40918b48c017ff2e8999a89bde36ab3fc1349 0x7c5f6216668d0a59e5f2da380b0736fd41e6bb846ebf6d7201150e96c35b8ce1` to verify both receipts and the stored first-half score without a wallet key.
