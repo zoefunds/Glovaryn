@@ -61,7 +61,7 @@ export function ClubCrest({ name, id, away = false }: { name: string; id: number
   const initials = name.trim().split(/\s+/).map(word => word[0]).join('').slice(0, 3).toUpperCase();
   return <span className={`team-mark ${away ? 'away' : ''}`}>
     {attempt < 2
-      ? <img className="club-crest" src={`https://a.espncdn.com/i/teamlogos/soccer/${variant}/${id}.png`} alt={`${name} crest`} decoding="async" loading="lazy" onError={() => setAttempt(value => value + 1)} />
+      ? <img className="club-crest" src={`https://a.espncdn.com/i/teamlogos/soccer/${variant}/${id}.png`} alt={`${name} crest`} width={32} height={32} decoding="async" loading="lazy" onError={() => setAttempt(value => value + 1)} />
       : <abbr title={name} className="crest-fallback">{initials}</abbr>}
   </span>;
 }

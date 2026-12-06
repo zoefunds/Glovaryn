@@ -10,6 +10,7 @@ import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider } from './betslip';
 import { BookPortfolio } from './book-portfolio';
+import { BookingPage } from './booking';
 import { sportsbook } from './book-data';
 import './style.css';
 
@@ -78,6 +79,7 @@ function App() {
     account, ready, balance: balance.data, send, busy, walletAction, refresh, now, confirmed,
   };
   const match = /^\/sports\/([1-9]\d{0,76})(?:\/([1-9]\d{0,76}))?$/.exec(route);
+  const booking = route.startsWith('/booking/') ? route.slice('/booking/'.length) : undefined;
   return <>
     <header className="topbar"><div className="top-inner">
       <Brand />
@@ -98,6 +100,7 @@ function App() {
       {route === '/' ? <SportsBoard session={session} />
         : route === '/portfolio' ? <Portfolio session={session} />
         : route === '/faucet' ? <Faucet session={session} />
+        : booking !== undefined ? <BookingPage code={booking} session={session} />
         : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>

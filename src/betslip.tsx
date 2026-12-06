@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData } from 'viem';
 import { useQuery } from './hooks';
-import { combinedOdds, decimalOdds, exactReturn, legFrom, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MIN_STAKE, selectionKey, selectionMarket, sportsbook, verifySlip, type Selection } from './book-data';
+import { BOOKING_LIMIT, bookingCode, combinedOdds, decimalOdds, exactReturn, legFrom, MAX_FIXTURE_ID, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MIN_STAKE, parseBooking, selectionKey, selectionMarket, sportsbook, verifySlip, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
@@ -14,6 +14,8 @@ type SlipState = {
   toggle: (pick: Selection) => void;
   remove: (key: string) => void;
   change: (picks: Selection[]) => void;
+  booking: { revision: number; mode?: SlipMode };
+  loadBooking: (picks: Selection[], mode: SlipMode) => void;
 };
 const context = createContext<SlipState | undefined>(undefined);
 
@@ -22,7 +24,7 @@ function storedPicks(): Selection[] {
     const raw: unknown = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
     if (!Array.isArray(raw)) return [];
     const picks = raw.filter(pick =>
-      pick && /^[1-9]\d{0,18}$/.test(pick.fixtureId) && typeof pick.fixtureId === 'string' &&
+      pick && typeof pick.fixtureId === 'string' && /^[1-9]\d{0,19}$/.test(pick.fixtureId) && BigInt(pick.fixtureId) <= MAX_FIXTURE_ID &&
       Number.isSafeInteger(pick.selection) && pick.selection > 0 && pick.selection < 1000 &&
       Number.isSafeInteger(pick.price) && pick.price >= 1_010_000 && pick.price <= 100_000_000 &&
       typeof pick.label === 'string' && pick.label.length <= 160 && typeof pick.match === 'string' &&
@@ -35,6 +37,7 @@ function storedPicks(): Selection[] {
 export function SlipProvider({ children }: { children: ReactNode }) {
   const [picks, setPicks] = useState<Selection[]>(storedPicks);
   const [open, setOpen] = useState(false);
+  const [booking, setBooking] = useState<SlipState['booking']>({ revision: 0 });
   function change(values: Selection[]) {
     setPicks(values);
     try { localStorage.setItem(storeKey, JSON.stringify(values)); }
@@ -62,7 +65,12 @@ export function SlipProvider({ children }: { children: ReactNode }) {
     }
     if (window.matchMedia('(min-width: 1000px)').matches) setOpen(true);
   }
-  return <context.Provider value={{ picks, open, setOpen, toggle, remove, change }}>{children}</context.Provider>;
+  function loadBooking(values: Selection[], mode: SlipMode) {
+    change(values);
+    setBooking(previous => ({ revision: previous.revision + 1, mode }));
+    setOpen(true);
+  }
+  return <context.Provider value={{ picks, open, setOpen, toggle, remove, change, booking, loadBooking }}>{children}</context.Provider>;
 }
 
 export function useSlip() {
@@ -78,11 +86,61 @@ export function SlipButton() {
   </button>;
 }
 
-type Mode = 'singles' | 'multiple';
+function BookingTools({ code, close }: { code?: string; close: () => void }) {
+  const [entry, setEntry] = useState('');
+  const [share, setShare] = useState(false);
+  const [status, setStatus] = useState('');
+  const [error, setError] = useState('');
+  const link = code ? new URL(`/#/booking/${code}`, window.location.origin).href : '';
+
+  async function copyBooking() {
+    setShare(true);
+    try {
+      await navigator.clipboard.writeText(link);
+      setStatus('Booking link copied.');
+    } catch {
+      setStatus('Select and copy the link below.');
+    }
+  }
+
+  return <div className="booking-tools">
+    {code && <><button className="secondary full" type="button" onClick={copyBooking}>Book bet</button>
+      {share && <div className="booking-fields"><span role="status">{status}</span>
+        <label htmlFor="booking-link">Booking link</label><input id="booking-link" readOnly value={link} onFocus={event => event.target.select()} />
+        <span>This draft shares your selections and ticket type. Each bettor enters their own stake.</span>
+      </div>}</>}
+    <details>
+      <summary>Load booking</summary>
+      <form className="booking-fields" onSubmit={event => {
+        event.preventDefault();
+        const value = entry.trim();
+        const prefix = `${window.location.origin}/#/booking/`;
+        const input = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+        const booking = parseBooking(input);
+        if (!booking) {
+          setError('Enter a valid Z-Market booking code or link.');
+          return;
+        }
+        setError('');
+        close();
+        window.location.hash = `/booking/${bookingCode(booking.picks, booking.mode)}`;
+      }}>
+        <label htmlFor="load-booking">Booking code or link</label>
+        <div className="booking-input"><input id="load-booking" value={entry} maxLength={BOOKING_LIMIT + 120} autoComplete="off" spellCheck={false} onChange={event => setEntry(event.target.value)} /><button className="secondary" type="submit">Review</button></div>
+        {error && <span role="alert">{error}</span>}
+      </form>
+    </details>
+  </div>;
+}
 
 export function BookSlip({ session }: { session: Session }) {
+  const { booking } = useSlip();
+  return <SlipPanel key={booking.revision} session={session} initialMode={booking.mode} />;
+}
+
+function SlipPanel({ session, initialMode }: { session: Session; initialMode?: SlipMode }) {
   const { open, setOpen, picks, remove, change } = useSlip();
-  const [modeOverride, setMode] = useState<Mode>();
+  const [modeOverride, setMode] = useState(initialMode);
   const [stakeInput, setStake] = useState('');
   const [stakeStyle, setStakeStyle] = useState<'total' | 'each'>('total');
   const [retry, setRetry] = useState(0);
@@ -157,7 +215,7 @@ export function BookSlip({ session }: { session: Session }) {
   return <aside className="panel site-slip" id="site-slip" aria-label="Bet slip">
     <div className="ticket-top"><div className="section-label"><BrandMark /> Bet slip</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
     {notice && <p className="slip-notice" role="status">{notice} <a href="#/portfolio">My bets</a></p>}
-    {!picks.length ? <p>Tap an available price to add a selection.</p> : <>
+    {!picks.length ? <><p>Tap an available price to add a selection.</p><BookingTools close={() => setOpen(false)} /></> : <>
       <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">
         <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
         <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={duplicates || picks.length < 2} title={duplicates ? 'Multiples use one selection per fixture.' : undefined}>Multiple</button>
@@ -200,6 +258,7 @@ export function BookSlip({ session }: { session: Session }) {
       {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}Accepted prices are locked on LitVM. Each ticket pays at most 500 zUSDC.</p>
+      <BookingTools key={`${mode}-${keys}`} code={bookingCode(picks, mode)} close={() => setOpen(false)} />
     </>}
   </aside>;
 }

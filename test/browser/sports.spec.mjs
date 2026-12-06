@@ -104,6 +104,51 @@ test('mobile slip remembers picks across fixtures and shows a 4.00 Multiple', as
   await expect(page.locator('header .brand-mark')).toBeVisible();
 });
 
+test('a booked Multiple opens in a new browser at current odds without a stake', async ({ page, browser }) => {
+  await page.goto('/#/sports/2');
+  await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
+  await page.goto('/#/sports/3');
+  await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await slip.getByRole('button', { name: 'Multiple' }).click();
+  await slip.locator('#book-stake').fill('100');
+  await slip.getByRole('button', { name: 'Book bet' }).click();
+  const link = await slip.getByLabel('Booking link').inputValue();
+  const [, registrar] = await wallet.getAddresses();
+  const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
+    args: [2n, [{ selection: 100, price: 2_100_000 }]],
+  });
+  await client.waitForTransactionReceipt({ hash });
+
+  const recipient = await browser.newPage();
+  try {
+    await recipient.goto(link);
+    await expect(recipient.getByRole('heading', { name: 'Booked slip' })).toBeVisible();
+    await expect(recipient.getByText('2.10', { exact: true })).toBeVisible();
+    await recipient.getByRole('button', { name: 'Load into bet slip' }).click();
+    const opened = recipient.getByRole('complementary', { name: 'Bet slip' });
+    await expect(opened.getByRole('button', { name: 'Multiple' })).toHaveAttribute('aria-pressed', 'true');
+    await expect(opened.locator('#book-stake')).toHaveValue('');
+    await expect(opened.getByText('4.20', { exact: true })).toBeVisible();
+    await opened.getByText('Load booking', { exact: true }).click();
+    await opened.getByLabel('Booking code or link').fill('Z1S-2.100-2.101');
+    await opened.getByRole('button', { name: 'Review' }).click();
+    await expect(opened.getByRole('alert')).toContainText('Enter a valid Z-Market booking code or link.');
+  } finally {
+    await recipient.close();
+  }
+});
+
+test('club crests stay compact on the match board at desktop and mobile widths', async ({ page }) => {
+  await page.goto('/');
+  const crest = page.locator('.fixture-card .team-mark').first();
+  await expect(crest).toHaveCSS('width', '40px');
+  await expect(crest).toHaveCSS('height', '40px');
+  await page.setViewportSize({ width: 390, height: 844 });
+  await expect(crest).toHaveCSS('width', '34px');
+  await expect(crest).toHaveCSS('height', '34px');
+});
+
 test('live tracker depicts reported marker locations and score', async ({ page }) => {
   const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
   const latest = await client.getBlock();

@@ -32,6 +32,8 @@ The frontend defaults to the deployed addresses. Copy `.env.example` to `.env.lo
 
 Ten configured domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). Tap a listed price to add the selection to a persistent slip. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples lock one stake and one accepted price per fixture. Bets close five minutes before kickoff.
 
+Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet.
+
 Public pre-match odds supply the listed result and goal totals where available. Z-Market models alternate goal lines from the listed goal total. The scheduled importer lists only complete prices. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void leg has a multiplier of 1.00 in a Multiple. Same-match selections from different markets can be placed as separate Singles. A slip accepts one outcome per market and treats different goal lines as separate markets. The match tracker uses reported score, clock, incidents and any event coordinates available in the live feed.
 
 ## Deployment and operation

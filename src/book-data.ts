@@ -12,6 +12,9 @@ export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
 export const MAX_SINGLES = 50;
 export const ONE = 1_000_000n;
+export const MAX_FIXTURE_ID = 2n ** 64n - 1n;
+export const BOOKING_LIMIT = 5 + MAX_LEGS * 25;
+export type SlipMode = 'singles' | 'multiple';
 
 export type Selection = {
   fixtureId: string;
@@ -23,15 +26,35 @@ export type Selection = {
 };
 
 export type Leg = { fixtureId: bigint; selection: number; price: number };
+export type PickId = Pick<Selection, 'fixtureId' | 'selection'>;
 
-export function selectionKey(selection: Pick<Selection, 'fixtureId' | 'selection'>) {
+export function selectionKey(selection: PickId) {
   return `${selection.fixtureId}/${selection.selection}`;
 }
 
-export function selectionMarket(selection: Pick<Selection, 'fixtureId' | 'selection'>) {
+export function selectionMarket(selection: PickId) {
   const family = Math.floor(selection.selection / 100);
   const group = family === 2 || family === 6 || family === 7 ? family * 100 + selection.selection % 10 : family * 100;
   return `${selection.fixtureId}/${group}`;
+}
+
+export function bookingCode(picks: readonly PickId[], mode: SlipMode) {
+  return `Z1${mode === 'multiple' ? 'M' : 'S'}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
+}
+
+export function parseBooking(code: string) {
+  if (code.length > BOOKING_LIMIT || !/^Z1[MS](?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(code)) return null;
+  const [prefix, ...selections] = code.split('-');
+  if (selections.length > MAX_LEGS) return null;
+  const mode: SlipMode = prefix.toUpperCase() === 'Z1M' ? 'multiple' : 'singles';
+  const picks = selections.map(item => {
+    const [fixtureId, selection] = item.split('.');
+    return { fixtureId, selection: Number(selection) };
+  });
+  if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID) ||
+      new Set(picks.map(selectionMarket)).size !== picks.length ||
+      (mode === 'multiple' && (picks.length < 2 || new Set(picks.map(pick => pick.fixtureId)).size !== picks.length))) return null;
+  return { mode, picks };
 }
 
 export function decimalOdds(price: number | bigint) {
