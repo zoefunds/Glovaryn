@@ -714,6 +714,61 @@ test('fixture discovery filters beyond the newest 24 registrations and loads the
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
 });
 
+test('a 50-selection booking and slip use bounded price reads and require updated odds', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [, registrar] = await wallet.getAddresses();
+  const first = await client.readContract({ ...hub, functionName: 'fixtureCount' }) + 1n;
+  const kickoff = (await client.getBlock()).timestamp + 7200n;
+  const picks = [];
+  const priceSelector = toFunctionSelector('price(uint64,uint16)').slice(2);
+  const offersSelector = toFunctionSelector('offersFor(uint64)');
+  const reads = [];
+  try {
+    for (let i = 0; i < 50; i++) {
+      const id = first + BigInt(i);
+      const price = i === 1 ? 3_000_000 : 2_000_000;
+      const register = await wallet.writeContract({ ...hub, account: registrar, functionName: 'registerFixture',
+        args: [0, BigInt(15100 + i), kickoff, 101, 102, `North ${i}`, `South ${i}`],
+      });
+      expect((await client.waitForTransactionReceipt({ hash: register })).status).toBe('success');
+      const publish = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
+        args: [id, [{ selection: 100, price }]],
+      });
+      expect((await client.waitForTransactionReceipt({ hash: publish })).status).toBe('success');
+      picks.push(`${id}.100`);
+    }
+    page.on('request', request => {
+      if (request.url() !== rpc + '/' || request.method() !== 'POST') return;
+      const body = request.postDataJSON();
+      const data = body.method === 'eth_call' ? body.params[0].data : undefined;
+      if (data?.includes(priceSelector) || data?.startsWith(offersSelector)) reads.push(body.params);
+    });
+    await page.goto(`/booking/G2-${hub.address.slice(2).toLowerCase()}-S-${picks.join('-')}`);
+    await expect(page.locator('.booking-pick')).toHaveCount(50);
+    expect(reads).toHaveLength(3);
+    expect(new Set(reads.map(([, block]) => block)).size).toBe(1);
+    expect(reads.every(([call, block]) => !call.to && block !== 'latest')).toBe(true);
+
+    const publish = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
+      args: [first + 1n, [{ selection: 100, price: 3_500_000 }]],
+    });
+    expect((await client.waitForTransactionReceipt({ hash: publish })).status).toBe('success');
+    reads.length = 0;
+    await page.getByRole('button', { name: 'Load into bet slip' }).click();
+    const accept = page.getByRole('button', { name: 'Accept updated odds' });
+    await expect(accept).toBeVisible();
+    expect(reads).toHaveLength(3);
+    expect(new Set(reads.map(([, block]) => block)).size).toBe(1);
+    expect(reads.every(([call, block]) => !call.to && block !== 'latest')).toBe(true);
+    await accept.click();
+    const selection = page.locator('.slip-pick').filter({ hasText: /^North 1 to win/ });
+    await expect(selection).toContainText('3.50');
+    await expect(accept).not.toBeVisible();
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
 test('the in-play worker publishes from agreeing observations and pauses on a goal before reopening', async () => {
   const [owner, registrar, signer, , , , , , publisher, bettor] = await wallet.getAddresses();
   const liveArtifact = artifact('LiveSportsbook');

@@ -1,33 +1,35 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { activeBook, decimalOdds, groupByFixture, parseBooking, parseTicketBooking, readMarketOffers, readTicketBooking, selectionKey, type BookKind, type PickId, type Selection } from './book-data';
+import { activeBook, decimalOdds, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, type BookKind, type PickId } from './book-data';
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
 import { rpcClient } from './network';
 import { navigate } from './routes';
-import { legLabel, readFixture, sportsHub } from './sports-data';
+import { legLabel, readFixtureGroup, sportsHub } from './sports-data';
 import { Empty, ErrorBox, Loading, type Session } from './ui';
 
-export async function readBookedSelections(picks: PickId[], book: BookKind, editTime?: number) {
-  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount' });
-  const groups = [...groupByFixture(picks)].filter(([id]) => BigInt(id) <= count);
-  const listed = new Map<string, Selection & { until: number }>();
-  for (let i = 0; i < groups.length; i += 8) {
-    await Promise.all(groups.slice(i, i + 8).map(async ([id, group]) => {
-      const fixture = await readFixture(BigInt(id));
-      if (fixture.result) return;
-      const kickoff = Number(fixture.kickoff);
-      const live = book === 'live' && (group[0].live || (editTime !== undefined && editTime >= kickoff));
-      const market = await readMarketOffers(fixture.id, book, live);
-      const until = live ? Math.min(market.live?.until ?? 0, kickoff + 7200) : kickoff - 300;
-      for (const pick of group) {
-        const price = market.offers.find(offer => offer.selection === pick.selection)?.price;
-        if (price) listed.set(selectionKey(pick), { ...pick, live: live ? true : undefined, price, kickoff, until,
-          label: legLabel(pick.selection, fixture), match: `${fixture.home} vs ${fixture.away}` });
-      }
-    }));
-  }
-  return picks.map(pick => listed.get(selectionKey(pick))).filter(pick => pick !== undefined);
+export async function readBookedSelections(picks: PickId[], book: BookKind, useCurrentPhase = false) {
+  const block = await rpcClient.getBlock();
+  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount', blockNumber: block.number });
+  const ids = [...new Set(picks.map(pick => BigInt(pick.fixtureId)))].filter(id => id <= count);
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 24) batches.push(readFixtureGroup(ids.slice(i, i + 24), sportsHub.address, block.number));
+  const fixtures = new Map((await Promise.all(batches)).flat().map(fixture => [String(fixture.id), fixture]));
+  const requested = picks.flatMap(pick => {
+    const fixture = fixtures.get(pick.fixtureId);
+    if (!fixture || fixture.result) return [];
+    const live = book === 'live' && (pick.live || (useCurrentPhase && block.timestamp >= fixture.kickoff));
+    const quoted: PickId = { ...pick, live: live ? true : undefined };
+    return [{ fixture, quoted }];
+  });
+  const { prices, live } = await readSelectionPrices(requested.map(({ quoted }) => quoted), book, block.number);
+  return requested.flatMap(({ fixture, quoted }) => {
+    const price = prices.get(selectionKey(quoted));
+    if (!price) return [];
+    const kickoff = Number(fixture.kickoff);
+    const until = quoted.live ? Math.min(live.get(fixture.id)?.until ?? 0, kickoff + 7200) : kickoff - 300;
+    return [{ ...quoted, price, kickoff, until, label: legLabel(quoted.selection, fixture), match: `${fixture.home} vs ${fixture.away}` }];
+  });
 }
 
 export function BookingPage({ code, session }: { code: string; session: Session }) {
@@ -38,8 +40,7 @@ export function BookingPage({ code, session }: { code: string; session: Session 
   const draft = parseBooking(code) ?? ticket.data;
   const booking = useQuery(`booking-${code}-${Boolean(draft)}`, async () => {
     if (!draft) return [];
-    const block = reference && activeBook === 'live' ? await rpcClient.getBlock() : undefined;
-    return readBookedSelections(draft.picks, activeBook, block && Number(block.timestamp));
+    return readBookedSelections(draft.picks, activeBook, Boolean(reference));
   }, retry, draft && (reference && activeBook === 'live' || draft.picks.some(pick => pick.live)) ? 8000 : 0);
   const picks = booking.data?.filter(pick => session.now < pick.until) ?? [];
   const unavailable = (draft?.picks.length ?? 0) - picks.length;

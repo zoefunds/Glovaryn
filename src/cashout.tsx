@@ -33,7 +33,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
     setEditing(true);
     try {
       const original = legs.map(leg => ({ fixtureId: String(leg.fixtureId), selection: leg.selection }));
-      const picks = (await readBookedSelections(original, book, session.now)).filter(pick => session.now < pick.until);
+      const picks = (await readBookedSelections(original, book, true)).filter(pick => session.now < pick.until);
       startEdit({ id, book, account: session.account, stake, potentialReturn }, picks);
       navigate('/');
     } catch {

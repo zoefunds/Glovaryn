@@ -279,30 +279,40 @@ function liveQuote(open: boolean, [observedAt, elapsed, home, away]: readonly [b
   return { open, until: Number(observedAt) + Math.min(45, 5400 - elapsed), elapsed, home, away };
 }
 
-export async function liveFixturePrices(ids: readonly bigint[]) {
-  const contract = await currentFixtureBook('live');
-  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+async function readLiveQuotes(ids: readonly bigint[], contract: ReturnType<typeof bookFor>, blockNumber: bigint) {
+  if (!ids.length) return new Map<bigint, ReturnType<typeof liveQuote>>();
   const markets = { ...contract, abi: liveMarketAbi };
   const contracts = [
     ...ids.map(id => ({ ...markets, functionName: 'liveState', args: [id] } as const)),
     ...ids.map(id => ({ ...markets, functionName: 'liveOpen', args: [id] } as const)),
   ];
-  const [prices, states] = await Promise.all([
-    rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids], blockNumber }),
-    rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 0, contracts, blockNumber }),
-  ]);
+  const states = await rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 1536, contracts, blockNumber });
   return new Map(ids.map((id, index) => {
     const state = states[index];
     const open = states[index + ids.length];
     if (typeof state === 'boolean' || typeof open !== 'boolean') throw new Error('Unexpected in-play price response.');
-    return [id, { ...liveQuote(open, state), prices: prices[index] }];
+    return [id, liveQuote(open, state)];
   }));
 }
 
-export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = false, blockNumber?: bigint) {
+export async function liveFixturePrices(ids: readonly bigint[]) {
+  const contract = await currentFixtureBook('live');
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const [prices, states] = await Promise.all([
+    rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids], blockNumber }),
+    readLiveQuotes(ids, contract, blockNumber),
+  ]);
+  return new Map(ids.map((id, index) => {
+    const state = states.get(id);
+    if (!state) throw new Error('Missing in-play price state.');
+    return [id, { ...state, prices: prices[index] }];
+  }));
+}
+
+export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = false) {
   const contract = await currentFixtureBook(kind);
-  if (!inPlay) return { offers: await rpcClient.readContract({ ...contract, functionName: 'offersFor', args: [id], blockNumber }) };
-  const [open, state, offers] = await rpcClient.multicall({ deployless: true, allowFailure: false, blockNumber, contracts: [
+  if (!inPlay) return { offers: await rpcClient.readContract({ ...contract, functionName: 'offersFor', args: [id] }) };
+  const [open, state, offers] = await rpcClient.multicall({ deployless: true, allowFailure: false, contracts: [
     { ...contract, abi: liveMarketAbi, functionName: 'liveOpen', args: [id] },
     { ...contract, abi: liveMarketAbi, functionName: 'liveState', args: [id] },
     { ...contract, functionName: 'offersFor', args: [id] },
@@ -351,31 +361,43 @@ export async function readPriceHistory(id: bigint, kind: BookKind, before?: Pric
   return { rows, next };
 }
 
+export async function readSelectionPrices(selections: readonly PickId[], kind: BookKind, blockNumber: bigint) {
+  const contract = await currentFixtureBook(kind);
+  const liveIds = [...new Set(selections.filter(pick => pick.live).map(pick => BigInt(pick.fixtureId)))];
+  const contracts = selections.map(pick => ({ ...contract, functionName: 'price', args: [BigInt(pick.fixtureId), pick.selection] } as const));
+  const [listed, live] = await Promise.all([
+    contracts.length ? rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 1536, contracts, blockNumber }) : [],
+    readLiveQuotes(liveIds, contract, blockNumber),
+  ]);
+  const prices = new Map(selections.map((pick, index) => {
+    const state = live.get(BigInt(pick.fixtureId));
+    const available = state ? pick.live && state.open : !pick.live;
+    return [selectionKey(pick), available ? listed[index] : 0];
+  }));
+  return { prices, live };
+}
+
 export async function verifySlip(selections: readonly Selection[], fixturesToQuote: ReadonlySet<string>, kind: BookKind) {
   const contract = bookFor(kind);
-  const blockNumber = kind === 'live' ? await rpcClient.getBlockNumber({ cacheTime: 0 }) : undefined;
-  const byId = groupByFixture(selections);
-  const [entries, reserve] = await Promise.all([
-    Promise.all([...byId].map(async ([id, group]) => {
-      const fixtureId = BigInt(id);
-      const inPlay = group.some(pick => pick.live);
-      const { offers, live } = await readMarketOffers(fixtureId, kind, inPlay, blockNumber);
-      const canQuote = fixturesToQuote.has(id) && group.every(pick => Boolean(pick.live) === inPlay) &&
-        group.every(pick => offers.some(offer => offer.selection === pick.selection));
-      const jointPrice = canQuote ? await rpcClient.readContract({ ...contract, functionName: 'matchQuote', args: [fixtureId, group.map(pick => pick.selection)], blockNumber }) : 0;
-      const until = live?.open ? Math.min(live.until, group[0].kickoff + 7200) : 0;
-      return [id, { offers, jointPrice, until, inPlay }] as const;
-    })),
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const groups = [...groupByFixture(selections)].map(([id, picks]) => ({ id, fixtureId: BigInt(id), picks }));
+  const [{ prices, live }, reserve] = await Promise.all([
+    readSelectionPrices(selections, kind, blockNumber),
     rpcClient.readContract({ ...contract, functionName: 'freeReserve', blockNumber }),
   ]);
-  const byFixture = new Map(entries);
-  const prices = new Map(selections.map(selection => {
-    const listed = byFixture.get(selection.fixtureId);
-    const price = listed?.inPlay === Boolean(selection.live) ? listed.offers.find(offer => offer.selection === selection.selection)?.price : undefined;
-    return [selectionKey(selection), price ?? 0];
+  const deadlines = new Map(groups.map(({ id, fixtureId, picks }) => {
+    const state = live.get(fixtureId);
+    return [id, state?.open ? Math.min(state.until, picks[0].kickoff + 7200) : 0];
   }));
-  const quotes = new Map(entries.map(([id, { jointPrice }]) => [id, jointPrice]));
-  const deadlines = new Map(entries.map(([id, { until }]) => [id, until]));
+  const quotes = new Map(groups.map(({ id }) => [id, 0]));
+  const eligible = groups.filter(({ id, picks }) => fixturesToQuote.has(id) && picks.every(pick => prices.get(selectionKey(pick))));
+  // Each joint quote runs the full contract score model. Keep them out of the multicall.
+  for (let i = 0; i < eligible.length; i += 3) {
+    await Promise.all(eligible.slice(i, i + 3).map(async ({ id, fixtureId, picks }) => {
+      const quote = await rpcClient.readContract({ ...contract, functionName: 'matchQuote', args: [fixtureId, picks.map(pick => pick.selection)], blockNumber });
+      quotes.set(id, quote);
+    }));
+  }
   return { prices, reserve, quotes, deadlines };
 }
 
