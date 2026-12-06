@@ -52,6 +52,39 @@ export function groupByFixture<T extends PickId>(picks: readonly T[]) {
   return grouped;
 }
 
+function winsAtScore(code: number, home: number, away: number) {
+  const family = Math.floor(code / 100);
+  const outcome = code % 100;
+  const result = home > away ? 0 : home === away ? 1 : 2;
+  if (family === 1) return result === outcome;
+  if (family === 3) return (home > 0 && away > 0) === (outcome === 0);
+  if (family === 4) return home === Math.floor(outcome / 10) && away === outcome % 10;
+  if (family === 5) return result !== outcome;
+  const goals = family === 2 ? home + away : family === 6 ? home : away;
+  return outcome < 10 ? goals >= outcome : goals < outcome - 10;
+}
+
+export function findScoreConflict(picks: readonly Selection[]) {
+  function canWinTogether(group: readonly Selection[]) {
+    // Seven exceeds every fixed score and goal line in FootballRules. Eight also
+    // allows a winning margin when both sides exceed those thresholds.
+    for (let home = 0; home <= 8; home++) {
+      for (let away = 0; away <= 8; away++) {
+        if (group.every(pick => winsAtScore(pick.selection, home, away))) return true;
+      }
+    }
+    return false;
+  }
+
+  if (canWinTogether(picks)) return [];
+  let conflict = [...picks];
+  for (const pick of picks) {
+    const remaining = conflict.filter(candidate => candidate !== pick);
+    if (!canWinTogether(remaining)) conflict = remaining;
+  }
+  return conflict;
+}
+
 export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: number) {
   const prefix = mode === 'system' ? `Y${size}` : mode === 'multiple' ? 'M' : 'S';
   return `${bookingPrefix}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
@@ -131,15 +164,22 @@ export function readOffers(id: bigint) {
 
 export async function verifySlip(selections: readonly Selection[], grouped: boolean) {
   const byId = groupByFixture(selections);
-  const fixtures = [...byId.keys()];
-  const byFixture = new Map(await Promise.all(fixtures.map(async id => [id, await readOffers(BigInt(id))] as const)));
+  const [entries, reserve] = await Promise.all([
+    Promise.all([...byId].map(async ([id, group]) => {
+      const fixtureId = BigInt(id);
+      const offers = await readOffers(fixtureId);
+      const canQuote = grouped && group.length > 1 && group.length <= MAX_GROUP_PICKS &&
+        group.every(pick => offers.some(offer => offer.selection === pick.selection));
+      const jointPrice = canQuote ? await rpcClient.readContract({ ...sportsbook, functionName: 'matchQuote', args: [fixtureId, group.map(pick => pick.selection)] }) : 0;
+      return [id, { offers, jointPrice }] as const;
+    })),
+    rpcClient.readContract({ ...sportsbook, functionName: 'freeReserve' }),
+  ]);
+  const byFixture = new Map(entries);
   const prices = new Map(selections.map(selection => [selectionKey(selection),
-    byFixture.get(selection.fixtureId)?.find(offer => offer.selection === selection.selection)?.price ?? 0,
+    byFixture.get(selection.fixtureId)?.offers.find(offer => offer.selection === selection.selection)?.price ?? 0,
   ]));
-  const reserve = await rpcClient.readContract({ ...sportsbook, functionName: 'freeReserve' });
-  const quotes = grouped ? new Map(await Promise.all([...byId].filter(([, group]) => group.length > 1).map(async ([id, group]) => [id,
-    await rpcClient.readContract({ ...sportsbook, functionName: 'matchQuote', args: [BigInt(id), group.map(pick => pick.selection)] }),
-  ] as const))) : new Map<string, number>();
+  const quotes = new Map(entries.map(([id, { jointPrice }]) => [id, jointPrice]));
   return { prices, reserve, quotes };
 }
 

@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { BOOKING_LIMIT, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, sportsbook, systemReturn, TICKET_UNITS, verifySlip, type Selection, type SlipMode } from './book-data';
+import { BOOKING_LIMIT, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, sportsbook, systemReturn, TICKET_UNITS, verifySlip, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
@@ -188,6 +188,16 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   }));
   const oversizedGroup = needsJointQuote && groups.some(group => group.selections.length > MAX_GROUP_PICKS);
   const noJointQuote = needsJointQuote && groups.some(group => group.price === 0);
+  const quoteIssues = useMemo(() => {
+    if (!needsJointQuote || !current || priceCheck.error) return [];
+    return matchGroups.flatMap(group => {
+      const first = group[0];
+      if (group.length < 2 || group.length > MAX_GROUP_PICKS || current.quotes.get(first.fixtureId) ||
+          group.some(pick => !current.prices.get(selectionKey(pick)))) return [];
+      return [{ first, conflict: findScoreConflict(group) }];
+    });
+  }, [needsJointQuote, current, priceCheck.error, matchGroups]);
+  const openQuoteIssues = quoteIssues.filter(({ first }) => session.now < first.kickoff - 300);
   const changed = Boolean(current && picks.some(pick => {
     const listed = current.prices.get(selectionKey(pick));
     return listed && listed !== pick.price;
@@ -292,10 +302,16 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       })}</div>
       {mode === 'singles' && picks.length > MAX_SINGLES && <ErrorBox>Place up to {MAX_SINGLES} Singles in one transaction.</ErrorBox>}
       {priceCheck.error ? <ErrorBox>Couldn’t refresh prices. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
-      {oversizedGroup ? <ErrorBox>Use up to {MAX_GROUP_PICKS} selections from one match in a Multiple.</ErrorBox>
-        : current && noJointQuote ? <ErrorBox>Some same-match picks can’t be priced together. Remove conflicting selections or switch to Singles.</ErrorBox> : null}
-      {needsJointQuote && !oversizedGroup && <dl className="data-list joint-odds">{matchGroups.map((group, index) => group.length > 1 && <div key={group[0].fixtureId}>
-        <dt>{group[0].match} · {group.length} picks</dt><dd>{groups[index].price ? decimalOdds(groups[index].price) : '—'}</dd>
+      {oversizedGroup && <ErrorBox>Use up to {MAX_GROUP_PICKS} selections from one match in a Multiple.</ErrorBox>}
+      {openQuoteIssues.length > 0 && <ErrorBox>
+        {openQuoteIssues.map(({ first, conflict }) => <span className="joint-quote-issue" key={first.fixtureId}>
+          <strong>{first.match}</strong>
+          {conflict.length ? <>These picks can’t all win together. {conflict.map(pick => pick.label).join(' + ')}.</> : 'Combined odds are unavailable for these picks.'}
+        </span>)}
+        Change the picks or <button className="link-button" onClick={() => setMode('singles')}>switch to Singles</button>.
+      </ErrorBox>}
+      {needsJointQuote && matchGroups.some((group, index) => group.length > 1 && groups[index].price > 0) && <dl className="data-list joint-odds">{matchGroups.map((group, index) => group.length > 1 && groups[index].price > 0 && <div key={group[0].fixtureId}>
+        <dt>{group[0].match} · {group.length} picks</dt><dd>{decimalOdds(groups[index].price)}</dd>
       </div>)}</dl>}
       {changed && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
       {unavailable && <p>Remove selections that have closed or lost their price.</p>}
@@ -319,7 +335,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
         <div><dt>Total stake</dt><dd><Amount value={committed} /></dd></div>
         {edit && <><div><dt>Cashout credit</dt><dd>{credit ? <Amount value={credit} /> : '—'}</dd></div>
           <div><dt>{credit > committed ? 'Returned to wallet' : 'From your wallet'}</dt><dd><Amount value={credit > committed ? credit - committed : requiredFunds} /></dd></div></>}
-        <div><dt>Potential win</dt><dd>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} – </> : null}<Amount value={expected} /></dd></div>
+        <div><dt>Potential win</dt><dd>{noJointQuote ? '—' : <>{mode === 'singles' && picks.length > 1 && stake > 0n ? <>{decimalOdds(lowestSingle)} – </> : null}<Amount value={expected} /></>}</dd></div>
       </dl>
       {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
       {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}
@@ -328,7 +344,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
       {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
-      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={oversizedGroup ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
+      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={noJointQuote ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
     </>}
   </aside>;
 }

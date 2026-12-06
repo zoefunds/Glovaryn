@@ -74,8 +74,14 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await expect(slip.getByRole('button', { name: 'Remove Over 2.5 goals' })).toHaveCount(0);
   await expect(slip.getByRole('button', { name: 'Singles' })).toHaveAttribute('aria-pressed', 'true');
   await slip.getByRole('button', { name: 'Multiple' }).click();
-  await expect(slip).toContainText('Some same-match picks can’t be priced together.');
-  await slip.getByRole('button', { name: 'Singles' }).click();
+  const quoteIssue = slip.getByRole('alert').filter({ hasText: 'These picks can’t all win together.' });
+  await expect(quoteIssue).toContainText('Harbor FC vs Northbridge');
+  await expect(quoteIssue).toContainText('Over 3.5 goals');
+  await expect(quoteIssue).toContainText('Under 2.5 goals');
+  await expect(quoteIssue).not.toContainText('Under 4.5 goals');
+  await expect(slip.getByRole('button', { name: 'Book bet' })).toHaveCount(0);
+  await quoteIssue.getByRole('button', { name: 'switch to Singles' }).click();
+  await expect(slip.getByRole('button', { name: 'Singles', exact: true })).toHaveAttribute('aria-pressed', 'true');
 
   await slip.locator('#book-stake').fill('100');
   await expect(slip.getByRole('definition').first()).toContainText('100 zUSDC');
@@ -299,4 +305,21 @@ test('desktop bet slip stays in its right column while the fixture scrolls', asy
   await page.evaluate(() => window.scrollTo(0, 180));
   await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
   await expect.poll(async () => Math.round((await slip.boundingBox()).y)).toBe(16);
+});
+
+test('a missing joint price is explained without marking compatible picks as a conflict', async ({ page }) => {
+  const [, registrar] = await wallet.getAddresses();
+  const offers = await client.readContract({ ...book, functionName: 'offersFor', args: [4n] });
+  const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices', args: [4n, offers] });
+  await client.waitForTransactionReceipt({ hash });
+
+  await page.goto('/#/sports/4');
+  await page.getByRole('button', { name: 'Eastgate to win 2.00' }).click();
+  await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await slip.getByRole('button', { name: 'Multiple' }).click();
+  const issue = slip.getByRole('alert').filter({ hasText: 'Combined odds are unavailable for these picks.' });
+  await expect(issue).toContainText('Eastgate vs Forest Athletic');
+  await expect(issue).not.toContainText('can’t all win');
+  await expect(slip.getByText('Potential win').locator('..').locator('dd')).toHaveText('—');
 });

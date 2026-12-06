@@ -407,6 +407,8 @@ select { padding: 0 8px; font-size: 13px; }
 .slip-stake-table span, .slip-stake-table label { color: var(--mute); }
 .slip-stake-table input { min-height: 41px; font-size: 16px; text-align: right; }
 .slip-note { color: var(--mute); }
+.joint-quote-issue { display: block; margin-bottom: 8px; }
+.joint-quote-issue strong { display: block; }
 .slip-notice a { color: var(--accent); }
 .booking-tools { display: grid; gap: 10px; margin-top: 12px; }
 .booking-tools summary { width: max-content; cursor: pointer; font-size: 13px; color: var(--accent); }
