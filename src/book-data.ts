@@ -354,14 +354,18 @@ export async function readMyTickets(account: Address, cursor: TicketCursor, view
       if (matches.length === ticketPageSize) break;
     }
   }
-  const tickets = await Promise.all(matches.map(async ticket => {
-    const [legs, size, groups] = await rpcClient.readContract({ ...contract, functionName: 'ticketDetails', args: [ticket.id], blockNumber });
+  const details = matches.length ? await rpcClient.multicall({
+    deployless: true, allowFailure: false, batchSize: 0, blockNumber,
+    contracts: matches.map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const })),
+  }) : [];
+  const tickets = matches.map((ticket, index) => {
+    const [legs, size, groups] = details[index];
     return { ...ticket, legs, size, groups };
-  }));
+  });
   const total = count - newer;
   const offset = cursor.offset + BigInt(scanned);
   const next: TicketCursor | undefined = offset < total ? { offset, total } : undefined;
-  return { count, tickets, next };
+  return { count, tickets, next, blockNumber };
 }
 
 export const gradeNames = ['Open', 'Won', 'Lost', 'Void', 'Cashed out'] as const;

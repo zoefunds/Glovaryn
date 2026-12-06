@@ -4,7 +4,7 @@ import { encodeFunctionData, isAddressEqual } from 'viem';
 import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, ticketViews, TICKET_UNITS, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
-import { readFixture, legLabel, sportSourceLink, sportsHub, type Fixture } from './sports-data';
+import { readFixtureGroup, legLabel, sportSourceLink, sportsHub, type Fixture } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { dateLabel, errorMessage } from './network';
 
@@ -42,7 +42,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     const fixtures = new Map<bigint, Fixture>();
     const registry = ids.length ? await readBookRegistry(book) : sportsHub.address;
     for (let i = 0; i < ids.length; i += 24) {
-      const rows = await Promise.all(ids.slice(i, i + 24).map(id => readFixture(id, registry)));
+      const rows = await readFixtureGroup(ids.slice(i, i + 24), registry, result.blockNumber);
       for (const fixture of rows) fixtures.set(fixture.id, fixture);
     }
     return { ...result, fixtures, sameRegistry: isAddressEqual(registry, sportsHub.address) };
