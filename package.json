@@ -12,6 +12,7 @@
   },
   "dependencies": {
     "@openzeppelin/contracts": "^5.4.0",
+    "@vercel/blob": "2.9.0",
     "@vercel/queue": "^0.11.1",
     "genlayer-js": "2.0.0-rc.1",
     "lucide-react": "^0.548.0",

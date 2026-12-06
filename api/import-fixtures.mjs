@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
 import { scheduleInPlay } from '../scripts/in-play-queue.mjs';
-import { scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep } from '../scripts/settlement-queue.mjs';
+import { recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { fixtureGroups } from '../shared/football-competitions.mjs';
 
@@ -14,12 +14,14 @@ export default async function handler(request, response) {
     return response.status(401).end();
   }
   const group = request.query.group;
-  if (!fixtureGroups.includes(group) && group !== 'settlement') return response.status(400).json({ error: 'Invalid league group.' });
+  if (!fixtureGroups.includes(group) && group !== 'settlement' && group !== 'highlights') return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
+    if (group === 'highlights') return response.status(200).json({ highlightsQueued: await recoverHighlights() });
     if (group === 'settlement') {
       await scheduleReserveSweep();
-      return response.status(200).json(await scheduleRecentFixtures());
+      const [report, highlightsQueued] = await Promise.all([scheduleRecentFixtures(), recoverHighlights()]);
+      return response.status(200).json({ ...report, highlightsQueued });
     }
     const fixtures = [];
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });

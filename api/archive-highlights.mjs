@@ -1,0 +1,12 @@
+import { archiveFixtureHighlights } from '../scripts/highlights-archive.mjs';
+import { queue, scheduleHighlights } from '../scripts/settlement-queue.mjs';
+import { hub } from '../scripts/automatic-settlement.mjs';
+import { workerDestination } from '../scripts/worker-release.mjs';
+
+export default queue.handleNodeCallback(async job => {
+  if (typeof job?.id !== 'string' || !/^[1-9]\d{0,19}$/.test(job.id)) throw new Error('Invalid fixture archive job.');
+  const destination = await workerDestination();
+  if (destination) return await scheduleHighlights(job.id, hub.address, destination);
+  const archive = await archiveFixtureHighlights(BigInt(job.id));
+  if (archive) console.log('Saved match highlights', JSON.stringify(archive));
+}, { retry: (_, metadata) => ({ afterSeconds: Math.min(1800, 60 * 2 ** Math.min(5, metadata.deliveryCount - 1)) }) });

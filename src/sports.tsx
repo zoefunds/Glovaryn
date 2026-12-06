@@ -150,7 +150,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const [retry, setRetry] = useState(0);
   const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
-  const tracker = useMatchTracker(fixture, session.now);
+  const tracker = useMatchTracker(fixture, session.now, true);
   const matchPhase = tracker.match?.state;
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
   const inPlay = inPlayWindow(fixture, session.now) && (matchPhase === undefined || matchPhase === 'in');

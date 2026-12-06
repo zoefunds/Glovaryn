@@ -6,14 +6,34 @@ import { scheduleInPlay } from './in-play-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
 import { reserveBooks } from './reserve-sweep.mjs';
+import { highlightsArchiveEnabled, missingHighlights } from './highlights-archive.mjs';
 
 export const queue = new QueueClient({ region: queueRegion });
 export const settlementTopic = 'glovaryn-fixture-settlement';
 export const pricingTopic = 'glovaryn-fixture-prices';
 export const reserveTopic = 'glovaryn-reserve-sweep';
+export const highlightsTopic = 'glovaryn-match-highlights';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
 const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
 const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
+
+export async function scheduleHighlights(id, registry, destination = queue) {
+  if (!highlightsArchiveEnabled() || registry.toLowerCase() !== hub.address.toLowerCase()) return;
+  await destination.send(highlightsTopic, { id }, { idempotencyKey: `highlights-${hub.address}-${id}`,
+    retentionSeconds: settlementWindow });
+}
+
+export async function recoverHighlights() {
+  const ids = await missingHighlights();
+  for (let i = 0; i < ids.length; i += 48) {
+    const results = await queue.sendBatch(highlightsTopic, ids.slice(i, i + 48).map(id => ({
+      payload: { id }, idempotencyKey: `highlights-recovery-${hub.address}-${id}-${Math.floor(Date.now() / 86400000)}`,
+      retentionSeconds: settlementWindow,
+    })));
+    if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected a highlight archive job.');
+  }
+  return ids.length;
+}
 
 export async function scheduleReserveSweep(registry) {
   if (!process.env.RESERVE_SWEEP_KEY) return;

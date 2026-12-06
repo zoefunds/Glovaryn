@@ -30,6 +30,10 @@
     "api/release-losses.mjs": {
       "maxDuration": 60,
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-reserve-sweep", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+    },
+    "api/archive-highlights.mjs": {
+      "maxDuration": 60,
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-match-highlights", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     }
   },
   "crons": [

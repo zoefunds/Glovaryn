@@ -1,4 +1,6 @@
 import leagues from '../shared/leagues.json' with { type: 'json' };
+import { fetchHighlights } from '../scripts/match-highlights.mjs';
+import { readHighlightsArchive } from '../scripts/highlights-archive.mjs';
 
 const supportedLeagues = new Set(leagues.map(league => league.slug));
 
@@ -7,22 +9,21 @@ export default async function handler(request, response) {
     response.setHeader('Allow', 'GET');
     return response.status(405).end();
   }
-  const { league, event } = request.query;
-  if (!supportedLeagues.has(league) || typeof event !== 'string' || !/^[0-9]{1,20}$/.test(event)) {
+  const { league, event, day } = request.query;
+  if (!supportedLeagues.has(league) || typeof event !== 'string' || !/^[0-9]{1,20}$/.test(event) ||
+      (day !== undefined && (typeof day !== 'string' || !/^\d{8}$/.test(day)))) {
     return response.status(400).json({ error: 'Invalid fixture.' });
   }
 
   try {
-    const upstream = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${league}/summary?event=${event}`, {
-      signal: AbortSignal.timeout(5000), headers: { accept: 'application/json' },
-    });
-    if (!upstream.ok) throw new Error('Upstream feed unavailable.');
-    const { header, keyEvents } = await upstream.json();
-    if (String(header?.id) !== event || header?.league?.slug !== league || header.competitions?.length !== 1) {
-      throw new Error('Upstream fixture identity differs.');
+    const archived = day && await readHighlightsArchive(day, league, event).catch(() => undefined);
+    if (archived) {
+      response.setHeader('Cache-Control', 'public, max-age=1800, s-maxage=86400');
+      return response.status(200).json(archived);
     }
+    const highlights = await fetchHighlights(league, event, day ? 240 : 24);
     response.setHeader('Cache-Control', 'public, max-age=0, s-maxage=20');
-    return response.status(200).json({ header, keyEvents: Array.isArray(keyEvents) ? keyEvents.slice(-24) : [] });
+    return response.status(200).json(highlights);
   } catch {
     return response.status(502).json({ error: 'Match feed temporarily unavailable.' });
   }

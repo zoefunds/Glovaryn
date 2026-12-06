@@ -80,7 +80,7 @@ export async function processSettlement(id, job) {
   const elapsed = Number(block.timestamp - fixture.kickoff);
   if (fixture.result || elapsed >= settlementWindow) {
     await applyFundedLegacyPools(contract, id);
-    return fixture.result === 1 ? { certified: true, hub: contract.address } : undefined;
+    return fixture.result ? { certified: fixture.result, hub: contract.address } : undefined;
   }
   if (elapsed < adjudicationDelay) return { delay: adjudicationDelay - elapsed, hub: contract.address };
   const delay = scoreCheckInterval(elapsed);
@@ -122,5 +122,5 @@ export async function processSettlement(id, job) {
   console.log('Confirmed LitVM certification', JSON.stringify({ ...proof, transaction: certification.transactionHash,
     block: String(certification.blockNumber) }));
   await applyFundedLegacyPools(contract, id);
-  return result === 1 ? { certified: true, hub: contract.address } : undefined;
+  return { certified: result, hub: contract.address };
 }

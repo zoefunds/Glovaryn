@@ -18,6 +18,12 @@ The worker groups certifications into one reserve sweep per sportsbook per minut
 
 Each Vercel deployment publishes its own worker ID in the production build. Before a queued job calls a feed, LitVM or Studio Next, it checks the ID served by the canonical Glovaryn URL. A replaced worker sends its job to the current deployment. The receiving queue deduplicates the fixture or time slot, and a pending settlement handoff carries its GenLayer transaction hash. The daily recovery job also seeds pending work. Keep Vercel system environment variables enabled so the same worker ID is available at build time and runtime.
 
+## Match highlights
+
+Match pages get compact play events through the cached match feed. A reported pair of ball positions is drawn as a replay. Player markers depict schematic movement. The commentary rail lets users revisit individual plays and remains available on completed fixture pages.
+
+After certification, a Vercel queue saves one compressed highlight snapshot per fixture in the project's private Blob store, with no expiry. A daily recovery pass queues recent completed matches that are missing an archive. Completed fixture pages request the saved snapshot first and use the provider's feed while an archive is pending. The server uses `BLOB_READ_WRITE_TOKEN` from the project's linked store.
+
 Glovaryn's recovery job recreates pending settlement and price jobs from the fixture registries. Settlement receipts and tickets refer to the contracts and fixture identifiers recorded when created.
 
 ## Competition coverage

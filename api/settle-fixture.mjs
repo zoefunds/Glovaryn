@@ -1,5 +1,5 @@
 import { processSettlement, settlementWindow } from '../scripts/automatic-settlement.mjs';
-import { handOffSettlement, queue, scheduleReserveSweep, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffSettlement, queue, scheduleHighlights, scheduleReserveSweep, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
 export default queue.handleNodeCallback(async (job, metadata) => {
@@ -11,7 +11,10 @@ export default queue.handleNodeCallback(async (job, metadata) => {
     if (destination || metadata.topicName !== settlementTopic) return await handOffSettlement(job, destination ?? queue);
     const next = await processSettlement(BigInt(job.id), job);
     if (!next) return;
-    if (next.certified) return await scheduleReserveSweep(next.hub);
+    if (next.certified) {
+      await Promise.all([scheduleHighlights(job.id, next.hub), next.certified === 1 ? scheduleReserveSweep(next.hub) : undefined]);
+      return;
+    }
     const step = job.step + 1;
     const payload = { id: job.id, step, hub: next.hub, ...(next.hash ? { hash: next.hash, address: next.address } : {}) };
     await queue.send(settlementTopic, payload, {

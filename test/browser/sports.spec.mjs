@@ -477,9 +477,10 @@ test('tracker keeps a late live match out of settlement and distinguishes an aba
       studioReads += 1;
       await route.fulfill({ json: { jsonrpc: '2.0', id: route.request().postDataJSON().id, result: bytesToHex(studioAbi.calldata.encode('')) } });
     });
-    await page.route('**/match-feed/eng.1/10002', route =>
+    await page.route('**/match-feed/eng.1/10002*', route =>
       route.fulfill({
         json: {
+          archived: new URL(route.request().url()).searchParams.has('day'),
           header: { id: '10002', league: { slug: 'eng.1' }, competitions: [{
             status: { type: status },
             competitors: [
@@ -487,8 +488,12 @@ test('tracker keeps a late live match out of settlement and distinguishes an aba
               { homeAway: 'away', team: { id: '104' }, score: '0' },
             ],
           }] },
-          keyEvents: [{ id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
-            team: { id: '103' }, fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 }],
+          keyEvents: [
+            { id: '6', type: { text: 'Substitution' }, clock: { displayValue: "6'" },
+              team: { id: '104' }, players: ['Riley King', 'Alex Jones'] },
+            { id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
+              team: { id: '103' }, players: ['Sam Taylor'], fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 },
+          ],
         },
       }));
     await page.goto('/sports/2');
@@ -497,6 +502,20 @@ test('tracker keeps a late live match out of settlement and distinguishes an aba
     await expect(tracker).toContainText('1 : 0');
     await expect(tracker).toContainText('Goal');
     await expect(tracker.locator('.incident-origin')).toHaveAttribute('style', /left: 88%;/);
+    await expect(tracker.locator('.pitch-player')).toHaveCount(3);
+    await expect(tracker.locator('.incident-motion')).toHaveCount(1);
+    const highlights = page.getByRole('complementary', { name: 'Match highlights' });
+    await expect(highlights).toContainText('Sam Taylor scores for Westport.');
+    const [pitchBox, highlightsBox] = await Promise.all([tracker.boundingBox(), highlights.boundingBox()]);
+    expect(highlightsBox.x).toBeGreaterThanOrEqual(pitchBox.x + pitchBox.width);
+    await highlights.getByRole('button', { name: /Substitution/ }).click();
+    await expect(tracker).toContainText('Schematic movement');
+    await expect(tracker.locator('.incident-motion')).toHaveCount(0);
+    await highlights.getByRole('button', { name: 'Latest' }).click();
+    await expect(tracker.locator('.incident-motion')).toHaveCount(1);
+    await page.setViewportSize({ width: 390, height: 844 });
+    const [mobilePitch, mobileHighlights] = await Promise.all([tracker.boundingBox(), highlights.boundingBox()]);
+    expect(mobileHighlights.y).toBeGreaterThanOrEqual(mobilePitch.y + mobilePitch.height);
     const settlement = page.getByRole('region', { name: 'Settlement' });
     await expect(settlement).toContainText('Awaiting full time');
     expect(studioReads).toBe(0);
@@ -518,6 +537,17 @@ test('tracker keeps a late live match out of settlement and distinguishes an aba
     await expect(tracker).toContainText('Full time');
     await expect(settlement).toContainText('Checking full-time result');
     await expect.poll(() => studioReads).toBe(2);
+
+    const [, , signer] = await wallet.getAddresses();
+    const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [2n] });
+    const hash = await wallet.writeContract({ ...hub, account: signer, functionName: 'certifyFixture',
+      args: [2n, rules, 1, 1, 0, keccak256(stringToHex('archived highlights'))] });
+    await client.waitForTransactionReceipt({ hash });
+    await client.request({ method: 'evm_increaseTime', params: [5 * 86400] });
+    await client.request({ method: 'evm_mine', params: [] });
+    await page.reload();
+    await expect(tracker).toContainText('Saved highlights');
+    await expect(highlights).toContainText('Sam Taylor scores for Westport.');
   } finally {
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }

@@ -493,22 +493,59 @@ select { padding: 0 8px; font-size: 13px; }
 .pitch-score { color: var(--accent); display: grid; align-content: center; gap: 5px; background: #0e211ce6; padding: 9px 12px; border: 1px solid #456858; border-radius: 8px; min-width: 62px; }
 .pitch-score strong { font: 500 clamp(14px, 2.1vw, 25px) var(--mono); white-space: nowrap; }
 .pitch-score span, .pitch-empty { color: var(--mute); font: 10px var(--mono); white-space: nowrap; }
-.incident-plot { position: absolute; inset: 9% 5%; pointer-events: none; }
+.incident-plot { position: absolute; z-index: 1; inset: 9% 5%; pointer-events: none; }
 .incident-origin, .incident-target { position: absolute; width: 10px; height: 10px; border-radius: 50%; transform: translate(-50%,-50%); background: #b7f9cc; box-shadow: 0 0 16px #9df7b6; }
 .incident-target { animation: incident 1.5s ease-out 2; }
-.incident-plot.away i { background: #dad9ff; box-shadow: 0 0 16px #a7a1f9; }
+.incident-plot.away :is(.incident-origin, .incident-target) { background: #dad9ff; box-shadow: 0 0 16px #a7a1f9; }
 @keyframes incident { 50% { box-shadow: 0 0 0 14px #a2eabd28, 0 0 20px #84d2ad; } }
 .incident-caption { position: absolute; z-index: 3; bottom: 8px; display: flex; justify-content: center; align-items: center; max-width: calc(100% - 20px); gap: 7px; padding: 5px 8px; background:#0d211fee; border: 1px solid #456858; border-radius: 5px; font-size: 11px; }
 .incident-caption span { color: var(--accent); font: 10px var(--mono); }
 .incident-caption strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.incident-motion { position: absolute; left: var(--end-x); top: var(--end-y); transform: translate(-50%,-50%); width: 6px; height: 6px; background: #eef9ee; border-radius: 50%; animation: trace-event 1.35s ease-out 1 both; }
+.incident-motion { position: absolute; z-index: 2; left: var(--end-x); top: var(--end-y); transform: translate(-50%,-50%); width: 9px; height: 9px; background: #fff; box-shadow: 0 0 10px #dad9ff; border: 1px solid #182822; border-radius: 50%; animation: trace-event .95s .24s ease-out both; }
 @keyframes trace-event {
   0% { left: var(--start-x); top: var(--start-y); opacity: 0; }
   15% { opacity: 1; }
   80%, 100% { left: var(--end-x); top: var(--end-y); }
-  100% { opacity: 0; }
+  100% { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .incident-motion { display: none; } }
+.live-match-layout { container-type: inline-size; }
+.live-match-grid { display: grid; gap: 14px; }
+.pitch-stage.has-commentary { width: 100%; gap: 14px; padding: 12px 14px 8px; align-content: stretch; }
+.has-commentary .pitch-scoreboard { width: 100%; align-self: start; }
+.has-commentary .pitch-club { grid-template-columns: auto minmax(0, 1fr); align-items: center; }
+.has-commentary .pitch-club:last-child { grid-template-columns: minmax(0, 1fr) auto; }
+.has-commentary .pitch-club:last-child .team-mark { grid-column: 2; grid-row: 1; }
+.has-commentary .pitch-club:last-child strong { grid-column: 1; grid-row: 1; }
+.has-commentary .pitch-club strong { font-size: clamp(12px, 2vw, 18px); }
+.has-commentary .pitch-score { padding: 6px 9px; }
+.pitch-play-surface { position: relative; isolation: isolate; width: 100%; min-height: 180px; aspect-ratio: 1.9; background: #152f25; border: 1px solid #36574a; border-radius: 8px; }
+.pitch-play-surface .pitch-art { background: repeating-linear-gradient(90deg, #b5f7c209 0 12.5%, transparent 12.5% 25%); }
+.pitch-play-surface .incident-caption { bottom: -2px; left: 50%; transform: translateX(-50%); }
+.pitch-replay-source { position: absolute; z-index: 2; top: 3px; left: 8px; color: var(--mute); font: 9px var(--mono); }
+.pitch-player { position: absolute; left: var(--end-x); top: var(--end-y); transform: translate(-50%,-50%); display: grid; place-items: center; width: 14px; height: 14px; border: 1px solid #f0fff4b8; border-radius: 50%; background: #55ab83; box-shadow: 0 2px 8px #050b08a0; animation: player-run .72s ease-out both; }
+.pitch-player.defender, .incident-plot.away .pitch-player { background: #9e9bea; }
+.incident-plot.away .pitch-player.defender { background: #55ab83; }
+.pitch-player.actor { z-index: 1; width: 23px; height: 23px; background: #b7f9cc; color: #10231c; font: 700 9px var(--mono); }
+.incident-plot.away .pitch-player.actor { background: #dad9ff; }
+@keyframes player-run { from { left: var(--start-x); top: var(--start-y); } to { left: var(--end-x); top: var(--end-y); } }
+.match-commentary { padding: 16px; min-width: 0; }
+.match-commentary-heading { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 10px; }
+.match-commentary-heading h2 { margin: 0; font-size: 18px; }
+.match-commentary-list { margin: 0; padding: 0; list-style: none; max-height: 255px; overflow: auto; overscroll-behavior: contain; }
+.match-commentary-list li { border-top: 1px solid var(--line); }
+.match-commentary-list li > :is(button, div) { display: grid; grid-template-columns: 3.6em minmax(0, 1fr) auto; gap: 8px; align-items: start; width: 100%; padding: 8px; font-size: 12px; text-align: left; }
+.match-commentary-list button { background: transparent; border: 0; cursor: pointer; color: inherit; }
+.match-commentary-list button:hover, .match-commentary-list button[aria-pressed="true"] { background: #b7f9cc12; }
+.match-commentary-list time, .highlight-replay { color: var(--accent); font: 11px var(--mono); white-space: nowrap; }
+.match-commentary-list li[data-side="away"] time { color: #dad9ff; }
+.match-commentary-list li[data-kind="goal"] strong { color: var(--accent); }
+.match-commentary-list small { display: block; margin-top: 3px; color: var(--mute); line-height: 1.35; overflow-wrap: anywhere; }
+@container (min-width: 680px) {
+  .live-match-grid { grid-template-columns: minmax(0, 1.65fr) minmax(0, 1fr); }
+  .match-commentary { display: flex; flex-direction: column; min-height: 0; }
+  .match-commentary-list { flex: 1; max-height: 300px; }
+}
+@media (prefers-reduced-motion: reduce) { .incident-motion, .incident-target, .pitch-player { animation: none; } }
 
 .slip-pick small > small { display: inline; font-size: 1em; margin: 0; }
 .page-main { min-width: 0; }
