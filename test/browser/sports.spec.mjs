@@ -15,14 +15,16 @@ const old = { address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', abi: artifa
 const token = { address: '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0', abi: artifact('ReserveZUSD').abi };
 const book = { address: '0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9', abi: artifact('Sportsbook').abi };
 
-async function connectTestWallet(page, account) {
+async function connectTestWallet(page, account, submitted = () => {}) {
   let connected = false;
   await page.exposeFunction('localWalletRequest', async ({ method, params }) => {
     if (method === 'eth_requestAccounts') connected = true;
     if (method === 'eth_accounts' || method === 'eth_requestAccounts') return connected ? [account] : [];
     if (method === 'eth_chainId') return '0x1159';
     if (method === 'eth_sendTransaction' && params?.[0]?.from?.toLowerCase() === account.toLowerCase()) {
-      return client.request({ method, params });
+      const hash = await client.request({ method, params });
+      submitted(hash);
+      return hash;
     }
     throw new Error(`Unsupported local wallet request: ${method}`);
   });
@@ -30,6 +32,70 @@ async function connectTestWallet(page, account) {
     window.ethereum = { request: input => window.localWalletRequest(input), on() {}, removeListener() {} };
   });
 }
+
+test('a submitted claim stays pending during receipt timeouts and resumes after reload', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const bettor = (await wallet.getAddresses())[9];
+  try {
+    const submitted = [];
+    let reads = 0;
+    await connectTestWallet(page, bettor, hash => submitted.push(hash));
+    await page.clock.install();
+    const hideReceipt = async route => {
+      if (route.request().method() === 'POST') {
+        const request = route.request().postDataJSON();
+        if (request.method === 'eth_getTransactionReceipt' && request.params[0] === submitted[0]) {
+          reads++;
+          return route.fulfill({ json: { jsonrpc: '2.0', id: request.id, result: null } });
+        }
+      }
+      await route.continue();
+    };
+    await page.route(rpc + '/', hideReceipt);
+    await page.goto('/faucet');
+    await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+    const claim = page.getByRole('button', { name: 'Claim 1,000 zUSDC' });
+    await claim.click();
+    await expect.poll(() => reads).toBeGreaterThan(0);
+    await page.clock.fastForward(23_000);
+    await expect(page.locator('.toast')).toContainText('Confirmation is taking longer than usual.');
+    await expect(claim).toBeDisabled();
+    await page.unroute(rpc + '/', hideReceipt);
+    await page.reload();
+    await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+    await expect(page.locator('.toast').getByRole('link', { name: 'View transaction' })).toHaveAttribute('href', new RegExp(submitted[0] + '$'));
+    expect(submitted).toHaveLength(1);
+    expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(1_000_000_000n);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
+test('a wallet cancellation is never reported as a successful claim', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const bettor = (await wallet.getAddresses())[9];
+  try {
+    const submitted = Promise.withResolvers();
+    await connectTestWallet(page, bettor, submitted.resolve);
+    await page.goto('/faucet');
+    await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+    await client.request({ method: 'evm_setAutomine', params: [false] });
+    await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
+    const original = await client.getTransaction({ hash: await submitted.promise });
+    await expect(page.locator('.toast')).toContainText('Waiting for confirmation');
+    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('glovaryn-submitted-4441')).nonce)).toBe(original.nonce);
+    const cancellation = await wallet.sendTransaction({ account: bettor, to: bettor, nonce: original.nonce, value: 0n,
+      maxFeePerGas: 100_000_000_000n, maxPriorityFeePerGas: 10_000_000_000n });
+    await client.request({ method: 'evm_mine', params: [] });
+    expect((await client.getTransactionReceipt({ hash: cancellation })).status).toBe('success');
+    await expect(page.locator('.toast')).toContainText('The wallet replaced or cancelled this request.', { timeout: 15000 });
+    await expect(page.locator('.toast').getByRole('link', { name: 'View transaction' })).toHaveAttribute('href', new RegExp(cancellation + '$'));
+    expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(0n);
+  } finally {
+    await client.request({ method: 'evm_setAutomine', params: [true] });
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
 
 test('the current deployment rejects an earlier booking and starts with an empty slip', async ({ page }) => {
   await page.addInitScript(() => localStorage.setItem('glovaryn-odds-slip-v1', JSON.stringify([{

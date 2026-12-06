@@ -1,11 +1,11 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
 import { ArrowRight, CircleAlert, CircleCheck, Droplets, ExternalLink, LoaderCircle, Wallet, X } from 'lucide-react';
-import { encodeFunctionData, formatUnits, type Hash } from 'viem';
+import { encodeFunctionData, formatUnits } from 'viem';
 import { useChainTime, useQuery, useWallet } from './hooks';
 import * as net from './network';
 import { readBalance, readTokenFunds, readPortfolio, studioExplorer } from './data';
-import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session, type Send } from './ui';
+import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
 import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
@@ -13,9 +13,8 @@ import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
 import { bookHistoryPath, bookKinds, earlierSportsbook, inPlaySportsbook, sportsbook, type BookKind } from './book-data';
 import { currentPath, restoreLegacyPath, watchNavigation } from './routes';
+import { useTransactions } from './transactions';
 import './style.css';
-
-type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
 
 function Brand() {
   return <a className="brand" href="/" aria-label="Glovaryn home"><BrandMark /><span>Glovaryn</span></a>;
@@ -32,47 +31,17 @@ function App() {
   }), [setOpen]);
   const { wallet, provider, connect, error } = useWallet();
   const { estimated: now, confirmed } = useChainTime();
-  const [refresh, setRefresh] = useState(0);
-  const balance = useQuery(`balance-${wallet.account}`, () => readBalance(wallet.account), refresh, 15000);
-  const [tx, setTx] = useState<Tx>();
   const [walletError, setWalletError] = useState('');
-  const transactionInFlight = useRef(false);
-  const busy = tx?.phase === 'signature' || tx?.phase === 'pending';
   const account = wallet.account;
   const ready = account !== undefined && wallet.chainId === net.chain.id;
+  const { tx, busy, refresh, send, close } = useTransactions(provider, account, ready);
+  const balance = useQuery(`balance-${account}`, () => readBalance(account), refresh, 15000);
   const walletAction = async () => {
     setWalletError('');
     if (!provider || !account) return connect();
     if (!ready) {
       try { await net.switchNetwork(provider); }
       catch (cause) { setWalletError(net.errorMessage(cause)); }
-    }
-  };
-  const send: Send = async (label, target, data) => {
-    if (!provider || !account || !ready || transactionInFlight.current) return false;
-    transactionInFlight.current = true;
-    let hash: Hash | undefined;
-    setTx({ label, phase: 'signature' });
-    try {
-      const client = net.createWallet(provider);
-      const [selectedChain, available] = await Promise.all([client.getChainId(), client.getAddresses()]);
-      if (selectedChain !== net.chain.id || !available.some(address => address.toLowerCase() === account.toLowerCase())) {
-        throw new Error('The wallet or network changed. Reconnect and try again.');
-      }
-      await net.rpcClient.call({ account, to: target, data });
-      hash = await client.sendTransaction({ account, to: target, data });
-      setTx({ label, phase: 'pending', hash });
-      const receipt = await net.rpcClient.waitForTransactionReceipt({ hash, timeout: 120000 });
-      if (receipt.status !== 'success') throw new Error('The transaction reverted on LitVM.');
-      setTx({ label, phase: 'confirmed', hash });
-      setRefresh(value => value + 1);
-      return true;
-    } catch (cause) {
-      setTx({ label, phase: 'error', hash, message: net.errorMessage(cause) });
-      setRefresh(value => value + 1);
-      return false;
-    } finally {
-      transactionInFlight.current = false;
     }
   };
   const session: Session = {
@@ -110,10 +79,11 @@ function App() {
     <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{previousBook && <a href={`${net.explorer}/address/${previousBook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}
-      <div><strong>{tx.label}</strong><p>{tx.phase === 'signature' ? 'Review the request in your wallet.' : tx.phase === 'pending' ? 'Submitted to LitVM. Waiting for confirmation.' : tx.phase === 'confirmed' ? 'Confirmed on LitVM.' : tx.message}</p>
+      <div><strong>{tx.label}</strong><p>{tx.message ?? (tx.phase === 'signature' ? 'Review the request in your wallet.' :
+        tx.phase === 'pending' ? 'Submitted to LitVM. Waiting for confirmation.' : 'Confirmed on LitVM.')}</p>
         {tx.hash && <a href={`${net.explorer}/tx/${tx.hash}`} target="_blank" rel="noreferrer">View transaction <ExternalLink size={12} /></a>}
       </div>
-      {!busy && <button className="icon-button" aria-label="Close notification" onClick={() => setTx(undefined)}><X size={18} /></button>}
+      {!busy && <button className="icon-button" aria-label="Close notification" onClick={close}><X size={18} /></button>}
     </aside>}
   </>;
 }
