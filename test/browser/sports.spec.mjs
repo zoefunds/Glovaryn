@@ -305,6 +305,10 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await expect(slip).toHaveCount(0);
   const group = page.locator('.history-group').filter({ hasText: 'Harbor FC vs Northbridge' });
   await expect(group.locator('.book-history-entry')).toHaveCount(3);
+  const lost = group.locator('.book-history-entry').filter({ hasText: 'Under 2.5 goals' });
+  await expect(lost.getByText('Lost', { exact: true })).toBeVisible();
+  await expect(lost.getByText('Payout', { exact: true }).locator('..').locator('dd')).toHaveText('0 zUSDC');
+  await expect(lost.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
   const first = page.locator('.book-history-entry').filter({ hasText: 'Under 4.5 goals' });
   await first.getByRole('button', { name: 'Receive payout' }).click();
   await expect(first.getByText('Paid')).toBeVisible();

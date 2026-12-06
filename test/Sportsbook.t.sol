@@ -105,6 +105,31 @@ contract SportsbookTest {
         book.withdrawReserve(701e6);
     }
 
+    function testLosingHundredZUSDCStakeHasZeroPayoutAndIncreasesFreeReserve() public {
+        LossSettlement keeper = new LossSettlement();
+        uint256 initialReserve = book.freeReserve();
+        uint256 initialPlayerBalance = token.balanceOf(PLAYER);
+        Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
+        selection[0] = Sportsbook.Leg(1, 100, 2e6);
+        vm.prank(PLAYER);
+        book.placeSingles(selection, 100e6, false);
+        require(book.freeReserve() == initialReserve - 100e6 && book.reserved() == 200e6);
+
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 0, 1);
+        (Sportsbook.Grade grade, uint256 payout) = book.currentGrade(1);
+        require(grade == Sportsbook.Grade.Lost && payout == 0);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = 1;
+        keeper.release(book, ids);
+        (, grade,,, payout) = book.bets(1);
+        require(grade == Sportsbook.Grade.Lost && payout == 0);
+        require(token.balanceOf(PLAYER) == initialPlayerBalance - 100e6);
+        require(book.freeReserve() == initialReserve + 100e6 && book.reserved() == 0);
+        keeper.release(book, ids);
+        require(book.freeReserve() == initialReserve + 100e6);
+    }
+
     function testBatchReleasesLossesAcrossWalletsAndLeavesOtherTicketsClaimable() public {
         LossSettlement keeper = new LossSettlement();
         Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
