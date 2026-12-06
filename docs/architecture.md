@@ -91,3 +91,13 @@ To stage an expanded stack, set `SPORTS_DEPLOYMENT_RECORD` and `STUDIO_DEPLOYMEN
 For matches decided in extra time or a shootout, the resolver verifies the summary's period data against the full event score and grades the first two periods. If the scoreboard provides periods for either club, both feeds must agree on that club's individual period counts. Incomplete or conflicting breakdowns keep adjudication pending. When the scoreboard omits periods, it still corroborates the event, competitors, official score, final phase and any shootout scores. [Glovaryn resolver](../deployments/football-studio.json)
 
 The earlier 40-competition resolver finalized Barrow vs Kidderminster Harriers as 2–2 in regulation after a 3–3 extra-time score and a shootout. The earlier staged sportsbook published 41 pre-match offers for Colombe vs Simba SC. [Studio Next cup verification](https://explorer-studio-dev.genlayer.com/tx/0x73786b83b6a3a48cac8fa13510c1b1fedcbe1bd0a778a9d9ac8620c25c2e1ebc) · [LiteForge price publication](https://explorer.testnet.liteforge.zeeve.net/tx/0x082ac505c4d83ab1157e5c6cdbf40c70e3aa6fbd65ed9421a3c27288b2c419fd)
+
+The current staged contract matched every offer on the public sportsbook for these five fixtures on December 6, 2026. The checks also confirmed that in-play quotes were closed at the time of comparison. [Glovaryn staged sportsbook](../deployments/sportsbook-in-play.json)
+
+| Fixture | Matching offers | LiteForge publication |
+| --- | ---: | --- |
+| Heerenveen vs Cambuur | 52 | [Fixture 1](https://explorer.testnet.liteforge.zeeve.net/tx/0xd6d61b3ce4f3222450b936c1e05b67970b3dab13c4cd42c6ccbbabe9cfe15c31) |
+| Burnley vs Preston | 49 | [Fixture 2](https://explorer.testnet.liteforge.zeeve.net/tx/0xf35d12f9f9129101bb5a003c2ef6346a683b7097bdc01d6afb84b129948acebd) |
+| Ajax vs FC Utrecht | 51 | [Fixture 3](https://explorer.testnet.liteforge.zeeve.net/tx/0xfc65cac4f35436af6c3586fc3d32e5255e43596cbc1461acb2824eb52f2d40df) |
+| Go Ahead Eagles vs FC Twente | 50 | [Fixture 4](https://explorer.testnet.liteforge.zeeve.net/tx/0x48f47b82a7b23f286081f095fd7e614978cfe34c9cce4313754c920266ec38c9) |
+| Estrela vs Gil Vicente | 47 | [Fixture 5](https://explorer.testnet.liteforge.zeeve.net/tx/0x58c960c2c2bef06cf6023995997dd372c13d791a3ee9910a2fe035bf79f32f3a) |
