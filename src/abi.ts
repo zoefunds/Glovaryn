@@ -2247,6 +2247,22 @@ export const SportsbookAbi = [
   },
   {
     "type": "error",
+    "name": "DuplicateMarket",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "marketGroup",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ]
+  },
+  {
+    "type": "error",
     "name": "InsufficientReserve",
     "inputs": [
       {

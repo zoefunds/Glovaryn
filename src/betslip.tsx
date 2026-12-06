@@ -2,7 +2,7 @@ import { createContext, useContext, useState, type ReactNode } from 'react';
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData } from 'viem';
 import { useQuery } from './hooks';
-import { combinedOdds, decimalOdds, exactReturn, legFrom, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MIN_STAKE, selectionKey, sportsbook, verifySlip, type Selection } from './book-data';
+import { combinedOdds, decimalOdds, exactReturn, legFrom, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MIN_STAKE, selectionKey, selectionMarket, sportsbook, verifySlip, type Selection } from './book-data';
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
@@ -21,13 +21,14 @@ function storedPicks(): Selection[] {
   try {
     const raw: unknown = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
     if (!Array.isArray(raw)) return [];
-    return raw.filter(pick =>
+    const picks = raw.filter(pick =>
       pick && /^[1-9]\d{0,18}$/.test(pick.fixtureId) && typeof pick.fixtureId === 'string' &&
       Number.isSafeInteger(pick.selection) && pick.selection > 0 && pick.selection < 1000 &&
       Number.isSafeInteger(pick.price) && pick.price >= 1_010_000 && pick.price <= 100_000_000 &&
       typeof pick.label === 'string' && pick.label.length <= 160 && typeof pick.match === 'string' &&
       pick.match.length <= 160 && Number.isSafeInteger(pick.kickoff),
-    ).slice(0, MAX_LEGS) as Selection[];
+    ) as Selection[];
+    return [...new Map(picks.map(pick => [selectionMarket(pick), pick])).values()].slice(0, MAX_LEGS);
   } catch { return []; }
 }
 
@@ -48,11 +49,17 @@ export function SlipProvider({ children }: { children: ReactNode }) {
       remove(key);
       return;
     }
-    if (picks.length >= MAX_LEGS) {
-      setOpen(true);
-      return;
+    const group = selectionMarket(pick);
+    const replacement = picks.findIndex(old => selectionMarket(old) === group);
+    if (replacement >= 0) {
+      change(picks.map((old, i) => i === replacement ? pick : old));
+    } else {
+      if (picks.length >= MAX_LEGS) {
+        setOpen(true);
+        return;
+      }
+      change([...picks, pick]);
     }
-    change([...picks, pick]);
     if (window.matchMedia('(min-width: 1000px)').matches) setOpen(true);
   }
   return <context.Provider value={{ picks, open, setOpen, toggle, remove, change }}>{children}</context.Provider>;
@@ -142,7 +149,11 @@ export function BookSlip({ session }: { session: Session }) {
     }
   }
 
-  if (!open) return null;
+  if (!open) {
+    return picks.length > 0 ? <button className="primary mobile-slip-launcher" aria-label="Open bet slip from bottom" onClick={() => setOpen(true)}>
+      <Layers3 size={16} /> Bet slip <b>{picks.length}</b>
+    </button> : null;
+  }
   return <aside className="panel site-slip" id="site-slip" aria-label="Bet slip">
     <div className="ticket-top"><div className="section-label"><BrandMark /> Bet slip</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
     {notice && <p className="slip-notice" role="status">{notice} <a href="#/portfolio">My bets</a></p>}

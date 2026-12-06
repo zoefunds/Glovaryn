@@ -70,6 +70,7 @@ export function errorMessage(error: unknown) {
     FaucetCoolingDown: 'The faucet is cooling down for this wallet.',
     MarketClosed: 'The staking or offer creation window has closed.',
     InvalidSelection: 'Choose compatible selections from distinct groups.',
+    DuplicateMarket: 'Choose one outcome per market in this slip.',
     AlreadyExists: 'This selection already has a betting pool. Open its existing ticket.',
     InvalidRules: 'This offer is outside the supported rules.',
     NothingToRedeem: 'This wallet has no remaining payout for that market.',

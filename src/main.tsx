@@ -92,7 +92,7 @@ function App() {
           : <button className="wallet-button" onClick={walletAction}><Wallet size={15} /><span>{account ? 'Switch to LitVM' : 'Connect wallet'}</span></button>}
       </div>
     </div></header>
-    <main className="shell">
+    <div className="shell page-layout"><main className="page-main">
       {(walletError || error) && <ErrorBox>{walletError || error}</ErrorBox>}
       {balance.error && account ? <ErrorBox>{net.errorMessage(balance.error)}</ErrorBox> : null}
       {route === '/' ? <SportsBoard session={session} />
@@ -101,7 +101,7 @@ function App() {
         : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
-    <BookSlip session={session} />
+    <BookSlip session={session} /></div>
     <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${sportsbook.address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a><a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}

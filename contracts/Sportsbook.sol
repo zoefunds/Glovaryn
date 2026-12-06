@@ -58,6 +58,7 @@ contract Sportsbook is ReentrancyGuard {
     error InvalidFixture();
     error InvalidOffer();
     error InvalidSlip();
+    error DuplicateMarket(uint64 fixtureId, uint16 marketGroup);
     error StakeOutOfRange();
     error PriceChanged(uint64 fixtureId, uint16 selection);
     error MarketClosed(uint64 fixtureId);
@@ -157,6 +158,7 @@ contract Sportsbook is ReentrancyGuard {
         _validateStake(share);
         if (remainder != 0) _validateStake(share + 1);
 
+        _checkDistinctMarkets(legs);
         uint256 totalPayout;
         for (uint256 i; i < count; ++i) {
             uint128 stake = share + (i < remainder ? 1 : 0);
@@ -242,6 +244,19 @@ contract Sportsbook is ReentrancyGuard {
         _openFixture(leg.fixtureId);
         if (leg.price < MIN_PRICE || price[leg.fixtureId][leg.selection] != leg.price) {
             revert PriceChanged(leg.fixtureId, leg.selection);
+        }
+    }
+
+    function _checkDistinctMarkets(Leg[] calldata legs) private pure {
+        uint256[] memory keys = new uint256[](legs.length);
+        for (uint256 i; i < legs.length; ++i) {
+            Leg calldata leg = legs[i];
+            uint16 group = FootballRules.selectionMarket(leg.selection);
+            uint256 key = (uint256(leg.fixtureId) << 16) | group;
+            for (uint256 j; j < i; ++j) {
+                if (keys[j] == key) revert DuplicateMarket(leg.fixtureId, group);
+            }
+            keys[i] = key;
         }
     }
 

@@ -104,6 +104,22 @@ contract SportsbookTest {
         book.withdrawReserve(701e6);
     }
 
+    function testSinglesRejectOpposingOutcomesInTheSameMarket() public {
+        Sportsbook.Leg[] memory selected = new Sportsbook.Leg[](2);
+        selected[0] = Sportsbook.Leg(1, 100, 2e6);
+        selected[1] = Sportsbook.Leg(1, 101, 3_200_000);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.DuplicateMarket.selector, uint64(1), uint16(100)));
+        vm.prank(PLAYER);
+        book.placeSingles(selected, 10e6, true);
+
+        selected[0] = Sportsbook.Leg(1, 203, 1_900_000);
+        selected[1] = Sportsbook.Leg(1, 213, 2_440_000);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.DuplicateMarket.selector, uint64(1), uint16(203)));
+        vm.prank(PLAYER);
+        book.placeSingles(selected, 10e6, true);
+        require(book.betCount() == 0 && token.balanceOf(PLAYER) == 1000e6);
+    }
+
     function testNoPublishOrStakeAfterMarketCloseAndTimeoutVoids() public {
         Sportsbook.Leg[] memory selected = _multiple();
         vm.prank(PLAYER);
@@ -131,11 +147,13 @@ contract SportsbookTest {
     }
 
     function _prices(uint64 id, uint32 home) private {
-        Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](4);
+        Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](6);
         offers[0] = Sportsbook.Offer(100, home);
-        offers[1] = Sportsbook.Offer(204, 2_150_000);
-        offers[2] = Sportsbook.Offer(213, 2_440_000);
-        offers[3] = Sportsbook.Offer(215, 1_230_000);
+        offers[1] = Sportsbook.Offer(101, 3_200_000);
+        offers[2] = Sportsbook.Offer(203, 1_900_000);
+        offers[3] = Sportsbook.Offer(204, 2_150_000);
+        offers[4] = Sportsbook.Offer(213, 2_440_000);
+        offers[5] = Sportsbook.Offer(215, 1_230_000);
         vm.prank(REGISTRAR);
         book.publishPrices(id, offers);
     }

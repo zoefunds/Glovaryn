@@ -38,6 +38,12 @@ library FootballRules {
         return _valid(leg / 100, leg % 100);
     }
 
+    function selectionMarket(uint16 leg) internal pure returns (uint16) {
+        uint16 family = leg / 100;
+        if (family == 2 || family == 6 || family == 7) return family * 100 + leg % 10;
+        return family * 100;
+    }
+
     function winsSingle(uint16 leg, uint8 home, uint8 away) internal pure returns (bool) {
         return _winsLeg(leg, home, away);
     }

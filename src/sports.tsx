@@ -122,12 +122,14 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     if (offer.fixtureId !== fixture.id) throw new Error('This legacy pool belongs to a different match.');
     return offer;
   }, session.refresh, selected !== undefined ? 18000 : 0);
-  const groups = new Map<number, { selection: number; price: number }[]>();
+  const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
   (offers.data ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
-    const group = groups.get(family) ?? [];
-    group.push(offer);
-    groups.set(family, group);
+    const line = family === 2 || family === 6 || family === 7 ? offer.selection % 10 - 0.5 : undefined;
+    const key = family * 100 + (line === undefined ? 0 : line + 0.5);
+    const group = groups.get(key) ?? { family, line, prices: [] };
+    group.prices.push(offer);
+    groups.set(key, group);
   });
   const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals' };
   return <div className="workspace">
@@ -147,15 +149,15 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
           {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
           {!offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
           {offers.data && !groups.size && <p className="muted">There are no published odds for this match.</p>}
-          {[...groups].map(([family, group]) => <div key={family} className="offer-group">
-            <h3>{titles[family] ?? 'Other markets'}</h3><div className="offer-choices odds-choices">{group.map(({ selection, price }) => {
+          {[...groups].sort(([first], [next]) => first - next).map(([key, group]) => <div key={key} className="offer-group">
+            <h3>{titles[group.family] ?? 'Other markets'}{group.line !== undefined ? ` · ${group.line}` : ''}</h3><div className="offer-choices odds-choices">{group.prices.map(({ selection, price }) => {
               const pick = pickedOffer(fixture, selection, price);
               const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
               return <button className={active ? 'offer-choice chosen' : 'offer-choice'} aria-pressed={active} disabled={!upcoming || !!offers.error}
                 key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
           </div>)}
-          {groups.has(2) && <p className="muted">Z-Market prices alternate goal lines using the listed total as its reference.</p>}
+          {[...groups.values()].some(group => group.family === 2) && <p className="muted">Z-Market prices alternate goal lines using the listed total as its reference.</p>}
         </section>
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />

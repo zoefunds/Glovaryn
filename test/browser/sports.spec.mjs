@@ -36,10 +36,17 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
   await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeDisabled();
   await page.goto('/#/sports/1');
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await page.getByRole('button', { name: 'Harbor FC to win 2.00' }).click();
+  await page.getByRole('button', { name: 'Draw 3.20' }).click();
+  await expect(slip.getByRole('button', { name: 'Remove Draw' })).toBeVisible();
+  await expect(slip.getByRole('button', { name: 'Remove Harbor FC to win' })).toHaveCount(0);
+  await slip.getByRole('button', { name: 'Remove all' }).click();
+  await page.getByRole('button', { name: 'Over 2.5 goals 1.90' }).click();
   await page.getByRole('button', { name: 'Under 4.5 goals 1.23' }).click();
   await page.getByRole('button', { name: 'Over 3.5 goals 2.15' }).click();
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
-  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await expect(slip.getByRole('button', { name: 'Remove Over 2.5 goals' })).toHaveCount(0);
   await expect(slip.getByRole('button', { name: 'Singles' })).toHaveAttribute('aria-pressed', 'true');
   await expect(slip.getByRole('button', { name: 'Multiple' })).toBeDisabled();
 
@@ -78,7 +85,7 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   const first = page.locator('.book-history-entry').filter({ hasText: 'Under 4.5 goals' });
   await first.getByRole('button', { name: 'Receive payout' }).click();
   await expect(first.getByText('Paid')).toBeVisible();
-  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(941_000_000n);
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(940_999_999n);
 });
 
 test('mobile slip remembers picks across fixtures and shows a 4.00 Multiple', async ({ page }) => {
@@ -123,4 +130,18 @@ test('live tracker depicts reported marker locations and score', async ({ page }
   await expect(tracker).toContainText('1 : 0');
   await expect(tracker).toContainText('Goal');
   await expect(tracker.locator('.incident-origin')).toHaveAttribute('style', /left: 88%;/);
+});
+
+test('desktop bet slip stays in its right column while the fixture scrolls', async ({ page }) => {
+  await page.setViewportSize({ width: 1366, height: 700 });
+  await page.goto('/#/sports/3');
+  await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await expect(slip).toHaveCSS('position', 'sticky');
+  const main = await page.locator('main').boundingBox();
+  const before = await slip.boundingBox();
+  expect(before.x).toBeGreaterThanOrEqual(main.x + main.width);
+  await page.evaluate(() => window.scrollTo(0, 180));
+  await expect.poll(() => page.evaluate(() => window.scrollY)).toBeGreaterThan(120);
+  await expect.poll(async () => Math.round((await slip.boundingBox()).y)).toBe(16);
 });

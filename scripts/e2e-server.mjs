@@ -39,6 +39,7 @@ const offers = [
   { selection: 100, price: 2_000_000 },
   { selection: 101, price: 3_200_000 },
   { selection: 102, price: 3_750_000 },
+  { selection: 203, price: 1_900_000 },
   { selection: 204, price: 2_150_000 },
   { selection: 213, price: 2_440_000 },
   { selection: 215, price: 1_230_000 },

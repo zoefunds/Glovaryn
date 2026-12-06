@@ -28,6 +28,12 @@ export function selectionKey(selection: Pick<Selection, 'fixtureId' | 'selection
   return `${selection.fixtureId}/${selection.selection}`;
 }
 
+export function selectionMarket(selection: Pick<Selection, 'fixtureId' | 'selection'>) {
+  const family = Math.floor(selection.selection / 100);
+  const group = family === 2 || family === 6 || family === 7 ? family * 100 + selection.selection % 10 : family * 100;
+  return `${selection.fixtureId}/${group}`;
+}
+
 export function decimalOdds(price: number | bigint) {
   const scaled = BigInt(price);
   const whole = scaled / ONE;

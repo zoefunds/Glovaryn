@@ -1,8 +1,8 @@
 # Z-Market
 
-[Open Z-Market on Vercel](https://playzmarket.vercel.app).
-
 Z-Market is a testnet football sportsbook for fixed-odds Singles and Multiples across matches. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
+
+[Open Z-Market](https://z--market.vercel.app/)
 
 ## Deployed contracts
 
@@ -10,7 +10,7 @@ Z-Market is a testnet football sportsbook for fixed-odds Singles and Multiples a
 | --- | --- | --- |
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0x76128b04627b80d8e556568cc7fa7cb0eaf035fe](https://explorer.testnet.liteforge.zeeve.net/address/0x76128b04627b80d8e556568cc7fa7cb0eaf035fe) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0xd9ed7d01fefc1740cb5244c713c15c518a1c198d](https://explorer.testnet.liteforge.zeeve.net/address/0xd9ed7d01fefc1740cb5244c713c15c518a1c198d) |
-| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x260dd5edd4f798c70f7dc6fa51f3f630b7ff05b3](https://explorer.testnet.liteforge.zeeve.net/address/0x260dd5edd4f798c70f7dc6fa51f3f630b7ff05b3) |
+| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x4d1275686bb974830f397d43bb8ae435aad5a805](https://explorer.testnet.liteforge.zeeve.net/address/0x4d1275686bb974830f397d43bb8ae435aad5a805) |
 | FootballResolver | GenLayer Studio Next preview, 61997 | [0xDc4F3528bcD1972e367A1D0fcd48372d55B7528c](https://explorer-studio-dev.genlayer.com/address/0xDc4F3528bcD1972e367A1D0fcd48372d55B7528c) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -32,7 +32,7 @@ The frontend defaults to the deployed addresses. Copy `.env.example` to `.env.lo
 
 Ten configured domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). Tap a listed price to add the selection to a persistent slip. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples lock one stake and one accepted price per fixture. Bets close five minutes before kickoff.
 
-Public pre-match odds supply the listed result and goal totals where available. Z-Market models alternate goal lines from the listed goal total. The scheduled importer lists only complete prices. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void leg has a multiplier of 1.00 in a Multiple. Current same-match selections are separate Singles. The match tracker uses reported score, clock, incidents and any event coordinates available in the live feed.
+Public pre-match odds supply the listed result and goal totals where available. Z-Market models alternate goal lines from the listed goal total. The scheduled importer lists only complete prices. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void leg has a multiplier of 1.00 in a Multiple. Same-match selections from different markets can be placed as separate Singles. A slip accepts one outcome per market and treats different goal lines as separate markets. The match tracker uses reported score, clock, incidents and any event coordinates available in the live feed.
 
 ## Deployment and operation
 
