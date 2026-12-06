@@ -11,6 +11,7 @@ Z-Market is a testnet football sportsbook for fixed-odds Singles, Multiples and 
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7](https://explorer.testnet.liteforge.zeeve.net/address/0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0x228f7432092937b5df560bf919bed525a5ea7918](https://explorer.testnet.liteforge.zeeve.net/address/0x228f7432092937b5df560bf919bed525a5ea7918) |
 | Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x7a99d36e3f1b305d29813f465da493e483f92241](https://explorer.testnet.liteforge.zeeve.net/address/0x7a99d36e3f1b305d29813f465da493e483f92241) |
+| In-play Sportsbook (staged) | LitVM LiteForge, 4441 | [0x9ebf0c1ca2aed8160a6d237808cc04c0e8479ebc](https://explorer.testnet.liteforge.zeeve.net/address/0x9ebf0c1ca2aed8160a6d237808cc04c0e8479ebc) |
 | FootballResolver | GenLayer Studio Next preview, 61997 | [0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02](https://explorer-studio-dev.genlayer.com/address/0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -51,6 +52,8 @@ My bets offers full and partial pre-match Cashout for eligible Singles and cross
 To run on Vercel Hobby for personal testnet use, configure the production-only secrets `REGISTRAR_KEY`, `SETTLEMENT_KEY`, `STUDIO_OPERATOR_KEY`, and a random `CRON_SECRET` of at least 16 characters. Deploy with `vercel --prod`. Fixture jobs run at 02:00 and 04:00 Africa/Lagos. A recovery job runs at 06:00 and queues recently registered fixtures. Vercel may start each cron during its scheduled hour. Individual settlement checks use delayed Vercel Queue messages. The first check runs 90 minutes after kickoff and retries roughly every minute near full time. A separate queue job checks Studio finality and relays the score. Keep the dedicated operator accounts funded with testnet gas. GitHub Actions are optional and unused.
 
 Upcoming fixtures also get price checks one hour and 15 minutes before kickoff. The recovery job can check nearby fixtures immediately. The worker confirms the source fixture identity and publishes only changed, usable pre-match prices. An incomplete feed leaves the current offers available. A confirmed schedule change or early start suspends the offers. Prices remain locked for accepted tickets, and eligible Cashout quotes use the latest published odds.
+
+The in-play worker runs in read-only audit mode. The staged contract uses the same fixture registry and zUSDC. In-play staking opens after the live feed is verified and a reserve is funded.
 
 ### Tests and trust model
 
