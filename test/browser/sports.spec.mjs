@@ -292,7 +292,8 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
   await expect(ticket).toContainText('Already cashed out');
   await ticket.getByRole('button', { name: 'Edit bet' }).click();
   await expect(slip).toContainText('Edit ticket');
-  await page.goto('/sports/3');
+  await page.getByRole('link', { name: 'Milltown vs River Rovers markets' }).click();
+  await expect(page).toHaveURL(/\/sports\/3$/);
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
   await expect(slip).toContainText('Cashout credit');
   await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
