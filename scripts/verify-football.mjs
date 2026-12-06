@@ -1,25 +1,37 @@
-import { readFileSync } from 'node:fs';
-import { isSuccessful } from 'genlayer-js';
+import assert from 'node:assert/strict';
 import { TransactionHashVariant } from 'genlayer-js/types';
+import { isHash } from 'viem';
+import registry from '../deployments/sports.json' with { type: 'json' };
+import deployment from '../deployments/football-studio.json' with { type: 'json' };
+import { submitResolution, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
-if (!process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY for the isolated historical smoke test.');
-const record = name => JSON.parse(readFileSync(new URL(`../deployments/${name}.json`, import.meta.url)));
-const client = await studio(process.env.DEPLOY_KEY);
-const address = record('football-studio').resolver.address;
-// Reserved synthetic fixture ID only. Score and identity are from a real historical match.
-const args = [record('sports').market.address, (2n ** 256n) - 1n, 0, 401879214n, 1796500800n, 337, 382];
-const call = { address, functionName: 'resolve', args };
-const estimate = await client.estimateTransactionFeesForWrite(call);
-const hash = await client.writeContract({ ...call, fees: { distribution: estimate.distribution, feeValue: estimate.feeValue } });
-console.log('Historical football verification submitted', hash);
-const receipt = await client.waitForFinalization({ hash, retries: 240, interval: 3000 });
-if (!isSuccessful(receipt)) throw new Error(`Historical football adjudication failed: ${receipt.statusName} / ${receipt.txExecutionResultName}`);
-const view = { address, transactionHashVariant: TransactionHashVariant.LATEST_FINAL };
-const evidence = await client.readContract({ ...view, functionName: 'score', args });
-const combo = await client.readContract({ ...view, functionName: 'decision', args: [...args, [101, 212, 300]] });
-const decided = await client.readContract({ ...view, functionName: 'decision', args: [...args, [101, 213, 300]] });
-if (evidence !== '1796500800|1|1|1' || Number(combo) !== 2 || Number(decided) !== 1) {
-  throw new Error(`Unexpected football evidence or combo evaluation: ${evidence}, ${combo}, ${decided}`);
+const options = process.argv.slice(2);
+const cup = options[0] === '--cup';
+const [existingHash, extra] = cup ? options.slice(1) : options;
+if (extra || (existingHash && !isHash(existingHash))) {
+  throw new Error('Usage: node scripts/verify-football.mjs [--cup] [Studio transaction hash]');
 }
-console.log('Verified regulation score and two three-leg decisions.', evidence, hash);
+if (!existingHash && !process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY to submit a historical verification.');
+const client = await studio(existingHash ? undefined : process.env.DEPLOY_KEY);
+const address = deployment.resolver.address;
+const view = { address, transactionHashVariant: TransactionHashVariant.LATEST_FINAL };
+const match = cup ? [13, 401933791n, 1796500800n, 642, 319] : [0, 401879214n, 1796500800n, 337, 382];
+// A reserved fixture ID keeps this evidence separate from tickets. Both matches are real.
+const args = [registry.market.address, (2n ** 256n) - 1n, ...match];
+let hash = existingHash;
+if (!hash) {
+  if (await client.readContract({ ...view, functionName: 'score', args })) {
+    throw new Error('This match already has a decision. Pass its Studio transaction hash to verify it.');
+  }
+  hash = await submitResolution(client, address, args);
+  console.log('Historical football verification submitted', hash);
+}
+const receipt = existingHash ? await client.getTransaction({ hash })
+  : await client.waitForFinalization({ hash, retries: 240, interval: 3000, fullTransaction: true });
+const result = await verifiedScore(client, address, args, receipt);
+assert.deepEqual(result, cup ? [1, 2, 2] : [1, 1, 1]);
+const selections = cup ? [[101], [100], [203, 300]] : [[101, 212, 300], [101, 213, 300]];
+const decisions = await Promise.all(selections.map(legs => client.readContract({ ...view, functionName: 'decision', args: [...args, legs] })));
+assert.deepEqual(decisions.map(Number), cup ? [1, 2, 1] : [2, 1]);
+console.log(JSON.stringify({ hash, finalization: receipt.statusName, regulation: result.slice(1), decisions: decisions.map(Number) }, null, 2));

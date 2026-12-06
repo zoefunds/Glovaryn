@@ -90,7 +90,9 @@ To stage an expanded stack, set `SPORTS_DEPLOYMENT_RECORD` and `STUDIO_DEPLOYMEN
 
 For matches decided in extra time or a shootout, the resolver verifies the summary's period data against the full event score and grades the first two periods. If the scoreboard provides periods for either club, both feeds must agree on that club's individual period counts. Incomplete or conflicting breakdowns keep adjudication pending. When the scoreboard omits periods, it still corroborates the event, competitors, official score, final phase and any shootout scores. [Glovaryn resolver](../deployments/football-studio.json)
 
-The earlier 40-competition resolver finalized Barrow vs Kidderminster Harriers as 2–2 in regulation after a 3–3 extra-time score and a shootout. The earlier staged sportsbook published 41 pre-match offers for Colombe vs Simba SC. [Studio Next cup verification](https://explorer-studio-dev.genlayer.com/tx/0x73786b83b6a3a48cac8fa13510c1b1fedcbe1bd0a778a9d9ac8620c25c2e1ebc) · [LiteForge price publication](https://explorer.testnet.liteforge.zeeve.net/tx/0x082ac505c4d83ab1157e5c6cdbf40c70e3aa6fbd65ed9421a3c27288b2c419fd)
+Glovaryn's current resolver finalized Barrow vs Kidderminster Harriers as 2–2 in regulation after a 3–3 extra-time score and a shootout. The finalized score grades a draw as a win, a home win selection as a loss, and Over 2.5 goals combined with Both teams to score as a win. [Studio Next cup verification](https://explorer-studio-dev.genlayer.com/tx/0xd22d9632205670b5c589cb75a9919211b222b0712a662273b972f03ad3d07d16)
+
+Run `node scripts/verify-football.mjs --cup 0xd22d9632205670b5c589cb75a9919211b222b0712a662273b972f03ad3d07d16` to verify the finalized transaction, fixture identity, stored regulation score, and selection decisions on Studio Next. This check uses a reserved fixture ID and requires no keys.
 
 The current staged contract matched every offer on the public sportsbook for these five fixtures on December 6, 2026. The checks also confirmed that in-play quotes were closed at the time of comparison. [Glovaryn staged sportsbook](../deployments/sportsbook-in-play.json)
 

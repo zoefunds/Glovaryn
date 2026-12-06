@@ -59,7 +59,7 @@ The in-play worker runs in read-only audit mode. The staged contract uses the sa
 
 ### Tests and trust model
 
-`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
+`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. The architecture notes include a read-only check for the finalized Studio cup result. Submitting a new historical check requires a funded Studio account and must occur within seven days of kickoff.
 
 See the [public testnet settlement trace](docs/testnet-settlement-trace.md) for the reserve funding, real tickets, and instructions to verify the receipts.
 
