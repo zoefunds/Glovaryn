@@ -10,6 +10,7 @@ import sportsbook from '../deployments/sportsbook.json' with { type: 'json' };
 import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import lossSettlement from '../deployments/loss-settlement.json' with { type: 'json' };
 import winClaims from '../deployments/win-claims.json' with { type: 'json' };
+import multiBookWinClaims from '../deployments/multi-book-win-claims.json' with { type: 'json' };
 import halfTimeResults from '../deployments/half-time-results.json' with { type: 'json' };
 import periodPrices from '../deployments/period-prices.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
@@ -53,7 +54,7 @@ async function verifyLitVM(name, { address, tx, block, verifiedBuild }, construc
 
 const litvmChainId = await publicClient.getChainId();
 assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId,
-  winClaims.chainId, halfTimeResults.chainId, periodPrices.chainId, periodBook.chainId].every(id => id === litvmChainId));
+  winClaims.chainId, multiBookWinClaims.chainId, halfTimeResults.chainId, periodPrices.chainId, periodBook.chainId].every(id => id === litvmChainId));
 assert.ok([registry.currency, sportsbook.currency, live.currency].every(address => isAddressEqual(address, token.address)));
 assert.ok([sportsbook.registry, live.registry].every(address => isAddressEqual(address, registry.market.address)));
 const litvm = [
@@ -72,6 +73,7 @@ for (const [name, book] of [['Sportsbook', sportsbook], ['LiveSportsbook', live]
 }
 litvm.push(await verifyLitVM('LossSettlement', lossSettlement, [], { MAX_BATCH: 16n }));
 litvm.push(await verifyLitVM('WinClaims', winClaims, [], {}));
+litvm.push(await verifyLitVM('MultiBookWinClaims', multiBookWinClaims, [], {}));
 assert.ok(isAddressEqual(halfTimeResults.registry, registry.market.address));
 litvm.push(await verifyLitVM('HalfTimeResults', halfTimeResults, [halfTimeResults.registry], { sports: halfTimeResults.registry }));
 assert.ok(isAddressEqual(periodBook.registry, registry.market.address) && isAddressEqual(periodBook.currency, token.address));

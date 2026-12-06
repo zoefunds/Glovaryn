@@ -3,7 +3,7 @@ import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
 import periodDeployment from '../deployments/sportsbook-period.json';
-import winClaimsDeployment from '../deployments/win-claims.json';
+import winClaimsDeployment from '../deployments/multi-book-win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { rpcClient } from './network';
 
@@ -225,18 +225,16 @@ export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typ
   return { picks, mode, size: size || undefined };
 }
 
-const winClaimsAddress = import.meta.env.VITE_WIN_CLAIMS || winClaimsDeployment.address;
+const winClaimsAddress = import.meta.env.VITE_MULTI_BOOK_WIN_CLAIMS || winClaimsDeployment.address;
 if (!isAddress(winClaimsAddress)) throw new Error('Invalid win claims contract address.');
 export const winClaims = { address: winClaimsAddress, abi: parseAbi([
   'function winningTickets(address sportsbook, address bettor, uint256 offset, uint256 limit) view returns (uint256 total, uint256[] wins, uint256 count)',
-  'function claimWins(address sportsbook, uint256[] ids) returns (uint256 claimed)',
+  'function claimAcrossBooks((address sportsbook,uint256[] ids)[] books) returns (uint256 claimed)',
   'error NoClaimableWins()',
 ]) } as const;
 
-export async function readWinningTickets(account: Address, kind: BookKind) {
-  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+async function readWinningTickets(account: Address, address: Address, blockNumber: bigint) {
   const pageSize = 8n;
-  const address = bookFor(kind).address;
   const read = (offset: bigint) => rpcClient.readContract({ ...winClaims, functionName: 'winningTickets',
     args: [address, account, offset, pageSize], blockNumber });
   const [total, first, count] = await read(0n);
@@ -250,6 +248,17 @@ export async function readWinningTickets(account: Address, kind: BookKind) {
     for (const [, ids, found] of await Promise.all(requests)) wins.push(...ids.slice(0, Number(found)));
   }
   return wins;
+}
+
+export async function readWinningBooks(account: Address) {
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const books = [];
+  for (const kind of bookKinds) {
+    const sportsbook = bookFor(kind).address;
+    const ids = await readWinningTickets(account, sportsbook, blockNumber);
+    if (ids.length) books.push({ sportsbook, ids });
+  }
+  return books;
 }
 
 export function decimalOdds(price: number | bigint) {

@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, Copy } from 'lucide-react';
 import { encodeFunctionData, isAddressEqual } from 'viem';
-import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningTickets, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
+import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixtureGroup, legLabel, matchPath, sportSourceLink, sportsHub, type Fixture } from './sports-data';
@@ -38,13 +38,41 @@ function CopyTicketBooking({ code }: { code: string }) {
 
 export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: BookKind }) {
   const [book, setBook] = useState(initialBook);
-  return <>
+  const [findingWins, setFindingWins] = useState(false);
+  const [claimMessage, setClaimMessage] = useState('');
+  const { session, account } = props;
+
+  async function claimWins() {
+    setClaimMessage('');
+    setFindingWins(true);
+    try {
+      const books = await readWinningBooks(account);
+      if (!books.length) {
+        setClaimMessage('No wins are ready to claim.');
+        return;
+      }
+      await session.send('Claim all wins', winClaims.address, encodeFunctionData({ abi: winClaims.abi,
+        functionName: 'claimAcrossBooks', args: [books] }));
+    } catch (error) {
+      setClaimMessage(errorMessage(error));
+    } finally {
+      setFindingWins(false);
+    }
+  }
+
+  return <section className="book-history">
+    <div className="section-heading"><h2>Bet history</h2>
+      <button className="primary" type="button" disabled={!session.ready || session.busy || findingWins} onClick={claimWins}>
+        {findingWins && !session.busy ? 'Checking wins' : 'Claim all wins'} <ArrowUpRight size={15} />
+      </button>
+    </div>
+    {claimMessage && <p role="status" className="muted">{claimMessage}</p>}
     {bookKinds.length > 1 && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
       {bookKinds.map(kind => <button type="button" className={kind === book ? 'selected' : ''} key={kind} aria-pressed={kind === book}
         onClick={() => setBook(kind)}>{bookLabel[kind]}</button>)}
     </div>}
     <BookHistory key={book} {...props} book={book} />
-  </>;
+  </section>;
 }
 
 function BookHistory({ session, account, book }: Props & { book: BookKind }) {
@@ -53,8 +81,6 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   const [cursors, setCursors] = useState<TicketCursor[]>([firstPage]);
   const [cashoutId, setCashoutId] = useState<bigint>();
   const [retry, setRetry] = useState(0);
-  const [findingWins, setFindingWins] = useState(false);
-  const [claimMessage, setClaimMessage] = useState('');
   const cursor = cursors[cursors.length - 1];
   const query = useQuery(`fixed-tickets-${book}-${account}-${view}-${cursor.offset}-${cursor.total}`, async () => {
     const result = await readMyTickets(account, cursor, view, book);
@@ -70,23 +96,6 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   const refund = (id: bigint) => session.send('Claim refund', contract.address,
     encodeFunctionData({ abi: contract.abi, functionName: 'settle', args: [id] }));
 
-  async function claimWins() {
-    setClaimMessage('');
-    setFindingWins(true);
-    try {
-      const wins = await readWinningTickets(account, book);
-      if (!wins.length) {
-        setClaimMessage('No wins are ready to claim.');
-        return;
-      }
-      await session.send('Claim all wins', winClaims.address, encodeFunctionData({ abi: winClaims.abi,
-        functionName: 'claimWins', args: [contract.address, wins] }));
-    } catch (error) {
-      setClaimMessage(errorMessage(error));
-    } finally {
-      setFindingWins(false);
-    }
-  }
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
   for (const ticket of data?.tickets ?? []) {
@@ -104,13 +113,8 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     setCursors(pages);
   }
 
-  return <section className="book-history"><div className="section-heading"><h2>Bet history</h2>
-    {claimable > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></span>}
-    {data && data.count > 0n && <button className="primary" type="button" disabled={!session.ready || session.busy || findingWins} onClick={claimWins}>
-      {findingWins && !session.busy ? 'Checking wins' : 'Claim all wins'} <ArrowUpRight size={15} />
-    </button>}
-  </div>
-    {claimMessage && <p role="status" className="muted">{claimMessage}</p>}
+  return <>
+    {claimable > 0n && <p className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></p>}
     <div className="filter-tabs ticket-views" role="group" aria-label="Bet history status">
       {ticketViews.map(item => <button type="button" key={item} className={view === item ? 'selected' : ''} aria-pressed={view === item}
         onClick={() => { setView(item); navigate([firstPage]); }}>{item}</button>)}
@@ -164,5 +168,5 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
         {data.tickets.length ? 'Next' : 'Continue search'}
       </button>
     </div>}
-  </section>;
+  </>;
 }

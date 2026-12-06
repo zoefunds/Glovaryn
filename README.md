@@ -39,7 +39,7 @@ Tap a price to add a selection. Singles default to one total stake split over al
 
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet. The fixture registry address identifies each booking and saved slip so a fresh deployment starts with a clean slate.
 
-Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the selected sportsbook's entire ticket history and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.
+Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the wallet's current and earlier sportsbook histories and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.
 
 Public pre-match odds supply the listed results and goal totals where available. Glovaryn models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
 

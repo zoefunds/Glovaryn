@@ -21,6 +21,11 @@ contract WinClaims {
     }
 
     function claimWins(Sportsbook sportsbook, uint256[] calldata ids) external returns (uint256 claimed) {
+        claimed = _claimBook(sportsbook, ids);
+        if (claimed == 0) revert NoClaimableWins();
+    }
+
+    function _claimBook(Sportsbook sportsbook, uint256[] calldata ids) internal returns (uint256 claimed) {
         for (uint256 i; i < ids.length; ++i) {
             uint256 id = ids[i];
             (address bettor, Sportsbook.Grade stored,,,) = sportsbook.bets(id);
@@ -29,7 +34,6 @@ contract WinClaims {
                 ++claimed;
             }
         }
-        if (claimed == 0) revert NoClaimableWins();
     }
 
     function _hasWin(Sportsbook sportsbook, uint256 id) private view returns (bool) {

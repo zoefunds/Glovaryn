@@ -874,7 +874,8 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
       observedAt: (await client.getBlock()).timestamp, state, observation, baseline: { home: 1400, away: 1100 } })).toBe('published');
   }
   await postPrice(1800);
-  await connectTestWallet(page, bettor);
+  const submitted = [];
+  await connectTestWallet(page, bettor, hash => submitted.push(hash));
   const unified = 'http://127.0.0.1:15174';
   await page.goto(`${unified}/sports/${upcoming}`);
   await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
@@ -947,13 +948,20 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   const laterRules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [upcoming] });
   await send(hub, signer, 'certifyFixture', [upcoming, laterRules, 1, 1, 0, keccak256(stringToHex('pre-match UI payout'))]);
   await page.getByRole('button', { name: 'Claimable', exact: true }).click();
+  const countBeforeClaim = submitted.length;
   await page.getByRole('button', { name: 'Claim all wins' }).click();
   await page.getByRole('button', { name: 'Settled', exact: true }).click();
   await expect(page.locator('.book-history-entry')).toContainText('Paid');
   expect(await client.readContract({ ...live, functionName: 'reserved' })).toBe(0n);
   await page.getByRole('button', { name: 'Earlier tickets' }).click();
-  await page.getByRole('button', { name: 'Claim all wins' }).click();
   await expect(page.locator('.book-history-entry')).toContainText('Paid');
+  expect(submitted.length).toBe(countBeforeClaim + 1);
+  const { logs } = await client.getTransactionReceipt({ hash: submitted.at(-1) });
+  const settlements = parseEventLogs({ abi: book.abi, eventName: 'BetSettled', logs });
+  expect(settlements.map(log => log.address.toLowerCase()).sort()).toEqual([book.address.toLowerCase(), live.address.toLowerCase()].sort());
+  await page.getByRole('button', { name: 'Claim all wins' }).click();
+  await expect(page.getByText('No wins are ready to claim.')).toBeVisible();
+  expect(submitted.length).toBe(countBeforeClaim + 1);
 });
 
 test('fixtures show the verified crests when ESPN has no image', async ({ page }) => {

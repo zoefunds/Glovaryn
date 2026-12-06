@@ -2,14 +2,18 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { isAddressEqual, isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = process.env.WIN_CLAIMS_DEPLOYMENT_RECORD || new URL('../deployments/win-claims.json', import.meta.url);
-if (existsSync(output)) throw new Error('WinClaims is already recorded.');
+const options = process.argv.slice(2);
+const multiBook = options[0] === '--multi-book';
+const [resumeHash, extra] = multiBook ? options.slice(1) : options;
+if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');
+const recordName = multiBook ? 'multi-book-win-claims.json' : 'win-claims.json';
+const output = process.env.WIN_CLAIMS_DEPLOYMENT_RECORD || new URL(`../deployments/${recordName}`, import.meta.url);
+if (existsSync(output)) throw new Error('The win claims contract is already recorded.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge network.');
 const wallet = walletFor('DEPLOY_KEY');
-const { bytecode, deployedBytecode } = artifact('WinClaims');
+const { bytecode, deployedBytecode } = artifact(multiBook ? 'MultiBookWinClaims' : 'WinClaims');
 const data = bytecode.object;
-let hash = process.argv[2];
-if (hash && !isHash(hash)) throw new Error('Pass a deployment transaction hash to resume.');
+let hash = resumeHash;
 if (!hash) {
   const signed = await wallet.signTransaction(await wallet.prepareTransactionRequest({ data }));
   hash = keccak256(signed);
