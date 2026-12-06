@@ -38,6 +38,7 @@ const book = await deploy('Sportsbook', [hub.address, token.address, registrar, 
 const liveBook = await deploy('LiveSportsbook', [hub.address, token.address, livePublisher, owner]);
 const expandedHub = await deploy('SportsHub', [old.address, signer, registrar]);
 const expandedBook = await deploy('LiveSportsbook', [expandedHub.address, token.address, livePublisher, owner]);
+const winClaims = await deploy('WinClaims', []);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -69,7 +70,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
   const migrated = registry.address === expandedHub.address;
   const server = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'], {
     stdio: 'inherit',
-    env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address,
+    env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_WIN_CLAIMS: winClaims.address,
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
       VITE_EARLIER_SPORTSBOOK: migrated ? book.address : '', VITE_PREMATCH_HISTORY: '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
   });

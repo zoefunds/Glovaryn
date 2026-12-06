@@ -9,6 +9,7 @@ import registry from '../deployments/sports.json' with { type: 'json' };
 import sportsbook from '../deployments/sportsbook.json' with { type: 'json' };
 import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import lossSettlement from '../deployments/loss-settlement.json' with { type: 'json' };
+import winClaims from '../deployments/win-claims.json' with { type: 'json' };
 import resolver from '../deployments/football-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { artifact, chain, publicClient } from './litvm.mjs';
@@ -38,7 +39,7 @@ async function verifyLitVM(name, { address, tx, block }, constructorArgs, settin
 }
 
 const litvmChainId = await publicClient.getChainId();
-assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId].every(id => id === litvmChainId));
+assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId, winClaims.chainId].every(id => id === litvmChainId));
 assert.ok([registry.currency, sportsbook.currency, live.currency].every(address => isAddressEqual(address, token.address)));
 assert.ok([sportsbook.registry, live.registry].every(address => isAddressEqual(address, registry.market.address)));
 const litvm = [
@@ -56,6 +57,7 @@ for (const [name, book] of [['Sportsbook', sportsbook], ['LiveSportsbook', live]
   }));
 }
 litvm.push(await verifyLitVM('LossSettlement', lossSettlement, [], { MAX_BATCH: 16n }));
+litvm.push(await verifyLitVM('WinClaims', winClaims, [], {}));
 
 const client = await studio();
 assert.equal(resolver.chainId, 61997);

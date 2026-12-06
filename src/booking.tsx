@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight } from 'lucide-react';
-import { activeBook, decimalOdds, groupByFixture, parseBooking, readMarketOffers, selectionKey, type BookKind, type PickId, type Selection } from './book-data';
+import { activeBook, decimalOdds, groupByFixture, parseBooking, parseTicketBooking, readMarketOffers, readTicketBooking, selectionKey, type BookKind, type PickId, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
 import { rpcClient } from './network';
@@ -32,9 +32,15 @@ export async function readBookedSelections(picks: PickId[], book: BookKind, edit
 
 export function BookingPage({ code, session }: { code: string; session: Session }) {
   const slip = useSlip();
-  const draft = parseBooking(code);
   const [retry, setRetry] = useState(0);
-  const booking = useQuery(`booking-${code}`, () => draft ? readBookedSelections(draft.picks, activeBook) : Promise.resolve([]), retry, draft?.picks.some(pick => pick.live) ? 8000 : 0);
+  const reference = parseTicketBooking(code);
+  const ticket = useQuery(`booking-ticket-${code}`, async () => reference ? await readTicketBooking(reference) ?? null : null, retry);
+  const draft = parseBooking(code) ?? ticket.data;
+  const booking = useQuery(`booking-${code}-${Boolean(draft)}`, async () => {
+    if (!draft) return [];
+    const block = reference && activeBook === 'live' ? await rpcClient.getBlock() : undefined;
+    return readBookedSelections(draft.picks, activeBook, block && Number(block.timestamp));
+  }, retry, draft && (reference && activeBook === 'live' || draft.picks.some(pick => pick.live)) ? 8000 : 0);
   const picks = booking.data?.filter(pick => session.now < pick.until) ?? [];
   const unavailable = (draft?.picks.length ?? 0) - picks.length;
   const size = draft?.size;
@@ -42,8 +48,9 @@ export function BookingPage({ code, session }: { code: string; session: Session 
 
   return <section className="utility">
     <div className="page-intro"><h1>Booked slip</h1><p>Review current odds before adding these selections to your slip.</p></div>
-    {!draft ? <Empty title="Invalid booking code"><a href="/">Browse fixtures</a></Empty>
-      : booking.error ? <ErrorBox>Couldn’t load this booking. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox>
+    {ticket.error || booking.error ? <ErrorBox>Couldn’t load this booking. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox>
+      : reference && ticket.data === undefined ? <Loading count={1} />
+      : !draft ? <Empty title="Invalid booking code"><a href="/">Browse fixtures</a></Empty>
       : !booking.data ? <Loading count={1} />
       : picks.length === 0 ? <Empty title="These selections are closed"><a href="/">Browse open fixtures</a></Empty>
       : <div className="panel form-panel">

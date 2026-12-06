@@ -5,6 +5,7 @@ import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
 import {SportsHub} from "../contracts/SportsHub.sol";
 import {Sportsbook} from "../contracts/Sportsbook.sol";
 import {LossSettlement} from "../contracts/LossSettlement.sol";
+import {WinClaims} from "../contracts/WinClaims.sol";
 import {ZUSD} from "../contracts/ZUSD.sol";
 
 interface BookVm {
@@ -128,6 +129,45 @@ contract SportsbookTest {
         require(book.freeReserve() == initialReserve + 100e6 && book.reserved() == 0);
         keeper.release(book, ids);
         require(book.freeReserve() == initialReserve + 100e6);
+    }
+
+    function testBatchClaimPaysOwnWinsOnlyAndSkipsRepeatedTickets() public {
+        WinClaims claims = new WinClaims();
+        Sportsbook.Leg[] memory picks = _multiple();
+        vm.prank(PLAYER);
+        book.placeSingles(picks, 10e6, false);
+        picks = new Sportsbook.Leg[](1);
+        picks[0] = Sportsbook.Leg(1, 100, 2e6);
+        address other = address(0x400);
+        vm.prank(other);
+        token.claim();
+        vm.prank(other);
+        token.approve(address(book), 10e6);
+        vm.prank(other);
+        book.placeSingles(picks, 10e6, false);
+        uint256 otherBalance = token.balanceOf(other);
+
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 2, 1);
+        _score(2, SportsHub.Result.Complete, 1, 0);
+        _score(3, SportsHub.Result.Void, 0, 0);
+        (uint256 total, uint256[] memory wins, uint256 count) = claims.winningTickets(book, PLAYER, 0, 3);
+        require(total == 3 && count == 2 && wins[0] == 2 && wins[1] == 1);
+
+        uint256[] memory batch = new uint256[](5);
+        batch[0] = 1;
+        batch[1] = 1;
+        batch[2] = 2;
+        batch[3] = 3;
+        batch[4] = 4;
+        vm.prank(PLAYER);
+        require(claims.claimWins(book, batch) == 2);
+        require(token.balanceOf(PLAYER) == 1010e6 && token.balanceOf(other) == otherBalance);
+        (,, count) = claims.winningTickets(book, PLAYER, 0, 3);
+        require(count == 0 && book.reserved() == 40e6);
+        vm.expectRevert(WinClaims.NoClaimableWins.selector);
+        vm.prank(PLAYER);
+        claims.claimWins(book, batch);
     }
 
     function testBatchReleasesLossesAcrossWalletsAndLeavesOtherTicketsClaimable() public {

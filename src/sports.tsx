@@ -5,7 +5,7 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type Selection } from './book-data';
+import { decimalOdds, fixturePrices, inPlaySportsbook, liveFixturePrices, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
@@ -17,8 +17,9 @@ function Team({ name, id, away = false }: { name: string; id: number; away?: boo
   return <span className="team"><ClubCrest key={id} name={name} id={id} away={away} /><strong>{name}</strong></span>;
 }
 
-function Score({ fixture }: { fixture: Fixture }) {
-  return <span className="score-pair" aria-label={fixture.result === 1 ? `Final score ${fixture.homeGoals} to ${fixture.awayGoals}` : 'Versus'}>{fixture.result === 1 ? `${fixture.homeGoals} : ${fixture.awayGoals}` : 'VS'}</span>;
+function Score({ fixture, live }: { fixture: Fixture; live?: { home: number; away: number } }) {
+  const score = live ?? (fixture.result === 1 ? { home: fixture.homeGoals, away: fixture.awayGoals } : undefined);
+  return <span className="score-pair" aria-label={score ? `${live ? 'Live' : 'Final'} score ${score.home} to ${score.away}` : 'Versus'}>{score ? `${score.home} : ${score.away}` : 'VS'}</span>;
 }
 
 
@@ -85,6 +86,10 @@ export function SportsBoard({ session }: { session: Session }) {
     const odds = pricedIds.length ? await fixturePrices(pricedIds, slip.kind) : [];
     return new Map(pricedIds.map((id, index) => [id, odds[index]]));
   }, session.refresh + retry, pricedIds.length ? 60000 : 0);
+  const liveIds = slip.kind === 'live' && (filter === 'In play' || filter === 'All')
+    ? visible.filter(({ fixture }) => inPlayWindow(fixture, session.now)).map(({ fixture }) => fixture.id) : [];
+  const livePrices = useQuery(`board-live-${liveIds.join(',')}`, () => liveIds.length ? liveFixturePrices(liveIds) : Promise.resolve(undefined),
+    session.refresh + retry, liveIds.length ? 10000 : 0);
   const hasOlder = query.data && query.data.count > BigInt(query.data.rows.length);
   return <>
     <section className="hero sports-hero">
@@ -111,18 +116,22 @@ export function SportsBoard({ session }: { session: Session }) {
       </div>
       {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
       {prices.error ? <ErrorBox>Couldn’t load prices for these matches. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
+      {livePrices.error ? <ErrorBox>Couldn’t load in-play prices. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
       {!query.data && !query.error ? <Loading /> : null}
       {query.data && !matches.length && <Empty kind="search" title="No matching fixtures"><p>Try another team, league, date, or status.</p></Empty>}
       <div className="card-grid">{visible.map(({ fixture }) => {
-        const status = inPlayWindow(fixture, session.now) ? 'Check in-play markets' : fixturePhase(fixture, session.now);
-        const odds = (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
+        const live = livePrices.error ? undefined : livePrices.data?.get(fixture.id);
+        const inPlay = inPlayWindow(fixture, session.now);
+        const activeQuote = inPlay && live?.open && live.until > session.now ? live : undefined;
+        const status = inPlay ? activeQuote ? 'In play' : 'Check in-play markets' : fixturePhase(fixture, session.now);
+        const odds = activeQuote?.prices ?? (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
         return <article className="market-card fixture-card" key={fixture.id}>
           <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
           <a className="fixture-card-teams" href={matchPath(fixture.id)} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
-            <Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away />
+            <Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} live={activeQuote} /><Team name={fixture.away} id={fixture.awayId} away />
           </a>
-          {status === 'Open' && <div className="match-odds" aria-label="Full-time result">{odds.map((price, index) => {
-            const pick = pickedOffer(fixture, 100 + index, price);
+          {(status === 'Open' || activeQuote) && <div className="match-odds" aria-label={activeQuote ? 'In-play full-time result' : 'Full-time result'}>{odds.map((price, index) => {
+            const pick = pickedOffer(fixture, 100 + index, price, Boolean(activeQuote));
             const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
             return <button className={active ? 'odd chosen' : 'odd'} key={resultShort[index]} disabled={price === 0}
               aria-label={`${fixture.home} vs ${fixture.away} ${resultNames[index]} ${price ? decimalOdds(price) : 'unpriced'}`}
@@ -130,7 +139,7 @@ export function SportsBoard({ session }: { session: Session }) {
               <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : 'N/A'}</strong>
             </button>;
           })}</div>}
-          <a className="card-footer" href={matchPath(fixture.id)}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
+          <a className="card-footer" href={matchPath(fixture.id)}><span className="date"><Clock3 size={13} /> {activeQuote ? `${Math.floor(activeQuote.elapsed / 60)}′` : dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
         </article>;
       })}</div>
       {pageCount > 1 && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1} of {pageCount}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={page + 1 >= pageCount}>Next</button></div>}

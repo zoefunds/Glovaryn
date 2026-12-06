@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
 import { navigate } from './routes';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
@@ -142,13 +142,15 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
         const value = entry.trim();
         const input = /^(?:https?:\/\/[^\s/#?]+)?\/(?:#\/)?booking\/([^\s/?#]+)\/?(?:[?#].*)?$/i.exec(value)?.[1] ?? value;
         const booking = parseBooking(input);
-        if (!booking) {
+        const ticket = parseTicketBooking(input);
+        const code = booking ? bookingCode(booking.picks, booking.mode, booking.size) : ticket && ticketBookingCode(ticket.id, ticket.kind);
+        if (!code) {
           setError('Enter a valid Glovaryn booking code or link.');
           return;
         }
         setError('');
         close();
-        navigate(`/booking/${bookingCode(booking.picks, booking.mode, booking.size)}`);
+        navigate(`/booking/${code}`);
       }}>
         <label htmlFor="load-booking">Booking code or link</label>
         <div className="booking-input"><input id="load-booking" value={entry} maxLength={BOOKING_LIMIT + 120} autoComplete="off" spellCheck={false} onChange={event => setEntry(event.target.value)} /><button className="secondary" type="submit">Review</button></div>

@@ -2,6 +2,7 @@ import { decodeFunctionData, isAddress, isAddressEqual, parseAbi, parseAbiItem, 
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
+import winClaimsDeployment from '../deployments/win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { rpcClient } from './network';
 
@@ -174,6 +175,57 @@ export function parseBooking(code: string) {
   return { mode, picks, size };
 }
 
+export function ticketBookingCode(id: bigint, kind: BookKind) {
+  return `GT1-${bookFor(kind).address.slice(2).toLowerCase()}-${id}`;
+}
+
+export function parseTicketBooking(code: string) {
+  const match = /^GT1-([0-9a-f]{40})-([1-9]\d{0,77})$/i.exec(code);
+  if (!match) return;
+  const id = BigInt(match[2]);
+  const kind = bookKinds.find(value => bookFor(value).address.slice(2).toLowerCase() === match[1].toLowerCase());
+  if (kind === undefined || id >= 2n ** 256n) return;
+  return { id, kind };
+}
+
+export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typeof parseTicketBooking>>) {
+  if ((await readBookRegistry(kind)).toLowerCase() !== fixtureNamespace) return;
+  const book = bookFor(kind);
+  const [legs, size, groups] = await rpcClient.readContract({ ...book, functionName: 'ticketDetails', args: [id] });
+  if (!legs.length) return;
+  const picks: PickId[] = legs.flatMap((leg, index) => (groups[index].length ? groups[index] : [leg.selection])
+    .map(selection => ({ fixtureId: String(leg.fixtureId), selection })));
+  const mode: SlipMode = size ? 'system' : picks.length > 1 ? 'multiple' : 'singles';
+  return { picks, mode, size: size || undefined };
+}
+
+const winClaimsAddress = import.meta.env.VITE_WIN_CLAIMS || winClaimsDeployment.address;
+if (!isAddress(winClaimsAddress)) throw new Error('Invalid win claims contract address.');
+export const winClaims = { address: winClaimsAddress, abi: parseAbi([
+  'function winningTickets(address sportsbook, address bettor, uint256 offset, uint256 limit) view returns (uint256 total, uint256[] wins, uint256 count)',
+  'function claimWins(address sportsbook, uint256[] ids) returns (uint256 claimed)',
+  'error NoClaimableWins()',
+]) } as const;
+
+export async function readWinningTickets(account: Address, kind: BookKind) {
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const pageSize = 8n;
+  const address = bookFor(kind).address;
+  const read = (offset: bigint) => rpcClient.readContract({ ...winClaims, functionName: 'winningTickets',
+    args: [address, account, offset, pageSize], blockNumber });
+  const [total, first, count] = await read(0n);
+  const wins = first.slice(0, Number(count));
+  const pagesPerBatch = 4n;
+  for (let offset = pageSize; offset < total; offset += pageSize * pagesPerBatch) {
+    const requests = [];
+    for (let page = 0n; page < pagesPerBatch && offset + page * pageSize < total; ++page) {
+      requests.push(read(offset + page * pageSize));
+    }
+    for (const [, ids, found] of await Promise.all(requests)) wins.push(...ids.slice(0, Number(found)));
+  }
+  return wins;
+}
+
 export function decimalOdds(price: number | bigint) {
   const scaled = BigInt(price);
   const whole = scaled / ONE;
@@ -223,6 +275,30 @@ export async function fixturePrices(ids: readonly bigint[], kind: BookKind) {
   return rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids] });
 }
 
+function liveQuote(open: boolean, [observedAt, elapsed, home, away]: readonly [bigint, number, number, number, boolean]) {
+  return { open, until: Number(observedAt) + Math.min(45, 5400 - elapsed), elapsed, home, away };
+}
+
+export async function liveFixturePrices(ids: readonly bigint[]) {
+  const contract = await currentFixtureBook('live');
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const markets = { ...contract, abi: liveMarketAbi };
+  const contracts = [
+    ...ids.map(id => ({ ...markets, functionName: 'liveState', args: [id] } as const)),
+    ...ids.map(id => ({ ...markets, functionName: 'liveOpen', args: [id] } as const)),
+  ];
+  const [prices, states] = await Promise.all([
+    rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids], blockNumber }),
+    rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 0, contracts, blockNumber }),
+  ]);
+  return new Map(ids.map((id, index) => {
+    const state = states[index];
+    const open = states[index + ids.length];
+    if (typeof state === 'boolean' || typeof open !== 'boolean') throw new Error('Unexpected in-play price response.');
+    return [id, { ...liveQuote(open, state), prices: prices[index] }];
+  }));
+}
+
 export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = false, blockNumber?: bigint) {
   const contract = await currentFixtureBook(kind);
   if (!inPlay) return { offers: await rpcClient.readContract({ ...contract, functionName: 'offersFor', args: [id], blockNumber }) };
@@ -231,9 +307,7 @@ export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = fals
     { ...contract, abi: liveMarketAbi, functionName: 'liveState', args: [id] },
     { ...contract, functionName: 'offersFor', args: [id] },
   ] });
-  const [observedAt, elapsed, home, away] = state;
-  const until = Number(observedAt) + Math.min(45, 5400 - elapsed);
-  return { offers: open ? offers : [], live: { open, until, elapsed, home, away } };
+  return { offers: open ? offers : [], live: liveQuote(open, state) };
 }
 
 const pricesPublished = parseAbiItem('event PricesPublished(uint64 indexed fixtureId, uint256 count)');
