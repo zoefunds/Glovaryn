@@ -1,8 +1,8 @@
-import { readFileSync } from 'node:fs';
 import { TransactionHashVariant } from 'genlayer-js/types';
 import { isAddressEqual } from 'viem';
-import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
+import { chain, publicClient, walletFor } from './litvm.mjs';
 import { studio } from './studio.mjs';
+import { settlementTargets } from './automatic-settlement.mjs';
 import { fixtureArgs, submitResolution, verifiedScore } from './settlement-core.mjs';
 
 const [rawId, resumeHash] = process.argv.slice(2);
@@ -10,10 +10,7 @@ if (!/^[1-9]\d*$/.test(rawId ?? '') || (resumeHash && !/^0x[a-f\d]{64}$/i.test(r
   throw new Error('Usage: npm run settle -- <fixture ID> [existing Studio transaction hash]');
 }
 const id = BigInt(rawId);
-const record = name => JSON.parse(readFileSync(new URL(`../deployments/${name}.json`, import.meta.url)));
-const deployment = record('sports');
-const address = record('football-studio').resolver.address;
-const hub = { address: deployment.market.address, abi: artifact('SportsHub').abi };
+const { contract: hub, resolvers } = settlementTargets[0];
 if (await publicClient.getChainId() !== chain.id) throw new Error('Expected LiteForge chain 4441.');
 const signer = walletFor('SETTLEMENT_KEY');
 const authorized = await publicClient.readContract({ ...hub, functionName: 'settlementSigner' });
@@ -55,19 +52,20 @@ if (verifiedBlock.timestamp < opens) throw new Error(`Settlement opens ${new Dat
 
 const args = fixtureArgs(hub.address, id, item);
 const client = await studio(process.env.STUDIO_OPERATOR_KEY);
-const view = { address, functionName: 'score', args, transactionHashVariant: TransactionHashVariant.LATEST_FINAL };
 let hash = resumeHash;
 if (!hash) {
-  const existing = await client.readContract(view);
-  if (existing) throw new Error('A GenLayer decision already exists. Run again with its transaction hash.');
+  for (const address of resolvers) {
+    const existing = await client.readContract({ address, functionName: 'score', args, transactionHashVariant: TransactionHashVariant.LATEST_FINAL });
+    if (existing) throw new Error('A GenLayer decision already exists. Run again with its transaction hash.');
+  }
   if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Set STUDIO_OPERATOR_KEY for a new GenLayer adjudication.');
-  hash = await submitResolution(client, address, args);
+  hash = await submitResolution(client, resolvers[0], args);
   console.log('GenLayer resolution submitted. Save this hash to resume:', hash);
 }
 await client.waitForFinalization({ hash, retries: 300, interval: 3000 });
 const tx = await client.getTransaction({ hash });
-const previousAddress = record('football-studio-previous').resolver.address;
-const resolver = resumeHash && tx.recipient && isAddressEqual(tx.recipient, previousAddress) ? previousAddress : address;
+const resolver = resolvers.find(address => tx.recipient && isAddressEqual(tx.recipient, address));
+if (!resolver) throw new Error('The transaction targeted a resolver outside this fixture registry.');
 const score = await verifiedScore(client, resolver, args, tx);
 const rules = await publicClient.readContract({ ...hub, functionName: 'fixtureHash', args: [id], blockNumber });
 await write('certifyFixture', [id, rules, ...score, hash]);

@@ -45,7 +45,8 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
   }
   const start = (await publicClient.getBlock()).timestamp;
   const end = start + 172800n;
-  const days = [...new Set([utcDay(start), utcDay(start + 86400n), utcDay(end)])];
+  // A fixture within the UTC window can appear on an adjacent local-date scoreboard.
+  const days = [start - 86400n, start, start + 86400n, end, end + 86400n].map(utcDay);
   const supported = leagues.map((league, id) => ({ ...league, id })).filter(league => group === 'all' || (group === 'a' ? league.id < 5 : league.id >= 5));
   const found = new Map();
   const errors = [];

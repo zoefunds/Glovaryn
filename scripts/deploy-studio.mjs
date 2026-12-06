@@ -4,7 +4,7 @@ import { isSuccessful } from 'genlayer-js';
 import { getAddress } from 'viem';
 import { studio } from './studio.mjs';
 
-const output = new URL('../deployments/football-studio.json', import.meta.url);
+const output = process.env.STUDIO_DEPLOYMENT_RECORD || new URL('../deployments/football-studio.json', import.meta.url);
 if (existsSync(output)) throw new Error('Deployment record exists. Move it aside before redeploying.');
 const resumeHash = process.argv[2];
 if (!resumeHash && !process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY to deploy.');

@@ -4,6 +4,7 @@ import leagues from '../shared/leagues.json' with { type: 'json' };
 import fixtureDeployment from '../deployments/sports.json' with { type: 'json' };
 import archivedFixtures from '../deployments/sports-previous.json' with { type: 'json' };
 import resolverDeployment from '../deployments/football-studio.json' with { type: 'json' };
+import utcScoreboardResolver from '../deployments/football-studio-utc-scoreboard.json' with { type: 'json' };
 import archivedResolver from '../deployments/football-studio-archive.json' with { type: 'json' };
 import previousResolver from '../deployments/football-studio-previous.json' with { type: 'json' };
 import abi from '../shared/settlement-abi.json' with { type: 'json' };
@@ -15,9 +16,10 @@ export const adjudicationDelay = 90 * 60;
 export const settlementWindow = 7 * 24 * 60 * 60;
 export const hub = { address: fixtureDeployment.market.address, abi };
 const archivedHub = { address: archivedFixtures.market.address, abi };
+const activeResolver = resolverDeployment.resolver.address;
 export const settlementTargets = [
-  { contract: hub, resolvers: [resolverDeployment.resolver.address] },
-  { contract: archivedHub, resolvers: [archivedResolver.resolver.address, previousResolver.resolver.address] },
+  { contract: hub, resolvers: [activeResolver, utcScoreboardResolver.resolver.address] },
+  { contract: archivedHub, resolvers: [activeResolver, archivedResolver.resolver.address, previousResolver.resolver.address] },
 ];
 const terminalStatuses = new Set(['FINALIZED', 'CANCELED', 'CANCELLED']);
 const voidStatuses = new Set(['STATUS_POSTPONED', 'STATUS_CANCELED', 'STATUS_CANCELLED', 'STATUS_ABANDONED']);

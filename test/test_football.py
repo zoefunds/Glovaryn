@@ -64,6 +64,23 @@ class ResolverEvidenceTests(unittest.TestCase):
         fixture["date"] = "2026-12-05T21:00Z"
         self.assertEqual(self.normalize(fixture), (KICKOFF + 3600, 2, 0, 0))
 
+    def test_scoreboard_covers_both_adjacent_local_dates(self):
+        self.assertEqual(RULES["scoreboard_dates"](1_796_517_000), ("20261206", "20261205", "20261207"))
+        self.assertEqual(RULES["scoreboard_dates"](1_798_761_600), ("20270101", "20261231", "20270102"))
+
+    def test_scoreboard_requires_matching_league_and_unique_event(self):
+        event = {"id": "10", "competitions": [{"id": "10", **MATCH}]}
+        board = {"leagues": [{"slug": "usa.1"}], "events": []}
+        find_event = RULES["scoreboard_event"]
+        self.assertIsNone(find_event(board, "usa.1", 10))
+        board["events"] = [event]
+        self.assertEqual(find_event(board, "usa.1", 10), event["competitions"][0])
+        with self.assertRaises(ValueError):
+            find_event(board, "eng.1", 10)
+        board["events"].append(event)
+        with self.assertRaises(ValueError):
+            find_event(board, "usa.1", 10)
+
     def test_selections_and_combinations(self):
         wins = RULES["outcomes"]
         self.assertTrue(wins([100, 203, 300], 2, 1))
@@ -72,10 +89,15 @@ class ResolverEvidenceTests(unittest.TestCase):
         self.assertTrue(wins([501], 0, 1))
         self.assertFalse(wins([501], 1, 1))
         self.assertTrue(wins([611, 701], 0, 1))
+        self.assertTrue(wins([402, 701], 0, 2))
+        self.assertTrue(wins([100, 202, 214, 300, 421, 501, 602, 712], 2, 1))
+        self.assertFalse(wins([100, 202, 214, 300, 421, 501, 602, 712], 3, 1))
         with self.assertRaises(ValueError):
             wins([100, 101], 2, 1)
         with self.assertRaises(ValueError):
-            wins([402, 701], 0, 2)
+            wins([203, 213], 2, 1)
+        with self.assertRaises(ValueError):
+            wins([100, 202, 214, 300, 421, 501, 602, 712, 611], 2, 1)
 
 
 if __name__ == "__main__":

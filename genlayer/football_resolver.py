@@ -28,6 +28,21 @@ def match_competition(data: dict, event: int) -> dict:
     return comps[0]
 
 
+def scoreboard_dates(kickoff: int) -> tuple:
+    # Scoreboards may file an event under its local calendar date.
+    return tuple(datetime.fromtimestamp(kickoff + offset, timezone.utc).strftime("%Y%m%d")
+                 for offset in (0, -86400, 86400))
+
+
+def scoreboard_event(board: dict, slug: str, event: int) -> dict | None:
+    if not any(league.get("slug") == slug for league in board["leagues"]):
+        raise ValueError("Wrong scoreboard league")
+    matches = [item for item in board["events"] if str(item.get("id")) == str(event)]
+    if len(matches) > 1:
+        raise ValueError("Ambiguous scoreboard event")
+    return match_competition(matches[0], event) if matches else None
+
+
 def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
     dt = datetime.fromisoformat(comp["date"].replace("Z", "+00:00"))
     if dt.tzinfo is None:
@@ -53,20 +68,21 @@ def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
 
 def outcomes(legs: list, home: int, away: int) -> bool:
     result = 0 if home > away else 1 if home == away else 2
-    if not 1 <= len(legs) <= 3:
+    if not 1 <= len(legs) <= 8:
         raise ValueError("Invalid leg count")
-    previous = 0
+    markets = set()
     matched = True
     for leg in legs:
         family, value = divmod(int(leg), 100)
-        if family <= previous:
-            raise ValueError("Invalid leg order")
-        previous = family
+        market = (family, value % 10 if family in (2, 6, 7) else 0)
+        if market in markets:
+            raise ValueError("Duplicate market")
+        markets.add(market)
         if family in (1, 5) and value <= 2:
             leg_matches = (result == value) if family == 1 else (result != value)
         elif family == 3 and value <= 1:
             leg_matches = (home > 0 and away > 0) == (value == 0)
-        elif family == 4 and len(legs) == 1 and value // 10 <= 6 and value % 10 <= 6:
+        elif family == 4 and value // 10 <= 6 and value % 10 <= 6:
             leg_matches = home == value // 10 and away == value % 10
         elif family in (2, 6, 7) and value in (1, 2, 3, 4, 5, 11, 12, 13, 14, 15):
             score = home + away if family == 2 else home if family == 6 else away
@@ -127,20 +143,17 @@ class FootballResolver(gl.Contract):
                 observed_kickoff, status, home, away = initial
                 if status == 0:
                     return ""
-                date = datetime.fromtimestamp(observed_kickoff, timezone.utc).strftime("%Y%m%d")
-                scoreboard = gl.nondet.web.get(f"{ENDPOINT}{slug}/scoreboard?dates={date}", headers=HEADERS)
-                if scoreboard.status != 200 or not scoreboard.body or len(scoreboard.body) > 2_000_000:
-                    return ""
-                board = json.loads(scoreboard.body)
-                if not any(league_record.get("slug") == slug for league_record in board["leagues"]):
-                    return ""
-                events = [item for item in board["events"] if str(item.get("id")) == str(event)]
-                if len(events) != 1:
-                    return ""
-                corroborated = normalize(match_competition(events[0], event), kickoff, home_id, away_id)
-                if corroborated != initial:
-                    return ""
-                return f"{observed_kickoff}|{status}|{home}|{away}"
+                for date in scoreboard_dates(observed_kickoff):
+                    scoreboard = gl.nondet.web.get(f"{ENDPOINT}{slug}/scoreboard?dates={date}", headers=HEADERS)
+                    if scoreboard.status != 200 or not scoreboard.body or len(scoreboard.body) > 2_000_000:
+                        return ""
+                    comp = scoreboard_event(json.loads(scoreboard.body), slug, event)
+                    if comp is None:
+                        continue
+                    if normalize(comp, kickoff, home_id, away_id) != initial:
+                        return ""
+                    return f"{observed_kickoff}|{status}|{home}|{away}"
+                return ""
             except Exception:
                 return ""
 

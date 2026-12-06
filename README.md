@@ -11,7 +11,7 @@ Z-Market is a testnet football sportsbook for fixed-odds Singles, Multiples and 
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7](https://explorer.testnet.liteforge.zeeve.net/address/0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0x228f7432092937b5df560bf919bed525a5ea7918](https://explorer.testnet.liteforge.zeeve.net/address/0x228f7432092937b5df560bf919bed525a5ea7918) |
 | Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x7a99d36e3f1b305d29813f465da493e483f92241](https://explorer.testnet.liteforge.zeeve.net/address/0x7a99d36e3f1b305d29813f465da493e483f92241) |
-| FootballResolver | GenLayer Studio Next preview, 61997 | [0xD7b64eCc685afb830bD1042Ab72DA18a3A50f94b](https://explorer-studio-dev.genlayer.com/address/0xD7b64eCc685afb830bD1042Ab72DA18a3A50f94b) |
+| FootballResolver | GenLayer Studio Next preview, 61997 | [0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02](https://explorer-studio-dev.genlayer.com/address/0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
 
@@ -42,7 +42,7 @@ My bets offers full and partial pre-match Cashout for eligible Singles and cross
 
 1. Use a dedicated deployment account, a funded fixture registrar, and a distinct funded settlement signer. Supply public addresses and any necessary operator keys in a protected local environment using the variables in `.env.example`.
 2. Run `forge build` and `node scripts/export-abi.mjs`. Deploy the reserve token, fixture registry and sportsbook in that order with `node --env-file=.env scripts/deploy-reserve-token.mjs`, `node --env-file=.env scripts/deploy-sports.mjs`, and `node --env-file=.env scripts/deploy-sportsbook.mjs`. Fund the sportsbook with `node --env-file=.env scripts/fund-reserve.mjs 2000000000` using the dedicated treasury. The scripts record confirmed deployments and stop on existing deployment records.
-3. On Studio Next, use chain 61997 and the matching RC SDK. Run `node --env-file=.env scripts/deploy-studio.mjs`. Resume a submitted deployment by passing its Studio transaction hash. The deployment script checks schema, finalization, and execution.
+3. On Studio Next, use chain 61997 and the matching RC SDK. Run `node --env-file=.env scripts/deploy-studio.mjs`. Set `STUDIO_DEPLOYMENT_RECORD` to write a new deployment record while keeping the active record in place. Resume a submitted deployment by passing its Studio transaction hash. The deployment script checks schema, finalization, and execution.
 4. Run `node scripts/import-fixtures.mjs --dry-run` to preview the two-day fixture feed. Run `node --env-file=.env scripts/import-fixtures.mjs` to publish. Repeated imports check existing fixture and offer IDs before sending transactions.
 5. The hosted settlement queue checks each fixture around full time and submits eligible results to Studio. It verifies the finalized transaction before certifying the score on LitVM. Users can claim their contract-calculated payout in My bets. The LitVM registry permits certification from two hours after kickoff. For manual recovery, run `npm run settle -- 1` with `STUDIO_OPERATOR_KEY` and `SETTLEMENT_KEY`, optionally passing the submitted Studio transaction hash.
 
