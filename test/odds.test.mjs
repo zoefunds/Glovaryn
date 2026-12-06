@@ -7,8 +7,8 @@ import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingT
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
-import { confirmedFootballResult } from '../scripts/final-score-feed.mjs';
-import { hub, observeVoid, scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
+import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
+import { hub, scoreCheckInterval, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
 import { verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
@@ -151,6 +151,8 @@ test('certification accepts only a successful finalized Studio receipt for the e
   await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, txExecutionResultName: 'FINISHED_WITH_ERROR' }), /successful Studio finalization/);
   await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, recipient: `0x${'b'.repeat(40)}` }), /different fixture rules/);
   await assert.rejects(verifiedScore(client, resolver, [...args.slice(0, -1), 78], receipt), /different fixture rules/);
+  const observation = { calldata: { raw: [...abi.calldata.encode(new Map([['', 'observe_void'], ['args', args]]))] } };
+  await assert.rejects(verifiedScore(client, resolver, args, { ...receipt, data: observation }), /different fixture rules/);
   assert.equal(read.mock.callCount(), 0);
   assert.deepEqual(await verifiedScore(client, resolver, args, receipt), [1, 2, 1]);
   assert.equal(read.mock.callCount(), 1);
@@ -170,7 +172,22 @@ function inPlaySource() {
   };
 }
 
-test('the full-time worker waits for a matching regulation score on both feed views', async () => {
+test('the scheduling hint reads only the summary and contains no score', async () => {
+  const { summary } = inPlaySource();
+  const [match] = summary.header.competitions;
+  const kickoff = Number(inPlayFixture.kickoff);
+  const fetchFeed = async url => {
+    assert.match(url, /\/summary\?event=17$/);
+    return Response.json(summary);
+  };
+  assert.equal(await footballResultHint(inPlayFixture, fetchFeed), null);
+  match.status.type = { state: 'post', name: 'STATUS_FULL_TIME', completed: true };
+  assert.deepEqual(await footballResultHint(inPlayFixture, fetchFeed), { kickoff, kind: 'full-time' });
+  match.status.type.name = 'STATUS_CANCELLED';
+  assert.deepEqual(await footballResultHint(inPlayFixture, fetchFeed), { kickoff, kind: 'void', reason: 'STATUS_CANCELED' });
+});
+
+test('terminal evidence matches the regulation score on both feed views and normalizes interruptions', async () => {
   const { summary, board } = inPlaySource();
   const [match] = summary.header.competitions;
   const [second] = board.events[0].competitions;
@@ -199,15 +216,11 @@ test('the full-time worker waits for a matching regulation score on both feed vi
   second.status.type.name = 'STATUS_ABANDONED';
   const voidResult = await confirmedFootballResult(inPlayFixture, fetchFeed);
   assert.deepEqual(voidResult, { kickoff, kind: 'void', home: 0, away: 0, reason: 'STATUS_ABANDONED' });
-  const firstReport = observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 5400);
-  assert.equal(firstReport.eligible, false);
-  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 86399, firstReport).eligible, false);
-  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 86400, firstReport).eligible, true);
-  const lateReport = observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90000);
-  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90899, lateReport).eligible, false);
-  assert.equal(observeVoid(voidResult, inPlayFixture.kickoff, kickoff + 90900, lateReport).eligible, true);
-  assert.equal(observeVoid({ ...voidResult, reason: 'STATUS_CANCELED' }, inPlayFixture.kickoff, kickoff + 90900, lateReport).eligible, false);
-  assert.equal(observeVoid({ kind: 'full-time' }, inPlayFixture.kickoff, kickoff + 7000, firstReport), undefined);
+  const report = `${kickoff + 86400}|STATUS_ABANDONED:${kickoff}`;
+  assert.equal(timeUntilVoidCanResolve(voidResult, kickoff + 87299, report), 1);
+  assert.equal(timeUntilVoidCanResolve(voidResult, kickoff + 87300, report), 0);
+  assert.equal(timeUntilVoidCanResolve(voidResult, kickoff + 90000, ''), undefined);
+  assert.equal(timeUntilVoidCanResolve({ ...voidResult, reason: 'STATUS_CANCELED' }, kickoff + 90000, report), undefined);
   assert.equal(scoreCheckInterval(100 * 60), 30);
   assert.equal(scoreCheckInterval(125 * 60), 60);
   assert.equal(scoreCheckInterval(4 * 3600), 900);

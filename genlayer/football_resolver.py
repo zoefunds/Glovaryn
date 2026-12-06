@@ -21,6 +21,8 @@ TOURNAMENTS = (
 ENDPOINT = "https://site.api.espn.com/apis/site/v2/sports/soccer/"
 HEADERS = {"Accept": "application/json", "User-Agent": "curl/8.5.0 (Glovaryn validator)"}
 VOID_STATUSES = ("STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_ABANDONED")
+VOID_GRACE = 86400
+VOID_RECHECK = 900
 REGULATION = "STATUS_FULL_TIME"
 EXTRA_TIME = "STATUS_FINAL_AET"
 PENALTIES = "STATUS_FINAL_PEN"
@@ -78,7 +80,8 @@ def read_match(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
     state = comp["status"]["type"]
     label = state["name"]
     if label in VOID_STATUSES or observed_kickoff != kickoff:
-        return (observed_kickoff, "VOID", 0, 0, None, None), home, away
+        reason = "STATUS_CANCELED" if label == "STATUS_CANCELLED" else label if label in VOID_STATUSES else "RESCHEDULED"
+        return (observed_kickoff, reason, 0, 0, None, None), home, away
     if label not in (REGULATION, EXTRA_TIME, PENALTIES) or state["state"] != "post" or state["completed"] is not True:
         return (observed_kickoff, "PENDING", 0, 0, None, None), home, away
     home_pens, away_pens = home.get("shootoutScore"), away.get("shootoutScore")
@@ -131,7 +134,7 @@ def corroborates_match(comp: dict, evidence: tuple, kickoff: int, home_id: int, 
 def normalize(evidence: tuple) -> tuple:
     signature, home, away = evidence
     observed, phase, home_final, away_final, home_pens, away_pens = signature
-    if phase == "VOID":
+    if phase in VOID_STATUSES or phase == "RESCHEDULED":
         return observed, 2, 0, 0
     if phase == "PENDING":
         return observed, 0, 0, 0
@@ -139,6 +142,17 @@ def normalize(evidence: tuple) -> tuple:
         return observed, 1, home_final, away_final
     return (observed, 1, sum(scoring_periods(home, home_final, phase, home_pens)[:2]),
             sum(scoring_periods(away, away_final, phase, away_pens)[:2]))
+
+
+def adjudicable_status(status: int, elapsed: int) -> bool:
+    return status == 1 or status == 2 and elapsed >= VOID_GRACE
+
+
+def same_void_since(record: str, reason: str) -> int:
+    if not record:
+        return 0
+    observed, previous = record.split("|", 1)
+    return int(observed) if previous == reason else 0
 
 
 def outcomes(legs: list, home: int, away: int) -> bool:
@@ -174,6 +188,7 @@ def fixture_key(hub: str, fixture_id: int, league: int, event: int, kickoff: int
 
 class GlovarynFootballResolver(gl.Contract):
     scores: TreeMap[str, str]
+    void_observations: TreeMap[str, str]
 
     def __init__(self):
         pass
@@ -191,6 +206,10 @@ class GlovarynFootballResolver(gl.Contract):
         return self.scores.get(fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id), "")
 
     @gl.public.view
+    def void_observation(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32) -> str:
+        return self.void_observations.get(fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id), "")
+
+    @gl.public.view
     def decision(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32, legs: DynArray[u16]) -> u8:
         record = self.scores.get(fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id), "")
         if not record:
@@ -200,18 +219,20 @@ class GlovarynFootballResolver(gl.Contract):
             return u8(3)
         return u8(1 if outcomes(list(legs), home, away) else 2)
 
-    @gl.public.write
-    def resolve(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32) -> str:
+    def _unresolved_fixture(self, hub: str, fixture_id: int, league: int, event: int, kickoff: int,
+                            home_id: int, away_id: int, now: int) -> str:
         if not re.fullmatch(r"0x[0-9a-fA-F]{40}", hub) or fixture_id == 0 or league >= len(LEAGUES):
             raise gl.vm.UserError("Invalid fixture identity")
         if event == 0 or home_id == 0 or away_id == 0 or home_id == away_id:
             raise gl.vm.UserError("Invalid event or teams")
-        now = int(datetime.now(timezone.utc).timestamp())
         if now < kickoff + 5400 or now >= kickoff + 604800:
             raise gl.vm.UserError("Outside sports adjudication window")
         key = fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id)
         if self.scores.get(key, ""):
             raise gl.vm.UserError("Fixture already adjudicated")
+        return key
+
+    def _agreed_evidence(self, league: int, event: int, kickoff: int, home_id: int, away_id: int, now: int) -> str:
         slug = LEAGUES[league]
 
         def agree_score() -> str:
@@ -225,7 +246,7 @@ class GlovarynFootballResolver(gl.Contract):
                 match = match_competition(header, event)
                 evidence = read_match(match, kickoff, home_id, away_id)
                 observed_kickoff, status, home, away = normalize(evidence)
-                if status == 0:
+                if not adjudicable_status(status, now - kickoff):
                     return ""
                 for date in scoreboard_dates(observed_kickoff):
                     scoreboard = gl.nondet.web.get(f"{ENDPOINT}{slug}/scoreboard?dates={date}", headers=HEADERS)
@@ -236,7 +257,7 @@ class GlovarynFootballResolver(gl.Contract):
                         continue
                     if not corroborates_match(comp, evidence, kickoff, home_id, away_id):
                         return ""
-                    return f"{observed_kickoff}|{status}|{home}|{away}"
+                    return f"{observed_kickoff}|{status}|{home}|{away}|{evidence[0][1]}"
                 return ""
             except Exception:
                 return ""
@@ -244,5 +265,32 @@ class GlovarynFootballResolver(gl.Contract):
         record = gl.eq_principle.strict_eq(agree_score)
         if not record:
             raise gl.vm.UserError("Final regulation score unavailable or inconsistent. Retry later.")
+        return record
+
+    @gl.public.write
+    def observe_void(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32) -> str:
+        now = int(datetime.now(timezone.utc).timestamp())
+        key = self._unresolved_fixture(hub, fixture_id, league, event, kickoff, home_id, away_id, now)
+        if now < kickoff + VOID_GRACE:
+            raise gl.vm.UserError("The interruption waiting period is still open")
+        observed, status, _, _, reason = self._agreed_evidence(league, event, kickoff, home_id, away_id, now).split("|")
+        if status != "2":
+            raise gl.vm.UserError("Both sources must report the same interruption")
+        signature = f"{reason}:{observed}"
+        first = same_void_since(self.void_observations.get(key, ""), signature)
+        result = f"{first or now}|{signature}"
+        self.void_observations[key] = result
+        return result
+
+    @gl.public.write
+    def resolve(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32) -> str:
+        now = int(datetime.now(timezone.utc).timestamp())
+        key = self._unresolved_fixture(hub, fixture_id, league, event, kickoff, home_id, away_id, now)
+        record, reason = self._agreed_evidence(league, event, kickoff, home_id, away_id, now).rsplit("|", 1)
+        observed, status, _, _ = record.split("|")
+        if status == "2":
+            first = same_void_since(self.void_observations.get(key, ""), f"{reason}:{observed}")
+            if not first or now < first + VOID_RECHECK:
+                raise gl.vm.UserError("A second matching interruption observation is required")
         self.scores[key] = record
         return record

@@ -52,7 +52,7 @@ function corroboratesPeriods(team, final, phase, expected) {
 
 const dateKey = timestamp => new Date(timestamp * 1000).toISOString().slice(0, 10).replaceAll('-', '');
 
-export async function confirmedFootballResult(fixture, fetcher = fetch, { includeExtraTime = true } = {}) {
+async function readFootballSummary(fixture, fetcher, includeExtraTime) {
   const slug = leagues[fixture.league]?.slug;
   if (!slug) throw new Error('Unsupported fixture league.');
   async function load(path) {
@@ -65,6 +65,20 @@ export async function confirmedFootballResult(fixture, fetcher = fetch, { includ
       String(header.id) !== String(fixture.eventId) || header.competitions?.length !== 1) return null;
   const reported = resultOf(header.competitions[0], fixture);
   if (!reported || (!includeExtraTime && (reported.phase === extraTime || reported.phase === penalties))) return null;
+  return { slug, reported, load };
+}
+
+export async function footballResultHint(fixture, fetcher = fetch, { includeExtraTime = true } = {}) {
+  const summary = await readFootballSummary(fixture, fetcher, includeExtraTime);
+  if (!summary) return null;
+  const { kickoff, kind, phase } = summary.reported;
+  return { kickoff, kind, ...(kind === 'void' ? { reason: phase } : {}) };
+}
+
+export async function confirmedFootballResult(fixture, fetcher = fetch, { includeExtraTime = true } = {}) {
+  const summary = await readFootballSummary(fixture, fetcher, includeExtraTime);
+  if (!summary) return null;
+  const { slug, reported, load } = summary;
   const { kickoff, kind, phase, home: homeFinal, away: awayFinal } = reported;
   const knockout = phase === extraTime || phase === penalties;
   const homePeriods = knockout ? scoringPeriods(reported.homeTeam, homeFinal, phase) : undefined;

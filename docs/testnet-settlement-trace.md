@@ -43,11 +43,25 @@ The test bettor placed separate 1 zUSDC Singles on home, draw and away on the cu
 
 ## Full-time result and winning claim
 
-Two test bettors placed separate 1 zUSDC Singles on home, draw and away in the current sportsbook for Everton vs Fulham and Athletic vs Real Madrid. Both fixtures use the 2 billion zUSDC opening reserve verified above. They await actual full-time results. [Everton vs Fulham manifest](../deployments/glovaryn-backup-payout-trace.json) · [Athletic vs Real Madrid manifest](../deployments/glovaryn-laliga-payout-trace.json)
+Everton vs Fulham finished 2–2 on December 6, 2026. GenLayer fetched and compared the match evidence, finalized the result, and the hosted worker relayed that same transaction hash to LitVM.
+
+| Step | Evidence |
+| --- | --- |
+| Current reserve funding | The LiteForge deposit created 2,000,000,000 zUSDC of free reserve at block 78424504. [Reserve deposit](https://explorer.testnet.liteforge.zeeve.net/tx/0xc4cbc5efa0dc89eeb4a14e21b49945a1a28136c7a135862f4edcd93312711b9f) |
+| Pre-match winning ticket | Ticket 22 staked 1 zUSDC on the draw and locked 3.25 zUSDC. [Ticket placement](https://explorer.testnet.liteforge.zeeve.net/tx/0xa78d96b082271d5cac04b7eb60547792797bbf786c33dbd36012477c8929e50d) |
+| In-play winning ticket | Ticket 8 staked 1 zUSDC on the draw and locked 2.251581 zUSDC. [In-play placement](https://explorer.testnet.liteforge.zeeve.net/tx/0x9e02291f747fb709b9a99a374d52cab8129e7bae1b56fa125dc481774b9c3424) |
+| Studio Next verdict | Validators finalized the 2–2 regulation result. [GenLayer receipt](https://explorer-studio-dev.genlayer.com/tx/0x427e1f24b6baaba2b75d6cad33f54d56f8a3d613b5a695b64e62debaff2ba1d8) |
+| LiteForge certification | The certification records the exact Studio transaction hash and 2–2 score. [LitVM receipt](https://explorer.testnet.liteforge.zeeve.net/tx/0x0b19255f99eb874f8561da1009b5c52d44c2d27f0ea5ce334e137eca6208e4d4) |
+| Ticket settlement and claim | The bettor received 3.25 zUSDC on the current sportsbook and 2.251581 zUSDC on the staged one. Both receipts record `BetSettled` and a zUSDC transfer to the bettor. [Pre-match claim](https://explorer.testnet.liteforge.zeeve.net/tx/0xf945f1dcd9830eb1c9c61606860a18a117395b1f946f75fed3e24fe4d0c7ef32) · [In-play claim](https://explorer.testnet.liteforge.zeeve.net/tx/0x08cce46d959919d590a76e3f38e40cbb9bdc3c42124abffc45dea619fd831192) |
+| Automatic release for losses | The hosted gas-only worker settled the two losing tickets in each book with zero payout. The stakes stayed in the respective sportsbook and each book's free reserve increased by the released liability, 5.6 zUSDC pre-match and 6.442439 zUSDC in play. [Pre-match release](https://explorer.testnet.liteforge.zeeve.net/tx/0xc3b5110062541f7e0a5ac16b3a95cd48998a03c4b436541651dc63fdc62b2c50) · [In-play release](https://explorer.testnet.liteforge.zeeve.net/tx/0x6cfd09ad10bc1b1156e5fec0c8456979b141e5860831bad195e92c758ace587b) |
+
+Run `node scripts/verify-testnet-trace.mjs deployments/glovaryn-backup-payout-trace.json` for the current sportsbook or `node scripts/verify-testnet-trace.mjs deployments/glovaryn-in-play-everton-trace.json` for the staged in-play sportsbook. The two manifests use the same GenLayer decision and LiteForge certification. [Pre-match manifest](../deployments/glovaryn-backup-payout-trace.json) · [In-play manifest](../deployments/glovaryn-in-play-everton-trace.json)
 
 The staged sportsbook offered 42 live prices for Everton vs Fulham at 1–1 in the 46th minute. It accepted three 1 zUSDC Singles and reserved their full locked returns. These tickets use the same outcome certification as the current pre-match tickets. [Live quote](https://explorer.testnet.liteforge.zeeve.net/tx/0x9efb04e0408101210d24edb365fab65f67d03eb2160fa3ef42e9d00860adc136) · [Staged Everton vs Fulham manifest](../deployments/glovaryn-in-play-everton-trace.json)
 
 The Vercel worker logs the finalized Studio receipt before sending the LitVM certification and records the confirmed certification with the same Studio hash. The test bettor uses the same LitVM `settle` call as My bets. A successful claim emits `BetSettled` and transfers zUSDC to the original bettor in the same receipt. [GenLayer finality](https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy/finality)
+
+Athletic vs Real Madrid is a separate current-contract fixture with its own test placements. [Athletic vs Real Madrid manifest](../deployments/glovaryn-laliga-payout-trace.json)
 
 ## Verify the evidence
 

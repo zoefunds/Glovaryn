@@ -1,0 +1,11 @@
+{
+  "chainId": 61997,
+  "brand": "Glovaryn",
+  "competitionCount": 40,
+  "regulationPeriods": true,
+  "resolver": {
+    "address": "0xAEEC3d98B4704660A2d350d501E00c196d76A226",
+    "tx": "0x6e417c9c893df82030dfe4d8a0b3e1ce411fa31e3974477c12bc67439d6df442",
+    "sourceSha256": "eed75eabf22ecdcf3e1aa85131808b02bb8d3bd2a40981727dc71cf223eb52df"
+  }
+}

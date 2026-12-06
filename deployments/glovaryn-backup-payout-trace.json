@@ -30,5 +30,13 @@
       "transaction": "0x34e1a27296f3bc503cbf8656b37179fd0af8d12daec38efa7d4712761f882d88"
     }
   ],
-  "stakeApproval": "0xafe833150b8a237947d25303e380408a5fc67c35c355c9aa5d36d40dccfb2852"
+  "stakeApproval": "0xafe833150b8a237947d25303e380408a5fc67c35c355c9aa5d36d40dccfb2852",
+  "completion": {
+    "certification": "0x0b19255f99eb874f8561da1009b5c52d44c2d27f0ea5ce334e137eca6208e4d4",
+    "ticketId": "22",
+    "claim": "0xf945f1dcd9830eb1c9c61606860a18a117395b1f946f75fed3e24fe4d0c7ef32",
+    "lossReleases": [
+      "0xc3b5110062541f7e0a5ac16b3a95cd48998a03c4b436541651dc63fdc62b2c50"
+    ]
+  }
 }

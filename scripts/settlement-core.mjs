@@ -6,7 +6,7 @@ export function fixtureArgs(hub, id, fixture) {
   return [hub, id, fixture.league, fixture.eventId, fixture.kickoff, fixture.homeId, fixture.awayId];
 }
 
-export function matchesResolution(calldata, args) {
+export function matchesResolution(calldata, args, method = 'resolve') {
   let bytes;
   if (typeof calldata === 'string' && /^[A-Za-z0-9+/]{1,5464}={0,2}$/.test(calldata)) {
     bytes = Buffer.from(calldata, 'base64');
@@ -18,17 +18,25 @@ export function matchesResolution(calldata, args) {
   try {
     const parsed = abi.calldata.decode(bytes);
     const actual = parsed instanceof Map && parsed.get('args');
-    return parsed instanceof Map && parsed.get('') === 'resolve' && Array.isArray(actual) &&
+    return parsed instanceof Map && parsed.get('') === method && Array.isArray(actual) &&
       actual.length === args.length && args.every((value, i) => String(value).toLowerCase() === String(actual[i]).toLowerCase());
   } catch {
     return false;
   }
 }
 
-export async function submitResolution(client, address, args) {
-  const call = { address, functionName: 'resolve', args };
+async function submitFixtureCall(client, address, args, functionName) {
+  const call = { address, functionName, args };
   const estimate = await client.estimateTransactionFeesForWrite({ ...call, appealRounds: 1n, rotations: [1n, 1n] });
   return await client.writeContract({ ...call, fees: { distribution: estimate.distribution, feeValue: estimate.feeValue } });
+}
+
+export function submitResolution(client, address, args) {
+  return submitFixtureCall(client, address, args, 'resolve');
+}
+
+export function submitVoidObservation(client, address, args) {
+  return submitFixtureCall(client, address, args, 'observe_void');
 }
 
 export async function verifiedScore(client, address, args, receipt) {

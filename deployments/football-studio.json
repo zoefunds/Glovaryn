@@ -4,8 +4,8 @@
   "competitionCount": 40,
   "regulationPeriods": true,
   "resolver": {
-    "address": "0xAEEC3d98B4704660A2d350d501E00c196d76A226",
-    "tx": "0x6e417c9c893df82030dfe4d8a0b3e1ce411fa31e3974477c12bc67439d6df442",
-    "sourceSha256": "eed75eabf22ecdcf3e1aa85131808b02bb8d3bd2a40981727dc71cf223eb52df"
+    "address": "0x465fC836382f3253c6B6f74dba422146643A91cB",
+    "tx": "0x84114fd79ec88fe75b64f2eabd8e48fd752de810fee5a1f552ea5909da98edfd",
+    "sourceSha256": "150196db8a83b4541f701738911e3712be8e5a24efe765242204d12744d4a178"
   }
 }

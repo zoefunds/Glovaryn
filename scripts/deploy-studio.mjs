@@ -13,7 +13,8 @@ if (!resumeHash && !process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY to d
 const client = await studio(process.env.DEPLOY_KEY);
 const code = new Uint8Array(readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url)));
 const schema = await client.getContractSchemaForCode(code);
-if (!schema.methods.resolve || !schema.methods.decision || !schema.methods.competition_count || !schema.methods.brand) throw new Error('Unexpected resolver schema.');
+if (!schema.methods.resolve || !schema.methods.observe_void || !schema.methods.void_observation ||
+    !schema.methods.decision || !schema.methods.competition_count || !schema.methods.brand) throw new Error('Unexpected resolver schema.');
 
 let hash = resumeHash;
 if (!hash) {
@@ -28,7 +29,8 @@ const receipt = await client.waitForFinalization({ hash, interval: 3000, retries
 if (!isSuccessful(receipt)) throw new Error(`Studio deployment failed: ${receipt.statusName} / ${receipt.txExecutionResultName}`);
 const address = getAddress(receipt.txDataDecoded?.contractAddress ?? receipt.data?.contract_address ?? receipt.recipient);
 const live = await client.getContractSchema(address);
-if (!live.methods.resolve || !live.methods.decision || !live.methods.competition_count) throw new Error('Deployed schema does not match.');
+if (!live.methods.resolve || !live.methods.observe_void || !live.methods.void_observation ||
+    !live.methods.decision || !live.methods.competition_count) throw new Error('Deployed schema does not match.');
 const competitionCount = Number(await client.readContract({
   address, functionName: 'competition_count', args: [], transactionHashVariant: TransactionHashVariant.LATEST_FINAL,
 }));

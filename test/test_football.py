@@ -106,6 +106,24 @@ class ResolverEvidenceTests(unittest.TestCase):
         fixture["date"] = "2026-12-05T21:00Z"
         self.assertEqual(self.normalize(fixture), (KICKOFF + 3600, 2, 0, 0))
 
+    def test_a_reported_interruption_must_agree_and_wait_for_the_void_window(self):
+        abandoned = copy.deepcopy(MATCH)
+        abandoned["status"]["type"]["name"] = "STATUS_ABANDONED"
+        cancelled = copy.deepcopy(abandoned)
+        cancelled["status"]["type"]["name"] = "STATUS_CANCELED"
+        evidence = RULES["read_match"](abandoned, KICKOFF, 337, 382)
+        self.assertFalse(RULES["corroborates_match"](cancelled, evidence, KICKOFF, 337, 382))
+        self.assertFalse(RULES["corroborates_match"](MATCH, evidence, KICKOFF, 337, 382))
+        eligible = RULES["adjudicable_status"]
+        self.assertTrue(eligible(1, 5400))
+        self.assertFalse(eligible(2, 86399))
+        self.assertTrue(eligible(2, 86400))
+        signature = f"STATUS_ABANDONED:{KICKOFF}"
+        observed = KICKOFF + 86400
+        stored = f"{observed}|{signature}"
+        self.assertEqual(RULES["same_void_since"](stored, signature), observed)
+        self.assertEqual(RULES["same_void_since"](stored, f"STATUS_CANCELED:{KICKOFF}"), 0)
+
     def test_scoreboard_covers_both_adjacent_local_dates(self):
         self.assertEqual(RULES["scoreboard_dates"](1_796_517_000), ("20261206", "20261205", "20261207"))
         self.assertEqual(RULES["scoreboard_dates"](1_798_761_600), ("20270101", "20261231", "20270102"))
