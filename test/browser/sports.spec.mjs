@@ -8,15 +8,15 @@ const client = createPublicClient({ chain, transport: http() });
 const wallet = createWalletClient({ chain, transport: http() });
 const hub = { address: '0xe7f1725E7734CE288F8367e1Bb143E90bb3F0512', abi: artifact('SportsHub').abi };
 const token = { address: '0x5FbDB2315678afecb367f032d93F642f64180aa3', abi: artifact('ZUSD').abi };
+const book = { address: '0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0', abi: artifact('Sportsbook').abi };
 
-test('connects, claims, creates a combo, approves, bets and redeems', async ({ page }) => {
-  const [, , signer, bettor, agreeing, opposing] = await wallet.getAddresses();
+async function connectTestWallet(page, account) {
   let connected = false;
   await page.exposeFunction('localWalletRequest', async ({ method, params }) => {
     if (method === 'eth_requestAccounts') connected = true;
-    if (method === 'eth_accounts' || method === 'eth_requestAccounts') return connected ? [bettor] : [];
+    if (method === 'eth_accounts' || method === 'eth_requestAccounts') return connected ? [account] : [];
     if (method === 'eth_chainId') return '0x1159';
-    if (method === 'eth_sendTransaction' && params?.[0]?.from?.toLowerCase() === bettor.toLowerCase()) {
+    if (method === 'eth_sendTransaction' && params?.[0]?.from?.toLowerCase() === account.toLowerCase()) {
       return client.request({ method, params });
     }
     throw new Error(`Unsupported local wallet request: ${method}`);
@@ -24,45 +24,44 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
   await page.addInitScript(() => {
     window.ethereum = { request: input => window.localWalletRequest(input), on() {}, removeListener() {} };
   });
+}
+
+test('total stake is split into three priced Singles and GenLayer-certified results pay correctly', async ({ page }) => {
+  const [, , signer, bettor] = await wallet.getAddresses();
+  await connectTestWallet(page, bettor);
   await page.goto('/#/faucet');
   await page.getByRole('heading', { name: 'zUSDC faucet' }).waitFor();
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
-  await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeEnabled();
   await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
-  await expect(page.getByRole('status')).toContainText('Confirmed on LitVM.');
+  await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
   await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeDisabled();
-
   await page.goto('/#/sports/1');
-  await expect(page.getByRole('button', { name: 'Build combo' })).toHaveAttribute('aria-pressed', 'true');
-  await page.getByRole('button', { name: /^Harbor FC to win Add leg$/ }).click();
-  await page.getByRole('button', { name: 'Over 2.5 goals' }).click();
-  await page.getByRole('button', { name: 'Both teams to score', exact: false }).click();
-  await expect(page.getByText('3 / 3 legs')).toBeVisible();
-  await expect(page.getByRole('button', { name: /Harbor FC or draw/ })).toBeDisabled();
-  await page.getByRole('button', { name: 'Open combo ticket' }).click();
-  await expect(page).toHaveURL(/sports\/1\/4$/);
-  const slip = page.locator('#bet-ticket');
-  await expect(slip.getByRole('heading')).toContainText('Harbor FC to win + Over 2.5 goals + Both teams to score');
-  await slip.getByRole('button', { name: '25', exact: true }).click();
-  await slip.getByRole('button', { name: 'Review approval' }).click();
-  await slip.getByRole('button', { name: 'Approve in wallet' }).click();
-  await expect(page.getByRole('status')).toContainText('Confirmed on LitVM.');
-  await slip.getByRole('button', { name: 'Review YES bet' }).click();
-  await slip.getByRole('button', { name: 'Place bet in wallet' }).click();
-  await expect(page.getByRole('status')).toContainText('Confirmed on LitVM.');
-  await expect(slip.getByText('Your stakes')).toBeVisible();
+  await page.getByRole('button', { name: 'Under 4.5 goals 1.23' }).click();
+  await page.getByRole('button', { name: 'Over 3.5 goals 2.15' }).click();
+  await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await expect(slip.getByRole('button', { name: 'Singles' })).toHaveAttribute('aria-pressed', 'true');
+  await expect(slip.getByRole('button', { name: 'Multiple' })).toBeDisabled();
 
-  // The local test supplies an authenticated result at the Studio-to-LitVM boundary.
-  for (const [account, side] of [[agreeing, true], [opposing, false]]) {
-    for (const [target, functionName, args] of [
-      [token, 'claim', []],
-      [token, 'approve', [hub.address, 25_000_000n]],
-      [hub, 'stake', [4n, side, 25_000_000n]],
-    ]) {
-      const hash = await wallet.writeContract({ ...target, account, functionName, args });
-      await client.waitForTransactionReceipt({ hash });
-    }
-  }
+  await slip.locator('#book-stake').fill('100');
+  await expect(slip.getByRole('definition').first()).toContainText('100 zUSDC');
+  await expect(slip.getByText('Stake 33.333334', { exact: false })).toHaveCount(1);
+  await expect(slip.getByText('Stake 33.333333', { exact: false })).toHaveCount(2);
+  await slip.getByRole('button', { name: 'Per selection' }).click();
+  await expect(slip.getByRole('definition').first()).toContainText('300 zUSDC');
+  await slip.getByRole('button', { name: 'Total stake' }).click();
+  await expect(slip.getByRole('definition').first()).toContainText('100 zUSDC');
+
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+  await slip.getByRole('button', { name: 'Place bet' }).click();
+  await expect(slip).toContainText('Your bet is booked.');
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(900_000_000n);
+  const [count, , entries] = await client.readContract({ ...book, functionName: 'myBets', args: [bettor, 0n, 8n] });
+  expect(count).toBe(3n);
+  expect(entries.map(entry => entry.stake)).toEqual([33_333_333n, 33_333_333n, 33_333_334n]);
+
+  // Test the wallet-to-payout lifecycle using an authenticated score at the relay boundary.
   const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [1n] });
   const latest = await client.getBlock();
   await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 7200n - latest.timestamp)] });
@@ -70,32 +69,58 @@ test('connects, claims, creates a combo, approves, bets and redeems', async ({ p
   const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [1n] });
   const hash = await wallet.writeContract({
     ...hub, account: signer, functionName: 'certifyFixture',
-    args: [1n, rules, 1, 2, 1, keccak256(stringToHex('isolated browser test result'))],
+    args: [1n, rules, 1, 3, 1, keccak256(stringToHex('isolated sportsbook browser test'))],
   });
   await client.waitForTransactionReceipt({ hash });
-
-  await page.reload();
-  await slip.getByRole('button', { name: 'Apply result' }).click();
-  await expect(page.getByRole('status')).toContainText('Confirmed on LitVM.');
-  await expect(slip).toContainText('37.5');
-  await slip.getByRole('button', { name: 'Redeem' }).click();
-  await expect(slip).toContainText('Redeemed 37.5');
-  await page.getByRole('link', { name: 'My bets' }).click();
-  await expect(page.getByRole('heading', { name: 'My bets' })).toBeVisible();
-  await expect(page.getByText('Paid 37.5')).toBeVisible();
+  await slip.getByRole('button', { name: 'Close bet slip' }).click();
+  await page.getByRole('link', { name: 'My bets' }).first().click();
+  await expect(page.getByRole('heading', { name: 'Bet history' })).toBeVisible();
+  const first = page.locator('.book-history-entry').filter({ hasText: 'Under 4.5 goals' });
+  await first.getByRole('button', { name: 'Receive payout' }).click();
+  await expect(first.getByText('Paid')).toBeVisible();
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(941_000_000n);
 });
 
-test('mobile board and ticket fit the viewport', async ({ page }) => {
+test('mobile slip remembers picks across fixtures and shows a 4.00 Multiple', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/');
-  await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
-  await page.getByRole('button', { name: 'All', exact: true }).click();
-  await page.locator('.fixture-card').first().click();
-  await page.getByRole('heading', { name: 'Betting markets' }).waitFor();
-  const single = page.getByRole('button', { name: 'Single bet' });
-  if (await single.isVisible()) await single.click();
-  await page.getByRole('button', { name: /^Harbor FC to win (No stakes|Open pool)$/ }).click();
-  await expect(page.locator('#bet-ticket').getByRole('heading')).toContainText('Harbor FC to win');
+  await page.goto('/#/sports/2');
+  await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
+  await page.goto('/#/sports/3');
+  await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
+  await page.getByRole('button', { name: 'Bet slip (2)' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await slip.getByRole('button', { name: 'Multiple' }).click();
+  await slip.locator('#book-stake').fill('100');
+  await expect(slip.getByText('4.00', { exact: true })).toBeVisible();
+  await expect(slip.getByText('400 zUSDC')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await expect(page.locator('header .brand-mark')).toBeVisible();
+});
+
+test('live tracker depicts reported marker locations and score', async ({ page }) => {
+  const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
+  const latest = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 600n - latest.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  await page.route('https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=10002', route =>
+    route.fulfill({
+      json: {
+        header: { id: '10002', league: { slug: 'eng.1' }, competitions: [{
+          status: { type: { state: 'in', shortDetail: "10'" } },
+          competitors: [
+            { homeAway: 'home', team: { id: '103' }, score: '1' },
+            { homeAway: 'away', team: { id: '104' }, score: '0' },
+          ],
+        }] },
+        keyEvents: [{ id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
+          team: { id: '103' }, fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 }],
+      },
+      headers: { 'access-control-allow-origin': '*' },
+    }));
+  await page.goto('/#/sports/2');
+  const tracker = page.getByRole('region', { name: 'Match tracker' });
+  await expect(tracker).toContainText('LIVE MATCH TRACKER');
+  await expect(tracker).toContainText('1 : 0');
+  await expect(tracker).toContainText('Goal');
+  await expect(tracker.locator('.incident-origin')).toHaveAttribute('style', /left: 88%;/);
 });

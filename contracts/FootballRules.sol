@@ -34,6 +34,14 @@ library FootballRules {
         return true;
     }
 
+    function validSingle(uint16 leg) internal pure returns (bool) {
+        return _valid(leg / 100, leg % 100);
+    }
+
+    function winsSingle(uint16 leg, uint8 home, uint8 away) internal pure returns (bool) {
+        return _winsLeg(leg, home, away);
+    }
+
     function _valid(uint16 family, uint16 selection) private pure returns (bool) {
         if (family == 1 || family == 5) return selection <= 2;
         if (family == 3) return selection <= 1;

@@ -1,12 +1,14 @@
 import { useState } from 'react';
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck, X } from 'lucide-react';
-import { encodeFunctionData } from 'viem';
+import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck } from 'lucide-react';
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
-import { fixturePhase, fixturesOffers, leagues, legLabel, lookupOffer, offerGroups, readFixture, readFixtures, readFootballDecision, readOffer, sportsHub, sportSourceLink, type Fixture, type Market } from './sports-data';
+import { fixturePhase, leagues, legLabel, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
+import { decimalOdds, fixturePrices, readOffers, selectionKey, type Selection } from './book-data';
+import { useSlip } from './betslip';
+import { MatchPitch } from './match-pitch';
+import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 
 function Team({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
   return <span className="team"><ClubCrest key={id} name={name} id={id} away={away} /><strong>{name}</strong></span>;
@@ -16,17 +18,40 @@ function Score({ fixture }: { fixture: Fixture }) {
   return <span className="score-pair" aria-label={fixture.result === 1 ? `Final score ${fixture.homeGoals} to ${fixture.awayGoals}` : 'Versus'}>{fixture.result === 1 ? `${fixture.homeGoals} : ${fixture.awayGoals}` : 'VS'}</span>;
 }
 
+
+const resultNames = ['Home', 'Draw', 'Away'];
+const resultShort = ['1', 'X', '2'];
+
+function pickedOffer(fixture: Fixture, selection: number, price: number): Selection {
+  return {
+    fixtureId: fixture.id.toString(), selection, price,
+    label: legLabel(selection, fixture),
+    match: `${fixture.home} vs ${fixture.away}`,
+    kickoff: Number(fixture.kickoff),
+  };
+}
+
 export function SportsBoard({ session }: { session: Session }) {
   const [page, setPage] = useState(0);
   const [retry, setRetry] = useState(0);
   const [filter, setFilter] = useState('Upcoming');
   const [league, setLeague] = useState('');
   const [search, setSearch] = useState('');
-  const query = useQuery(`sports-page-${page}`, () => readFixtures(page), session.refresh + retry, 60000);
-  const ordered = [...query.data?.rows ?? []].sort((a, b) => a.kickoff < b.kickoff ? -1 : a.kickoff > b.kickoff ? 1 : 0);
-  const open = ordered.filter(f => fixturePhase(f, session.now) === 'Open');
-  const featured = open[0] ?? ordered.at(-1);
-  const visible = ordered.filter(f => {
+  const slip = useSlip();
+  const query = useQuery(`sports-page-${page}`, async () => {
+    const result = await readFixtures(page);
+    const odds = result.rows.length ? await fixturePrices(result.rows.map(fixture => fixture.id)) : [];
+    return {
+      count: result.count,
+      rows: result.rows.map((fixture, i) => ({ fixture, odds: odds[i] ?? [0, 0, 0] })),
+    };
+  }, session.refresh + retry, 60000);
+  const ordered = [...query.data?.rows ?? []].sort((a, b) => a.fixture.kickoff < b.fixture.kickoff ? -1 : a.fixture.kickoff > b.fixture.kickoff ? 1 : 0);
+  const open = ordered.filter(({ fixture }) => fixturePhase(fixture, session.now) === 'Open');
+  const playing = ordered.find(({ fixture }) => !fixture.result && session.now >= Number(fixture.kickoff) &&
+    session.now < Number(fixture.kickoff) + 3 * 3600);
+  const featured = playing?.fixture ?? open[0]?.fixture ?? ordered.at(-1)?.fixture;
+  const visible = ordered.filter(({ fixture: f }) => {
     const status = fixturePhase(f, session.now);
     return (!league || f.league === Number(league)) &&
       `${f.home} ${f.away} ${leagues[f.league].name}`.toLowerCase().includes(search.trim().toLowerCase()) &&
@@ -38,18 +63,13 @@ export function SportsBoard({ session }: { session: Session }) {
       <div className="hero-copy">
         <div className="section-label"><BrandMark /> Football sportsbook</div>
         <h1>Read the game.<br /><em>Make your play.</em></h1>
-        <p>Explore match results, goal lines and same-match combinations. Every supported selection settles from the official score verified on GenLayer.</p>
+        <p>Tap the odds to add a selection. Place Singles or combine different matches into a Multiple with one zUSDC stake.</p>
         <div className="hero-actions"><a className="primary" href="#match-board" onClick={event => { event.preventDefault(); document.getElementById('match-board')?.scrollIntoView({ behavior: 'smooth' }); }}>Browse fixtures <ArrowDownRight size={17} /></a><a className="secondary" href="#/faucet">Get test funds <ArrowRight size={16} /></a></div>
       </div>
-      <div className="signal-panel pitch-panel">
-        <div className="signal-top"><span><CircleDot size={14} /> NEXT ON THE PITCH</span><span className="signal-source">{featured ? leagues[featured.league].name : 'Football'}</span></div>
-        <div className="pitch-art" aria-hidden="true"><span className="pitch-mid" /><BrandMark className="pitch-watermark" /><span className="pitch-box left" /><span className="pitch-box right" /></div>
-        <div className="pitch-center">{featured ? <><Team name={featured.home} id={featured.homeId} /><Score fixture={featured} /><Team name={featured.away} id={featured.awayId} away /></> : <p>{query.error ? 'Fixture feed unavailable' : query.data ? 'No fixtures published yet' : 'Loading fixtures…'}</p>}</div>
-        <div className="signal-bottom">{featured ? <><span><Clock3 size={14} /> {dateLabel(featured.kickoff)}</span><a href={`#/sports/${featured.id}`}>View match <ArrowUpRight size={15} /></a></> : <span>Awaiting fixture listings</span>}</div>
-      </div>
+      <MatchPitch fixture={featured} now={session.now} error={Boolean(query.error)} />
     </section>
     <section id="match-board" className="board" aria-labelledby="board-heading">
-      <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Choose a fixture to explore its markets or build a same-match combination.</p></div><div className="board-count"><b>{query.data?.count.toString() ?? '—'}</b> registered fixtures</div></div>
+      <div className="section-heading"><div><h2 id="board-heading">Match board</h2><p>Bet on the full-time result or open a fixture to see goal lines and other available markets.</p></div><div className="board-count"><b>{query.data?.count.toString() ?? '—'}</b> registered fixtures</div></div>
       <div className="toolbar">
         <div className="filter-tabs" aria-label="Fixture status">{['Upcoming', 'Awaiting score', 'Final', 'All'].map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => setFilter(item)} aria-pressed={filter === item}>{item}</button>)}</div>
         <div className="filter-inputs">
@@ -60,11 +80,25 @@ export function SportsBoard({ session }: { session: Session }) {
       {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
       {!query.data && !query.error ? <Loading /> : null}
       {query.data && !visible.length && <Empty kind="search" title="No fixtures in this view"><p>Try another league, status, or page.</p></Empty>}
-      <div className="card-grid">{visible.map(fixture => <a className="market-card fixture-card" key={fixture.id} href={`#/sports/${fixture.id}`}>
-        <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={fixturePhase(fixture, session.now)} /></div>
-        <div className="fixture-card-teams"><Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away /></div>
-        <div className="card-footer"><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><ArrowUpRight size={16} /></div>
-      </a>)}</div>
+      <div className="card-grid">{visible.map(({ fixture, odds }) => {
+        const status = fixturePhase(fixture, session.now);
+        return <article className="market-card fixture-card" key={fixture.id}>
+          <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
+          <a className="fixture-card-teams" href={`#/sports/${fixture.id}`} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
+            <Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away />
+          </a>
+          {status === 'Open' && <div className="match-odds" aria-label="Full-time result">{odds.map((price, index) => {
+            const pick = pickedOffer(fixture, 100 + index, price);
+            const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
+            return <button className={active ? 'odd chosen' : 'odd'} key={resultShort[index]} disabled={price === 0}
+              aria-label={`${fixture.home} vs ${fixture.away} ${resultNames[index]} ${price ? decimalOdds(price) : 'unpriced'}`}
+              aria-pressed={active} onClick={() => slip.toggle(pick)}>
+              <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : '—'}</strong>
+            </button>;
+          })}</div>}
+          <a className="card-footer" href={`#/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
+        </article>;
+      })}</div>
       {query.data && (page > 0 || query.data.count > 24n) && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={query.data.count <= BigInt(page + 1) * 24n}>Next</button></div>}
     </section>
   </>;
@@ -78,116 +112,59 @@ export function FixturePage({ id, selected, session }: { id: bigint; selected?: 
 }
 
 function FixtureContent({ fixture, selected, session }: { fixture: Fixture; selected?: bigint; session: Session }) {
-  const [page, setPage] = useState(0);
-  const [modeOverride, setMode] = useState<'browse' | 'combo'>();
-  const [legs, setLegs] = useState<number[]>([]);
-  const [homeScore, setHomeScore] = useState('1');
-  const [awayScore, setAwayScore] = useState('0');
-  const [error, setError] = useState('');
-  const [opening, setOpening] = useState(false);
-  const offers = useQuery(`offer-list-${fixture.id}-${page}`, () => fixturesOffers(fixture.id, page), session.refresh);
-  const chosen = useQuery(`offer-${fixture.id}-${selected}`, async () => {
+  const [retry, setRetry] = useState(0);
+  const slip = useSlip();
+  const upcoming = fixturePhase(fixture, session.now) === 'Open';
+  const offers = useQuery(`listed-odds-${fixture.id}`, () => readOffers(fixture.id), session.refresh + retry, upcoming ? 30000 : 0);
+  const legacy = useQuery(`legacy-${fixture.id}-${selected}`, async () => {
     if (selected === undefined) return;
     const offer = await readOffer(selected);
-    if (offer.fixtureId !== fixture.id) throw new Error('This offer belongs to a different match.');
+    if (offer.fixtureId !== fixture.id) throw new Error('This legacy pool belongs to a different match.');
     return offer;
-  }, session.refresh, selected === undefined ? 0 : 18000);
-  const upcoming = fixturePhase(fixture, session.now) === 'Open';
-  const mode = upcoming && (modeOverride ?? (selected ? 'browse' : 'combo')) === 'combo' ? 'combo' : 'browse';
-  const canCreate = session.confirmed !== undefined && session.now < Number(fixture.kickoff) - 900;
-  const listed = offers.data?.offers ?? [];
-  const byLeg = (leg: number) => listed.find(offer => offer.legs.length === 1 && offer.legs[0] === leg);
-  const extra = listed.filter(offer => offer.legs.length > 1 || !offerGroups.some(group => group.legs.includes(offer.legs[0])));
-  const openTicket = (id: bigint) => {
-    window.location.hash = `/sports/${fixture.id}/${id}`;
-    setMode(undefined);
-  };
-  const check = async (selection: number[]) => {
-    if (opening) return;
-    setOpening(true);
-    setError('');
-    try {
-      const sorted = [...selection].sort((a, b) => a - b);
-      const prior = await lookupOffer(fixture.id, sorted);
-      if (prior) return openTicket(prior);
-      if (!canCreate) throw new Error('Offer creation has closed for this match.');
-      if (!session.ready) return session.walletAction();
-      const ok = await session.send('Open betting pool', sportsHub.address, encodeFunctionData({ abi: sportsHub.abi, functionName: 'createOffer', args: [fixture.id, sorted] }));
-      if (!ok) return;
-      const newId = await lookupOffer(fixture.id, sorted);
-      if (!newId) throw new Error('Pool confirmed. Refresh this match to open the ticket.');
-      openTicket(newId);
-    } catch (error) {
-      setError(errorMessage(error));
-    } finally {
-      setOpening(false);
-    }
-  };
-  const toggle = (leg: number) => {
-    const family = Math.floor(leg / 100);
-    setError('');
-    if (legs.includes(leg)) return setLegs(legs.filter(value => value !== leg));
-    const otherLegs = legs.filter(value => Math.floor(value / 100) !== family);
-    if (otherLegs.length === 3) return setError('A same-match combination supports up to three legs.');
-    setLegs([...otherLegs, leg]);
-  };
+  }, session.refresh, selected !== undefined ? 18000 : 0);
+  const groups = new Map<number, { selection: number; price: number }[]>();
+  (offers.data ?? []).forEach(offer => {
+    const family = Math.floor(offer.selection / 100);
+    const group = groups.get(family) ?? [];
+    group.push(offer);
+    groups.set(family, group);
+  });
+  const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals' };
   return <div className="workspace">
     <a className="breadcrumb" href="#/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
     <div className="panel fixture-title">
       <div className="section-label"><BrandMark /> {leagues[fixture.league].name}</div>
-      <div className="match-heading">
-        <ClubCrest key={fixture.homeId} name={fixture.home} id={fixture.homeId} />
-        <h1>{fixture.home} <em>vs</em> {fixture.away}</h1>
-        <ClubCrest key={fixture.awayId} name={fixture.away} id={fixture.awayId} away />
-      </div>
+      <div className="match-heading"><ClubCrest key={fixture.homeId} name={fixture.home} id={fixture.homeId} />
+        <h1>{fixture.home} <em>vs</em> {fixture.away}</h1><ClubCrest key={fixture.awayId} name={fixture.away} id={fixture.awayId} away /></div>
       <div className="fixture-title-meta"><span className="date"><Clock3 size={14} /> {dateLabel(fixture.kickoff)}</span><State status={fixturePhase(fixture, session.now)} />
-        {upcoming && <span className="date">Staking closes in {duration(Number(fixture.kickoff) - 300 - session.now)}</span>}
+        {upcoming && <span className="date">Odds close in {duration(Number(fixture.kickoff) - 300 - session.now)}</span>}
         {fixture.result === 1 && <Score fixture={fixture} />}</div>
     </div>
-    <div className={`detail-grid ${selected || mode === 'combo' ? 'has-ticket' : ''}`}>
+    <div className={legacy.data ? 'detail-grid has-ticket' : 'fixed-odds-layout'}>
       <div className="detail-main">
         <section className="panel football-markets">
-          <div className="section-heading"><div><div className="section-label"><Layers3 size={15} /> Full time</div><h2>Betting markets</h2></div>
-            {upcoming && <div className="filter-tabs" role="group" aria-label="Bet mode">
-              <button className={mode === 'browse' ? 'selected' : ''} aria-pressed={mode === 'browse'} onClick={() => { setMode('browse'); setError(''); }}>Single bet</button>
-              <button className={mode === 'combo' ? 'selected' : ''} aria-pressed={mode === 'combo'} onClick={() => { setMode('combo'); setError(''); }}>Build combo</button>
-            </div>}</div>
-          {mode === 'combo' && <p className="muted">Pick two or three compatible selections from separate groups. YES pays only if every selection passes.</p>}
-          {error && <ErrorBox>{error}</ErrorBox>}
-          {offers.error ? <ErrorBox>{errorMessage(offers.error)}</ErrorBox> : null}
-          <div className="offer-list">{offerGroups.map(group => <div key={group.title} className="offer-group">
-            <h3>{group.title}</h3><div className="offer-choices">{group.legs.filter(leg => upcoming || byLeg(leg)).map(leg => {
-              const offer = byLeg(leg);
-              const share = offer ? poolShare(offer) : null;
-              const groupFilled = legs.some(selectedLeg => Math.floor(selectedLeg / 100) === Math.floor(leg / 100));
-              const atLimit = mode === 'combo' && legs.length === 3 && !groupFilled;
-              const hint = mode === 'combo'
-                ? legs.includes(leg) ? 'Added' : atLimit ? 'Ticket full' : 'Add leg'
-                : offer ? share === null ? 'No stakes' : `${share}% YES pool` : offers.data ? 'Open pool' : 'Loading pool';
-              return <button type="button" className={(mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id) ? 'offer-choice chosen' : 'offer-choice'} key={leg} aria-pressed={mode === 'combo' ? legs.includes(leg) : selected !== undefined && selected === offer?.id} title={atLimit ? 'Remove a leg to add this market group.' : undefined} disabled={atLimit || opening || (mode !== 'combo' && !offer && (!offers.data || !canCreate))}
-                onClick={() => mode === 'combo' ? toggle(leg) : offer ? openTicket(offer.id) : void check([leg])}>
-                <span>{legLabel(leg, fixture)}</span><small>{hint}</small>
-              </button>;
+          <div className="section-heading"><div><div className="section-label">Full time</div><h2>Betting markets</h2></div>{upcoming && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
+          {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
+          {!offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
+          {offers.data && !groups.size && <p className="muted">There are no published odds for this match.</p>}
+          {[...groups].map(([family, group]) => <div key={family} className="offer-group">
+            <h3>{titles[family] ?? 'Other markets'}</h3><div className="offer-choices odds-choices">{group.map(({ selection, price }) => {
+              const pick = pickedOffer(fixture, selection, price);
+              const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
+              return <button className={active ? 'offer-choice chosen' : 'offer-choice'} aria-pressed={active} disabled={!upcoming || !!offers.error}
+                key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
-          </div>)}</div>
-          {mode === 'browse' && upcoming && <div className="offer-group exact-score"><h3>Correct score</h3><div><label>{fixture.home}<select value={homeScore} onChange={e => setHomeScore(e.target.value)}>{[0, 1, 2, 3, 4, 5, 6].map(x => <option key={x}>{x}</option>)}</select></label><label>{fixture.away}<select value={awayScore} onChange={e => setAwayScore(e.target.value)}>{[0, 1, 2, 3, 4, 5, 6].map(x => <option key={x}>{x}</option>)}</select></label><button className="secondary" disabled={opening} onClick={() => check([400 + Number(homeScore) * 10 + Number(awayScore)])}>Open ticket <ArrowUpRight size={14} /></button></div></div>}
-          {!!extra.length && <div className="offer-group"><h3>Score & combination pools</h3><div className="offer-choices">{extra.map(offer => <button key={offer.id} className="offer-choice" onClick={() => openTicket(offer.id)}><span>{offer.legs.map(leg => legLabel(leg, fixture)).join(' + ')}</span><small><Amount value={total(offer)} /></small></button>)}</div></div>}
-          {offers.data && offers.data.count > 28n && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={offers.data.count <= BigInt(page + 1) * 28n}>Next</button></div>}
+          </div>)}
+          {groups.has(2) && <p className="muted">Z-Market prices alternate goal lines using the listed total as its reference.</p>}
         </section>
+        <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />
-        {chosen.data && <ActivityFeed market={chosen.data} session={session} />}
+        {legacy.data && <ActivityFeed market={legacy.data} session={session} />}
       </div>
-      {mode === 'combo' ? <aside className="panel ticket"><div className="ticket-top"><div className="section-label"><BrandMark /> Building combo</div><span className="state">{legs.length} / 3 legs</span></div><h2>{legs.length ? `${legs.length} selections` : 'Build your ticket'}</h2>
-        <div className="combo-legs">{legs.map(leg => <div key={leg}><span>{legLabel(leg, fixture)}</span><button className="icon-button" aria-label={`Remove ${legLabel(leg, fixture)}`} onClick={() => toggle(leg)}><X size={15} /></button></div>)}</div>
-        {!legs.length && <p className="muted">Add selections from the match markets.</p>}
-        {!session.ready && legs.length >= 2 ? <WalletGate session={session} /> : <button className="primary full" disabled={legs.length < 2 || opening || session.busy} onClick={() => check(legs)}>Open combo ticket <ArrowRight size={16} /></button>}
-      </aside> : chosen.error ? <ErrorBox>{errorMessage(chosen.error)}</ErrorBox>
-        : chosen.data ? <BetTicket market={chosen.data} fixture={fixture} key={`${selected}-${session.account}`} session={session} title={chosen.data.legs.map(leg => legLabel(leg, fixture)).join(' + ')} />
-        : <aside className="panel ticket"><div className="section-label"><Layers3 size={16} /> Bet slip</div><h2>{selected ? 'Loading ticket…' : 'Select a market'}</h2><p className="muted">Choose a single selection or combine up to three in one pool.</p></aside>}
+      {legacy.data ? <BetTicket market={legacy.data} fixture={fixture} key={`${selected}-${session.account}`} session={session} title={legacy.data.legs.map(leg => legLabel(leg, fixture)).join(' + ')} /> : null}
     </div>
   </div>;
 }
-
 function Settlement({ fixture, session }: { fixture: Fixture; session: Session }) {
   const ready = session.now >= Number(fixture.kickoff) + 7200;
   const decision = useQuery(`football-score-${fixture.id}-${ready}-${fixture.result}`, () => ready ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, ready && !fixture.result ? 60000 : 0);

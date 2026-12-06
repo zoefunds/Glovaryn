@@ -8,6 +8,9 @@ import { readBalance, readPortfolio, studioExplorer } from './data';
 import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session, type Send } from './ui';
 import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
+import { BookSlip, SlipButton, SlipProvider } from './betslip';
+import { BookPortfolio } from './book-portfolio';
+import { sportsbook } from './book-data';
 import './style.css';
 
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
@@ -83,7 +86,7 @@ function App() {
         <a href="#/portfolio" aria-current={route === '/portfolio' ? 'page' : undefined}>My bets</a>
         <a href="#/faucet" aria-current={route === '/faucet' ? 'page' : undefined}>Faucet</a>
       </nav>
-      <div className="header-actions">
+      <div className="header-actions"><SlipButton />
         <span className="network"><i /> LiteForge <b>TESTNET</b></span>
         {ready ? <a href="#/portfolio" className="wallet-button"><Wallet size={15} /><span>{account!.slice(0, 6)}…{account!.slice(-4)}</span></a>
           : <button className="wallet-button" onClick={walletAction}><Wallet size={15} /><span>{account ? 'Switch to LitVM' : 'Connect wallet'}</span></button>}
@@ -98,7 +101,8 @@ function App() {
         : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
-    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${sportsHub.address}`} target="_blank" rel="noreferrer">LitVM contracts <ExternalLink size={12} /></a><a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
+    <BookSlip session={session} />
+    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${sportsbook.address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a><a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}
       <div><strong>{tx.label}</strong><p>{tx.phase === 'signature' ? 'Review the request in your wallet.' : tx.phase === 'pending' ? 'Submitted to LitVM. Waiting for confirmation.' : tx.phase === 'confirmed' ? 'Confirmed on LitVM.' : tx.message}</p>
@@ -135,10 +139,11 @@ function Portfolio({ session }: { session: Session }) {
   return <section className="workspace"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
       <div className="stats">{[['Wallet balance', session.balance?.balance], ['Stake in progress', query.data && active], ['Claimable', query.data && claimable], ['Resolved P&L', query.data && realized]].map(([label, value]) => <div className="panel stat" key={String(label)}><span>{label}</span><strong>{typeof value === 'bigint' ? <Amount value={value} /> : '—'}</strong></div>)}</div>
-      <div className="section-heading"><h2>Bet history</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div></div>
+      <BookPortfolio session={session} />
+      {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div></div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}
       {!query.data && !query.error ? <Loading count={1} /> : null}
-      {query.data && !visible.length && <Empty title="No bets in this view"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
+      {rows.length > 0 && !visible.length && <Empty title="No pool bets in this view"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
       {visible.length > 0 && <div className="position-list">{visible.map(({ market, fixture, position, title, context, link }) => <article className="panel position" key={market.id}>
         <div><a href={link}><strong>{title}</strong></a><div className="date">{context} · {net.dateLabel(fixture.kickoff)}</div></div>
         <span>YES <b><Amount value={position.yes} /></b></span><span>NO <b><Amount value={position.no} /></b></span>
@@ -149,4 +154,4 @@ function Portfolio({ session }: { session: Session }) {
   </section>;
 }
 
-createRoot(document.getElementById('root')!).render(<App />);
+createRoot(document.getElementById('root')!).render(<SlipProvider><App /></SlipProvider>);

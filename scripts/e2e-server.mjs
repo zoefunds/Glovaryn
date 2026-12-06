@@ -33,18 +33,32 @@ async function deploy(contract, args) {
 }
 const token = await deploy('ZUSD', []);
 const hub = await deploy('SportsHub', [token.address, signer, registrar]);
+const book = await deploy('Sportsbook', [hub.address, registrar, owner]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
-for (const [functionName, args, account] of [
-  ['registerFixture', [0, 10001n, kickoff, 101, 102, 'Harbor FC', 'Northbridge'], registrar],
-  ['createOffer', [1n, [100]], owner],
-  ['createOffer', [1n, [203]], owner],
-  ['createOffer', [1n, [300]], owner],
+const offers = [
+  { selection: 100, price: 2_000_000 },
+  { selection: 101, price: 3_200_000 },
+  { selection: 102, price: 3_750_000 },
+  { selection: 204, price: 2_150_000 },
+  { selection: 213, price: 2_440_000 },
+  { selection: 215, price: 1_230_000 },
+];
+for (const [target, functionName, args, account] of [
+  [hub, 'registerFixture', [0, 10001n, kickoff, 101, 102, 'Harbor FC', 'Northbridge'], registrar],
+  [hub, 'registerFixture', [0, 10002n, kickoff + 86400n, 103, 104, 'Westport', 'Kingsgate'], registrar],
+  [hub, 'registerFixture', [0, 10003n, kickoff + 90000n, 105, 106, 'Milltown', 'River Rovers'], registrar],
+  [book, 'publishPrices', [1n, offers], registrar],
+  [book, 'publishPrices', [2n, offers], registrar],
+  [book, 'publishPrices', [3n, offers], registrar],
+  [token, 'claim', [], owner],
+  [token, 'approve', [book.address, 1_000_000_000n], owner],
+  [book, 'depositReserve', [1_000_000_000n], owner],
 ]) {
-  const hash = await deployer.writeContract({ ...hub, account, functionName, args });
+  const hash = await deployer.writeContract({ ...target, account, functionName, args });
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
 web = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '15173', '--strictPort'], {
   stdio: 'inherit',
-  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
+  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
 });
 web.once('exit', code => process.exit(code ?? 1));

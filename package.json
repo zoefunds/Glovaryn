@@ -5,7 +5,7 @@
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
-    "test": "forge test && python3 -m unittest discover -s test -p test_\\*.py && node --test test/rpc.test.mjs",
+    "test": "forge test && python3 -m unittest discover -s test -p test_\\*.py && node --test test/odds.test.mjs test/rpc.test.mjs",
     "settle": "node --env-file-if-exists=.env scripts/settle.mjs",
     "test:e2e": "forge build && playwright test"
   },

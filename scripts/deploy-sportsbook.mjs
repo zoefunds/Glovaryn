@@ -1,0 +1,28 @@
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { getAddress, isAddressEqual } from 'viem';
+import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
+
+const output = new URL('../deployments/sportsbook.json', import.meta.url);
+if (existsSync(output)) throw new Error('Sportsbook deployment record exists.');
+if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
+const parent = JSON.parse(readFileSync(new URL('../deployments/sports.json', import.meta.url)));
+const wallet = walletFor('DEPLOY_KEY');
+const treasury = getAddress(process.env.TREASURY_ADDRESS ?? '');
+if (isAddressEqual(treasury, wallet.account.address)) throw new Error('Use a dedicated reserve treasury.');
+const { abi, bytecode } = artifact('Sportsbook');
+const hash = await wallet.deployContract({
+  abi, bytecode: bytecode.object,
+  args: [parent.market.address, parent.registrar, treasury],
+});
+console.log('Sportsbook submitted', hash);
+const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 2 });
+if (receipt.status !== 'success' || !receipt.contractAddress) throw new Error('Sportsbook deployment failed.');
+const { contractAddress: address, blockNumber } = receipt;
+const current = await publicClient.readContract({ address, abi, functionName: 'publisher' });
+if (!isAddressEqual(current, parent.registrar)) throw new Error('Invalid price publisher.');
+const data = {
+  chainId: chain.id, registry: parent.market.address, publisher: parent.registrar,
+  treasury, address, tx: hash, block: String(blockNumber),
+};
+writeFileSync(output, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
+console.log(data);

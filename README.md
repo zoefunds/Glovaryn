@@ -1,15 +1,16 @@
 # Z-Market
 
-[Open Z-Market on Vercel](https://z-market-beryl.vercel.app).
+[Open Z-Market on Vercel](https://playzmarket.vercel.app).
 
-Z-Market is a testnet football sportsbook for match results, goal markets and same-match combinations. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
+Z-Market is a testnet football sportsbook for fixed-odds Singles and Multiples across matches. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
 
 ## Deployed contracts
 
 | Contract | Network | Address |
 | --- | --- | --- |
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0x76128b04627b80d8e556568cc7fa7cb0eaf035fe](https://explorer.testnet.liteforge.zeeve.net/address/0x76128b04627b80d8e556568cc7fa7cb0eaf035fe) |
-| SportsHub | LitVM LiteForge, 4441 | [0xd9ed7d01fefc1740cb5244c713c15c518a1c198d](https://explorer.testnet.liteforge.zeeve.net/address/0xd9ed7d01fefc1740cb5244c713c15c518a1c198d) |
+| SportsHub fixture registry | LitVM LiteForge, 4441 | [0xd9ed7d01fefc1740cb5244c713c15c518a1c198d](https://explorer.testnet.liteforge.zeeve.net/address/0xd9ed7d01fefc1740cb5244c713c15c518a1c198d) |
+| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x260dd5edd4f798c70f7dc6fa51f3f630b7ff05b3](https://explorer.testnet.liteforge.zeeve.net/address/0x260dd5edd4f798c70f7dc6fa51f3f630b7ff05b3) |
 | FootballResolver | GenLayer Studio Next preview, 61997 | [0xDc4F3528bcD1972e367A1D0fcd48372d55B7528c](https://explorer-studio-dev.genlayer.com/address/0xDc4F3528bcD1972e367A1D0fcd48372d55B7528c) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -29,15 +30,17 @@ The frontend defaults to the deployed addresses. Copy `.env.example` to `.env.lo
 
 ## Market coverage
 
-Ten configured domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). A fixture starts with full-time result, total goals, both teams to score, double chance, and team goal pools. Users can also open a correct-score pool and a compatible two- or three-leg same-match combination. Stakes close five minutes before kickoff. The app pools stakes, with no house odds or pool fee.
+Ten configured domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). Tap a listed price to add the selection to a persistent slip. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples lock one stake and one accepted price per fixture. Bets close five minutes before kickoff.
+
+Public pre-match odds supply the listed result and goal totals where available. Z-Market models alternate goal lines from the listed goal total. The scheduled importer lists only complete prices. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void leg has a multiplier of 1.00 in a Multiple. Current same-match selections are separate Singles. The match tracker uses reported score, clock, incidents and any event coordinates available in the live feed.
 
 ## Deployment and operation
 
 1. Use a dedicated deployment account, a funded fixture registrar, and a distinct funded settlement signer. Supply public addresses and any necessary operator keys in a protected local environment using the variables in `.env.example`.
-2. Run `forge build`, `node scripts/export-abi.mjs`, `node --env-file=.env scripts/deploy-litvm.mjs` and `node --env-file=.env scripts/deploy-sports.mjs`. Skip the token deploy when continuing to use the verified token address. The scripts record successful receipts and stop on an existing deployment record.
+2. Run `forge build`, `node scripts/export-abi.mjs`, `node --env-file=.env scripts/deploy-litvm.mjs`, `node --env-file=.env scripts/deploy-sports.mjs`, and `node --env-file=.env scripts/deploy-sportsbook.mjs`. Fund payout coverage with `node --env-file=.env scripts/fund-reserve.mjs 1000 --claim` using a dedicated treasury and testnet gas. Skip the token deploy when continuing to use the verified token address. The scripts record successful receipts and stop on an existing deployment record.
 3. On Studio Next, use chain 61997 and the matching RC SDK. Run `node --env-file=.env scripts/deploy-studio.mjs`. Resume a submitted deployment by passing its Studio transaction hash. The deployment script checks schema, finalization, and execution.
 4. Run `node scripts/import-fixtures.mjs --dry-run` to preview the two-day fixture feed. Run `node --env-file=.env scripts/import-fixtures.mjs` to publish. Repeated imports check existing fixture and offer IDs before sending transactions.
-5. Run `npm run settle -- 1` with `STUDIO_OPERATOR_KEY` and `SETTLEMENT_KEY` after the fixture has a stable final result. If interrupted after submission, run again with the fixture ID and Studio transaction hash. The relay certifies the result on LitVM and applies it to all pools. A wallet may also apply a certified result or a timeout refund from the bet slip. Settlement is currently operated separately from automated fixture creation.
+5. Run `npm run settle -- 1` with `STUDIO_OPERATOR_KEY` and `SETTLEMENT_KEY` after the fixture has a stable final result. If interrupted after submission, run again with the fixture ID and Studio transaction hash. The relay certifies the result on LitVM and applies it to all pools. A wallet may receive a fixed-odds payout from My bets after a score is certified or the fixture times out. Settlement is currently operated separately from automated fixture creation.
 
 ### Always-on fixture imports
 
@@ -45,6 +48,6 @@ To run on Vercel Hobby for personal testnet use, link a project with the CLI, co
 
 ### Tests and trust model
 
-`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, combo creation, approval, staking, score application and redemption. It supplies the certified score at the relay boundary. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
+`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
 
 See [the architecture notes](docs/architecture.md) for source coverage, payout math and the trusted signer boundary.

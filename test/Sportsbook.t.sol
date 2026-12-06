@@ -1,0 +1,153 @@
+// SPDX-License-Identifier: MIT
+pragma solidity 0.8.28;
+
+import {IERC20} from "@openzeppelin/contracts/token/ERC20/IERC20.sol";
+import {SportsHub} from "../contracts/SportsHub.sol";
+import {Sportsbook} from "../contracts/Sportsbook.sol";
+import {ZUSD} from "../contracts/ZUSD.sol";
+
+interface BookVm {
+    function warp(uint256) external;
+    function prank(address) external;
+    function expectRevert(bytes4) external;
+    function expectRevert(bytes calldata) external;
+}
+
+contract SportsbookTest {
+    BookVm private constant vm = BookVm(address(uint160(uint256(keccak256("hevm cheat code")))));
+    address private constant REGISTRAR = address(0x100);
+    address private constant SIGNER = address(0x200);
+    address private constant PLAYER = address(0x300);
+    uint64 private constant KICKOFF = 1_800_010_800;
+    bytes32 private constant VERIFIED = keccak256("finalized Studio receipt");
+    ZUSD private token;
+    SportsHub private registry;
+    Sportsbook private book;
+
+    function setUp() public {
+        vm.warp(KICKOFF - 1 hours);
+        token = new ZUSD();
+        registry = new SportsHub(IERC20(address(token)), SIGNER, REGISTRAR);
+        book = new Sportsbook(registry, REGISTRAR, address(this));
+        for (uint64 id = 1; id <= 3; ++id) {
+            vm.prank(REGISTRAR);
+            registry.registerFixture(0, id, KICKOFF, 42, 77, "Home", "Away");
+            _prices(id, 2e6);
+        }
+        token.claim();
+        token.approve(address(book), 1_000e6);
+        book.depositReserve(1_000e6);
+        vm.prank(PLAYER);
+        token.claim();
+        vm.prank(PLAYER);
+        token.approve(address(book), 1_000e6);
+    }
+
+    function testSingleTotalIsSplitOnChainWithoutChargingExtra() public {
+        Sportsbook.Leg[] memory selected = new Sportsbook.Leg[](3);
+        selected[0] = Sportsbook.Leg(1, 215, 1_230_000);
+        selected[1] = Sportsbook.Leg(1, 204, 2_150_000);
+        selected[2] = Sportsbook.Leg(1, 213, 2_440_000);
+        vm.prank(PLAYER);
+        book.placeSingles(selected, 100e6, true);
+        require(token.balanceOf(PLAYER) == 900e6);
+        (uint256 count,, Sportsbook.Bet[] memory entries) = book.myBets(PLAYER, 0, 8);
+        require(count == 3 && entries[0].stake == 33_333_333 && entries[1].stake == 33_333_333 && entries[2].stake == 33_333_334);
+
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 3, 1);
+        book.settle(1);
+        book.settle(2);
+        book.settle(3);
+        require(book.reserved() == 0);
+        require(token.balanceOf(PLAYER) == 1_012_666_665);
+    }
+
+    function testMultipleLocksOldPricesAndDropsVoidLeg() public {
+        Sportsbook.Leg[] memory selected = _multiple();
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        require(book.reserved() == 80e6);
+        _prices(1, 3e6); // The accepted price remains 2.00.
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 2, 0);
+        _score(2, SportsHub.Result.Void, 0, 0);
+        _score(3, SportsHub.Result.Complete, 1, 0);
+        (Sportsbook.Grade result, uint256 amount) = book.currentGrade(1);
+        require(result == Sportsbook.Grade.Won && amount == 40e6);
+        book.settle(1);
+        require(book.reserved() == 0 && token.balanceOf(PLAYER) == 1030e6);
+        vm.expectRevert(Sportsbook.AlreadySettled.selector);
+        book.settle(1);
+    }
+
+    function testContractRejectsOddsChangeAndDuplicateFixtures() public {
+        Sportsbook.Leg[] memory selected = _multiple();
+        _prices(2, 3e6);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.PriceChanged.selector, uint64(2), uint16(100)));
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        selected[1].fixtureId = 1;
+        vm.expectRevert(Sportsbook.InvalidSlip.selector);
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        require(book.betCount() == 0);
+    }
+
+    function testPerSingleAmountRepeatAndReserveCannotBeWithdrawn() public {
+        Sportsbook.Leg[] memory selected = _multiple();
+        vm.prank(PLAYER);
+        book.placeSingles(selected, 100e6, false);
+        require(token.balanceOf(PLAYER) == 700e6 && book.reserved() == 600e6);
+        require(book.freeReserve() == 700e6);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 701e6, 700e6));
+        book.withdrawReserve(701e6);
+    }
+
+    function testNoPublishOrStakeAfterMarketCloseAndTimeoutVoids() public {
+        Sportsbook.Leg[] memory selected = _multiple();
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        vm.warp(KICKOFF - 5 minutes);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.MarketClosed.selector, uint64(1)));
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        vm.expectRevert(Sportsbook.AwaitingResults.selector);
+        book.settle(1);
+        vm.warp(KICKOFF + 7 days);
+        book.settle(1);
+        require(token.balanceOf(PLAYER) == 1000e6 && book.reserved() == 0);
+    }
+
+    function testReserveRequiredAndSplitMinimumEnforced() public {
+        book.withdrawReserve(1000e6);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 80e6, 10e6));
+        Sportsbook.Leg[] memory selected = _multiple();
+        vm.prank(PLAYER);
+        book.placeMultiple(selected, 10e6);
+        vm.expectRevert(Sportsbook.StakeOutOfRange.selector);
+        vm.prank(PLAYER);
+        book.placeSingles(selected, 2_999_999, true);
+    }
+
+    function _prices(uint64 id, uint32 home) private {
+        Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](4);
+        offers[0] = Sportsbook.Offer(100, home);
+        offers[1] = Sportsbook.Offer(204, 2_150_000);
+        offers[2] = Sportsbook.Offer(213, 2_440_000);
+        offers[3] = Sportsbook.Offer(215, 1_230_000);
+        vm.prank(REGISTRAR);
+        book.publishPrices(id, offers);
+    }
+
+    function _multiple() private pure returns (Sportsbook.Leg[] memory selected) {
+        selected = new Sportsbook.Leg[](3);
+        for (uint64 id = 1; id <= 3; ++id) selected[id - 1] = Sportsbook.Leg(id, 100, 2e6);
+    }
+
+    function _score(uint256 id, SportsHub.Result grade, uint8 home, uint8 away) private {
+        bytes32 rules = registry.fixtureHash(id);
+        vm.prank(SIGNER);
+        registry.certifyFixture(id, rules, grade, home, away, keccak256(abi.encode(VERIFIED, id)));
+    }
+}

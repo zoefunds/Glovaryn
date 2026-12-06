@@ -1,0 +1,76 @@
+[
+  {
+    "type": "function",
+    "name": "offersFor",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Offer[]",
+        "components": [
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "publishPrices",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "offers",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Offer[]",
+        "components": [
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "publisher",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "address"
+      }
+    ],
+    "stateMutability": "view"
+  }
+]
