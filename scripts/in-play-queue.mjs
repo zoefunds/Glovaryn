@@ -1,8 +1,8 @@
 import { QueueClient } from '@vercel/queue';
-import sports from '../deployments/sports.json' with { type: 'json' };
 import { inPlayEnabled, inPlayWindow } from './in-play-publisher.mjs';
+import { queueRegion } from './worker-release.mjs';
 
-export const inPlayQueue = new QueueClient({ region: 'iad1' });
+export const inPlayQueue = new QueueClient({ region: queueRegion });
 export const inPlayTopic = 'z-market-in-play';
 export const inPlayInterval = 30;
 const roundedSlot = time => Math.ceil(time / inPlayInterval) * inPlayInterval;
@@ -15,9 +15,8 @@ export function inPlaySeedSlots(fixtures, now) {
 }
 
 function slotMessage(slot, now) {
-  const target = process.env.IN_PLAY_AUDIT === '1' ? 'audit' : process.env.IN_PLAY_SPORTSBOOK;
   const delaySeconds = Math.max(0, slot - now);
-  return { payload: { slot }, idempotencyKey: `in-play-${sports.market.address}-${target}-${slot}`, delaySeconds,
+  return { payload: { slot }, idempotencyKey: `in-play-${slot}`, delaySeconds,
     retentionSeconds: delaySeconds + 120 };
 }
 
@@ -37,4 +36,11 @@ export async function scheduleNextInPlaySlot(previous) {
   const slot = Math.max(previous + inPlayInterval, roundedSlot(now + 1));
   const { payload, ...options } = slotMessage(slot, now);
   await inPlayQueue.send(inPlayTopic, payload, options);
+}
+
+export async function handOffInPlaySlot(previous, destination) {
+  const now = Math.floor(Date.now() / 1000);
+  const slot = Math.max(previous, roundedSlot(now - inPlayInterval + 1));
+  const { payload, ...options } = slotMessage(slot, now);
+  await destination.send(inPlayTopic, payload, options);
 }

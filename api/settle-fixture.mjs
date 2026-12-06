@@ -1,11 +1,14 @@
 import { processSettlement, settlementWindow } from '../scripts/automatic-settlement.mjs';
-import { queue, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffSettlement, queue, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { workerDestination } from '../scripts/worker-release.mjs';
 
 export default queue.handleNodeCallback(async job => {
   if (!job || typeof job.id !== 'string' || !/^[1-9]\d{0,19}$/.test(job.id) ||
       !Number.isSafeInteger(job.step) || job.step < 0 ||
       (job.hub !== undefined && (typeof job.hub !== 'string' || !/^0x[a-f0-9]{40}$/i.test(job.hub)))) throw new Error('Invalid fixture settlement job.');
   try {
+    const destination = await workerDestination();
+    if (destination) return await handOffSettlement(job, destination);
     const next = await processSettlement(BigInt(job.id), job);
     if (!next) return;
     const step = job.step + 1;

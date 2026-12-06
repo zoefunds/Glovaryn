@@ -2,12 +2,13 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { priceCheckpointMessages } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
-import { inPlaySeedSlots } from '../scripts/in-play-queue.mjs';
+import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
 import { confirmedFootballResult } from '../scripts/final-score-feed.mjs';
-import { scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
+import { hub, scoreCheckInterval } from '../scripts/automatic-settlement.mjs';
+import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
 const raw = {
   provider: { id: '100' },
@@ -82,6 +83,53 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   assert.equal(mirrored.filter(message => message.delaySeconds === 0).length, 1);
   assert.ok(mirrored.some(message => message.idempotencyKey.endsWith(`seed-${mirror}`)));
   assert.equal(priceCheckpointMessages([fixture], now, true, mirror).filter(message => message.delaySeconds === 0).length, 1);
+});
+
+test('only the deployment serving the canonical site runs background jobs', async context => {
+  const release = 'dpl_testDeploymentExample123';
+  const previousDeployment = process.env.VERCEL_DEPLOYMENT_ID;
+  const previousEnvironment = process.env.VERCEL_ENV;
+  context.after(() => {
+    if (previousDeployment === undefined) delete process.env.VERCEL_DEPLOYMENT_ID;
+    else process.env.VERCEL_DEPLOYMENT_ID = previousDeployment;
+    if (previousEnvironment === undefined) delete process.env.VERCEL_ENV;
+    else process.env.VERCEL_ENV = previousEnvironment;
+  });
+  const request = context.mock.method(globalThis, 'fetch', async (url, options) => {
+    assert.equal(url, 'https://z--market.vercel.app/worker-release.json');
+    assert.equal(options.redirect, 'error');
+    return Response.json({ deployment: release });
+  });
+  process.env.VERCEL_ENV = 'production';
+  process.env.VERCEL_DEPLOYMENT_ID = release;
+  assert.equal(await workerDestination(), null);
+  process.env.VERCEL_DEPLOYMENT_ID = 'dpl_previousDeployment123';
+  assert.ok(await workerDestination());
+  process.env.VERCEL_ENV = 'preview';
+  assert.equal(await workerDestination(), null);
+  assert.equal(request.mock.callCount(), 1);
+  await assert.rejects(readWorkerRelease(async () => Response.json({ deployment: 'untrusted' })), /Invalid active worker/);
+});
+
+test('worker handoffs preserve receipt evidence and deduplicate work already scheduled on the current deployment', async () => {
+  const dispatched = [];
+  const destination = { send: async (...message) => { dispatched.push(message); } };
+  const now = Math.floor(Date.now() / 1000);
+  const fixture = { id: 15n, kickoff: BigInt(now + 7200) };
+  const [check] = priceCheckpointMessages([fixture], now);
+  const proof = { hash: '0x' + 'a'.repeat(64), address: '0x' + 'b'.repeat(40) };
+  await handOffPriceCheck(check.payload, destination);
+  await handOffSettlement({ id: '15', hub: hub.address.toUpperCase(), step: 12, ...proof }, destination);
+  await handOffInPlaySlot(Math.floor(now / 30) * 30 - 90, destination);
+  const [price, settlement, inPlay] = dispatched;
+  assert.deepEqual(price.slice(0, 2), [pricingTopic, check.payload]);
+  assert.equal(price[2].idempotencyKey, check.idempotencyKey);
+  assert.deepEqual(settlement.slice(0, 2), [settlementTopic, { id: '15', hub: hub.address, step: 0, ...proof }]);
+  assert.equal(settlement[2].idempotencyKey, `fixture-${hub.address}-15-settlement`);
+  assert.equal(inPlay[0], inPlayTopic);
+  assert.equal(inPlay[1].slot % 30, 0);
+  assert.ok(inPlay[1].slot >= now - 29 && inPlay[1].slot <= now + 1);
+  assert.equal(inPlay[2].idempotencyKey, `in-play-${inPlay[1].slot}`);
 });
 
 const inPlayFixture = { league: 8, eventId: 17n, kickoff: 1_796_517_000n, homeId: 42, awayId: 77 };

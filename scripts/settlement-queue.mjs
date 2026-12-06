@@ -1,13 +1,33 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
-import { adjudicationDelay, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
+import { adjudicationDelay, archivedHub, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
 import { pricingContract } from './fixture-pricing.mjs';
 import { scheduleInPlay } from './in-play-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
+import { queueRegion } from './worker-release.mjs';
 
-export const queue = new QueueClient({ region: 'iad1' });
+export const queue = new QueueClient({ region: queueRegion });
 export const settlementTopic = 'z-market-fixture-settlement';
 export const pricingTopic = 'z-market-fixture-prices';
+const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
+const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
+
+export async function handOffPriceCheck(job, destination) {
+  const checkpoint = job.checkpoint ?? `handoff-${Math.floor(Date.now() / 60_000)}`;
+  await destination.send(pricingTopic, { id: job.id, checkpoint }, {
+    idempotencyKey: priceKey(job.id, checkpoint), retentionSeconds: 900,
+  });
+}
+
+export async function handOffSettlement(job, destination) {
+  const registry = job.hub ?? archivedHub.address;
+  const target = settlementTargets.find(({ contract }) => contract.address.toLowerCase() === registry.toLowerCase());
+  if (!target) throw new Error('Unknown fixture registry.');
+  const hub = target.contract.address;
+  await destination.send(settlementTopic, {
+    id: job.id, hub, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
+  }, { idempotencyKey: settlementKey(job.id, hub), retentionSeconds: settlementWindow });
+}
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
   return fixtures.flatMap(({ id, kickoff }) => {
@@ -22,8 +42,8 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
       checkpoints.push({ slot: `seed-${mirrorAddress}`, delaySeconds: 0 });
     }
     return checkpoints.map(({ slot, delaySeconds }) => ({
-      payload: { id: String(id) },
-      idempotencyKey: `prices-${pricingContract.address}-${id}-${slot}`,
+      payload: { id: String(id), checkpoint: slot },
+      idempotencyKey: priceKey(id, slot),
       retentionSeconds, delaySeconds,
     }));
   });
@@ -43,7 +63,7 @@ export async function scheduleFixtures(fixtures, contract = hub) {
   const now = Math.floor(Date.now() / 1000);
   const results = await queue.sendBatch(settlementTopic, fixtures.map(({ id, kickoff }) => ({
     payload: { id: String(id), step: 0, hub: contract.address },
-    idempotencyKey: `fixture-${contract.address}-${id}-settlement`,
+    idempotencyKey: settlementKey(id, contract.address),
     delaySeconds: Math.max(0, Number(kickoff) + adjudicationDelay - now),
     retentionSeconds: settlementWindow,
   })));

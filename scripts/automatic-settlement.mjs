@@ -15,7 +15,7 @@ import { confirmedFootballResult } from './final-score-feed.mjs';
 export const adjudicationDelay = 90 * 60;
 export const settlementWindow = 7 * 24 * 60 * 60;
 export const hub = { address: fixtureDeployment.market.address, abi };
-const archivedHub = { address: archivedFixtures.market.address, abi };
+export const archivedHub = { address: archivedFixtures.market.address, abi };
 const activeResolver = resolverDeployment.resolver.address;
 export const settlementTargets = [
   { contract: hub, resolvers: [activeResolver, utcScoreboardResolver.resolver.address] },
