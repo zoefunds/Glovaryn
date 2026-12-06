@@ -452,3 +452,16 @@ select { padding: 0 8px; font-size: 13px; }
   100% { opacity: 0; }
 }
 @media (prefers-reduced-motion: reduce) { .incident-motion { display: none; } }
+
+.slip-pick small > small { display: inline; font-size: 1em; margin: 0; }
+@media (min-width: 1000px) {
+  #root:has(.site-slip) > .shell { padding-inline-end: 448px; }
+  #root:has(.site-slip) .card-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  #root:has(.site-slip) .hero h1 { font-size: clamp(40px, 4vw, 64px); }
+  #root:has(.site-slip) .hero { grid-template-columns: minmax(0, 1fr) minmax(270px, 1fr); }
+}
+@media (min-width: 1000px) and (max-width: 1200px) {
+  #root:has(.site-slip) .hero { grid-template-columns: minmax(0, 1fr); }
+  #root:has(.site-slip) .site-slip { width: 390px; }
+  #root:has(.site-slip) > .shell { padding-inline-end: 408px; }
+}
