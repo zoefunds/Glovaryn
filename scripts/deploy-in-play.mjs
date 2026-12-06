@@ -2,7 +2,12 @@ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook-in-play.json', import.meta.url);
+const cli = process.argv.slice(2);
+const periods = cli[0] === '--period';
+const [resumeHash, extra] = periods ? cli.slice(1) : cli;
+if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');
+const defaultRecord = periods ? 'sportsbook-period.json' : 'sportsbook-in-play.json';
+const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL(`../deployments/${defaultRecord}`, import.meta.url);
 const prematch = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook.json', import.meta.url)));
 if (existsSync(output)) throw new Error('In-play deployment record already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
@@ -19,10 +24,15 @@ const registry = registryRecord?.market.address ?? prematch.registry;
 if ([prematch.publisher, treasury, wallet.account.address].some(address => isAddressEqual(address, publisher))) {
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }
-const { abi, bytecode, deployedBytecode } = artifact('LiveSportsbook');
-const data = encodeDeployData({ abi, bytecode: bytecode.object, args: [registry, currency, publisher, treasury] });
-let hash = process.argv[2];
-if (hash && !isHash(hash)) throw new Error('Pass a deployment transaction hash to resume.');
+const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/period-prices.json', import.meta.url))) : undefined;
+const results = periods ? JSON.parse(readFileSync(new URL('../deployments/half-time-results.json', import.meta.url))) : undefined;
+if (periods && (publication.chainId !== chain.id || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {
+  throw new Error('Expected deployed first-half contracts for this fixture registry.');
+}
+const { abi, bytecode, deployedBytecode } = artifact(periods ? 'PeriodSportsbook' : 'LiveSportsbook');
+const args = [registry, currency, publisher, treasury, ...(periods ? [results.address, publication.address] : [])];
+const data = encodeDeployData({ abi, bytecode: bytecode.object, args });
+let hash = resumeHash;
 if (!hash) {
   const request = await wallet.prepareTransactionRequest({ data });
   const signed = await wallet.signTransaction(request);
@@ -61,6 +71,16 @@ if (code?.length !== deployedBytecode.object.length || !isAddressEqual(activeReg
     !isAddressEqual(activeTreasury, treasury) || state[0] !== 0n || state[4] || reserve !== 0n || brand !== 'Glovaryn') {
   throw new Error('The staged sportsbook configuration did not match the expected deployment.');
 }
-const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber) };
+if (periods) {
+  const [halfTimeResults, periodPrices] = await Promise.all([
+    publicClient.readContract({ ...contract, functionName: 'halfTimeResults' }),
+    publicClient.readContract({ ...contract, functionName: 'periodPrices' }),
+  ]);
+  if (!isAddressEqual(halfTimeResults, results.address) || !isAddressEqual(periodPrices, publication.address)) {
+    throw new Error('The first-half contract configuration differs.');
+  }
+}
+const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber),
+  ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address } : {}) };
 writeFileSync(output, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log(record);

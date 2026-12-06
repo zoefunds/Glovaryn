@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isSuccessful } from 'genlayer-js';
 import { TransactionHashVariant } from 'genlayer-js/types';
-import { encodeDeployData, isAddress, isAddressEqual, keccak256 } from 'viem';
+import { encodeAbiParameters, encodeDeployData, isAddress, isAddressEqual, keccak256 } from 'viem';
 import token from '../deployments/reserve-token.json' with { type: 'json' };
 import registry from '../deployments/sports.json' with { type: 'json' };
 import sportsbook from '../deployments/sportsbook.json' with { type: 'json' };
@@ -11,6 +11,8 @@ import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import lossSettlement from '../deployments/loss-settlement.json' with { type: 'json' };
 import winClaims from '../deployments/win-claims.json' with { type: 'json' };
 import halfTimeResults from '../deployments/half-time-results.json' with { type: 'json' };
+import periodPrices from '../deployments/period-prices.json' with { type: 'json' };
+import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import resolver from '../deployments/football-studio.json' with { type: 'json' };
 import halfTimeResolver from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
@@ -18,32 +20,40 @@ import { halfTimeResolverCode } from './football-half-time.mjs';
 import { artifact, chain, publicClient } from './litvm.mjs';
 import { studio } from './studio.mjs';
 
-async function verifyLitVM(name, { address, tx, block }, constructorArgs, settings) {
+async function verifyLitVM(name, { address, tx, block, verifiedBuild }, constructorArgs, settings) {
   const { abi, bytecode, deployedBytecode } = artifact(name);
-  const deploymentData = encodeDeployData({ abi, bytecode: bytecode.object, args: constructorArgs });
   const [creation, receipt, code] = await Promise.all([
     publicClient.getTransaction({ hash: tx }), publicClient.getTransactionReceipt({ hash: tx }), publicClient.getCode({ address }),
   ]);
   assert.ok(receipt.status === 'success' && receipt.contractAddress && isAddressEqual(receipt.contractAddress, address), `${name} deployment receipt differs`);
   assert.equal(receipt.blockNumber, BigInt(block));
-  assert.ok(creation.to === null && creation.input.toLowerCase() === deploymentData.toLowerCase(), `${name} creation bytecode or constructor arguments differ`);
-  assert.ok(code && code.length === deployedBytecode.object.length, `${name} runtime bytecode size differs`);
-
-  // Solidity fills these slots with constructor values. Check the values through the contract getters.
-  const runtime = Buffer.from(code.slice(2), 'hex');
-  for (const { start, length } of Object.values(deployedBytecode.immutableReferences ?? {}).flat()) runtime.fill(0, start, start + length);
-  assert.ok(runtime.equals(Buffer.from(deployedBytecode.object.slice(2), 'hex')), `${name} runtime bytecode differs`);
+  assert.ok(creation.to === null && code, `${name} creation or runtime bytecode is missing`);
+  const runtimeHash = keccak256(code);
+  if (verifiedBuild) {
+    assert.equal(keccak256(creation.input), verifiedBuild.creationHash, `${name} historical creation bytecode differs`);
+    assert.equal(runtimeHash, verifiedBuild.runtimeHash, `${name} historical runtime bytecode differs`);
+    const input = abi.find(item => item.type === 'constructor')?.inputs ?? [];
+    const parameters = encodeAbiParameters(input, constructorArgs).slice(2).toLowerCase();
+    assert.ok(creation.input.toLowerCase().endsWith(parameters), `${name} historical constructor arguments differ`);
+  } else {
+    const deploymentData = encodeDeployData({ abi, bytecode: bytecode.object, args: constructorArgs });
+    assert.equal(creation.input.toLowerCase(), deploymentData.toLowerCase(), `${name} creation bytecode or constructor arguments differ`);
+    assert.equal(code.length, deployedBytecode.object.length, `${name} runtime bytecode size differs`);
+    const runtime = Buffer.from(code.slice(2), 'hex');
+    for (const { start, length } of Object.values(deployedBytecode.immutableReferences ?? {}).flat()) runtime.fill(0, start, start + length);
+    assert.ok(runtime.equals(Buffer.from(deployedBytecode.object.slice(2), 'hex')), `${name} runtime bytecode differs`);
+  }
   await Promise.all(Object.entries(settings).map(async ([functionName, expected]) => {
     const actual = await publicClient.readContract({ abi, address, functionName });
     if (typeof expected === 'string' && isAddress(expected)) assert.ok(isAddressEqual(actual, expected), `${name}.${functionName} differs`);
     else assert.equal(actual, expected, `${name}.${functionName} differs`);
   }));
-  return { contract: name, address, deployment: tx, block, runtimeHash: keccak256(code) };
+  return { contract: name, address, deployment: tx, block, runtimeHash, sourceRevision: verifiedBuild?.sourceRevision };
 }
 
 const litvmChainId = await publicClient.getChainId();
 assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId,
-  winClaims.chainId, halfTimeResults.chainId].every(id => id === litvmChainId));
+  winClaims.chainId, halfTimeResults.chainId, periodPrices.chainId, periodBook.chainId].every(id => id === litvmChainId));
 assert.ok([registry.currency, sportsbook.currency, live.currency].every(address => isAddressEqual(address, token.address)));
 assert.ok([sportsbook.registry, live.registry].every(address => isAddressEqual(address, registry.market.address)));
 const litvm = [
@@ -64,6 +74,14 @@ litvm.push(await verifyLitVM('LossSettlement', lossSettlement, [], { MAX_BATCH: 
 litvm.push(await verifyLitVM('WinClaims', winClaims, [], {}));
 assert.ok(isAddressEqual(halfTimeResults.registry, registry.market.address));
 litvm.push(await verifyLitVM('HalfTimeResults', halfTimeResults, [halfTimeResults.registry], { sports: halfTimeResults.registry }));
+assert.ok(isAddressEqual(periodBook.registry, registry.market.address) && isAddressEqual(periodBook.currency, token.address));
+assert.ok(isAddressEqual(periodBook.halfTimeResults, halfTimeResults.address) && isAddressEqual(periodBook.periodPrices, periodPrices.address));
+litvm.push(await verifyLitVM('PeriodPrices', periodPrices, [], {}));
+litvm.push(await verifyLitVM('PeriodSportsbook', periodBook,
+  [periodBook.registry, periodBook.currency, periodBook.publisher, periodBook.treasury, periodBook.halfTimeResults, periodBook.periodPrices], {
+    sports: periodBook.registry, token: periodBook.currency, publisher: periodBook.publisher, treasury: periodBook.treasury,
+    halfTimeResults: periodBook.halfTimeResults, periodPrices: periodBook.periodPrices, BRAND: 'Glovaryn',
+  }));
 
 const client = await studio();
 async function verifyStudio(record, source) {

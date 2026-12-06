@@ -8,6 +8,7 @@ import {ZUSD} from "../contracts/ZUSD.sol";
 
 interface LiveBookVm {
     function warp(uint256) external;
+    function getBlockTimestamp() external view returns (uint256);
     function prank(address) external;
     function expectRevert(bytes4) external;
     function expectRevert(bytes calldata) external;
@@ -59,7 +60,7 @@ contract LiveSportsbookTest {
         book.placeSingles(_leg(2_300_000), 10e6, false);
         require(book.reserved() == 43e6 && book.liveOpen(1));
 
-        vm.warp(block.timestamp + 45 seconds);
+        vm.warp(vm.getBlockTimestamp() + 45 seconds);
         require(!book.liveOpen(1));
         _expectClosed();
         (uint256 expired,) = book.cashoutQuote(2, 10_000);
@@ -72,14 +73,14 @@ contract LiveSportsbookTest {
         _publish(0, 0, 0, 2e6);
         vm.warp(KICKOFF + 30 minutes);
         vm.expectRevert(Sportsbook.Unauthorized.selector);
-        book.publishLivePrices(1, uint64(block.timestamp), 30 minutes, 0, 0, _offers(2e6), Sportsbook.Goals(800, 650));
+        book.publishLivePrices(1, uint64(vm.getBlockTimestamp()), 30 minutes, 0, 0, _offers(2e6), Sportsbook.Goals(800, 650));
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
         vm.prank(PUBLISHER);
-        book.publishLivePrices(1, uint64(block.timestamp - 45), 29 minutes, 0, 0, _offers(2e6), Sportsbook.Goals(800, 650));
+        book.publishLivePrices(1, uint64(vm.getBlockTimestamp() - 45), 29 minutes, 0, 0, _offers(2e6), Sportsbook.Goals(800, 650));
         _publish(30 minutes, 0, 0, 2e6);
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
         _publish(30 minutes, 1, 0, 2e6);
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
         _publish(29 minutes, 0, 0, 2e6);
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
@@ -99,19 +100,19 @@ contract LiveSportsbookTest {
         require(before == 9_700_000);
 
         vm.prank(PUBLISHER);
-        book.suspendLivePrices(1, uint64(block.timestamp));
+        book.suspendLivePrices(1, uint64(vm.getBlockTimestamp()));
         _expectClosed();
         (uint256 suspended,) = book.cashoutQuote(1, 10_000);
         require(suspended == 0);
 
-        vm.warp(block.timestamp + 1);
+        vm.warp(vm.getBlockTimestamp() + 1);
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
         _publish(30 minutes, 2, 0, 1_600_000);
         _publish(30 minutes + 1, 1, 0, 1_600_000);
         (uint256 reopened, uint16 units) = book.cashoutQuote(1, 10_000);
         require(reopened == 12_125_000);
         vm.prank(BETTOR);
-        book.cashout(1, 10_000, units, reopened, uint64(block.timestamp + 60));
+        book.cashout(1, 10_000, units, reopened, uint64(vm.getBlockTimestamp() + 60));
         require(book.reserved() == 0 && token.balanceOf(BETTOR) == 1_002_125_000);
     }
 
@@ -121,7 +122,7 @@ contract LiveSportsbookTest {
         offers[2] = Sportsbook.Offer(203, 2e6);
         vm.expectRevert(Sportsbook.InvalidOffer.selector);
         vm.prank(PUBLISHER);
-        book.publishLivePrices(1, uint64(block.timestamp), 50 minutes, 3, 0, offers, Sportsbook.Goals(800, 650));
+        book.publishLivePrices(1, uint64(vm.getBlockTimestamp()), 50 minutes, 3, 0, offers, Sportsbook.Goals(800, 650));
         require(!book.liveOpen(1));
     }
 
@@ -153,14 +154,14 @@ contract LiveSportsbookTest {
         vm.warp(KICKOFF + 100 minutes);
         _publish(89 minutes + 55, 1, 0, 2e6);
         require(book.liveOpen(1));
-        vm.warp(block.timestamp + 5);
+        vm.warp(vm.getBlockTimestamp() + 5);
         require(!book.liveOpen(1));
         _expectClosed();
     }
 
     function _publish(uint16 elapsed, uint8 home, uint8 away, uint32 odds) private {
         vm.prank(PUBLISHER);
-        book.publishLivePrices(1, uint64(block.timestamp), elapsed, home, away, _offers(odds), Sportsbook.Goals(800, 650));
+        book.publishLivePrices(1, uint64(vm.getBlockTimestamp()), elapsed, home, away, _offers(odds), Sportsbook.Goals(800, 650));
     }
 
     function _expectClosed() private {

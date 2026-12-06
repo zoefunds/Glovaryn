@@ -46,7 +46,7 @@ contract LiveSportsbook is Sportsbook {
         }
 
         liveState[id] = LiveState(observedAt, elapsed, homeGoals, awayGoals, true);
-        _storePrices(id, offers, remainingGoals);
+        _storePrices(id, offers, remainingGoals, false);
         emit LivePricesPublished(id, observedAt, elapsed, homeGoals, awayGoals);
     }
 
@@ -64,16 +64,11 @@ contract LiveSportsbook is Sportsbook {
         return _inLiveWindow(sports.fixture(id)) && _fresh(liveState[id]);
     }
 
-    function matchQuote(uint64 id, uint16[] calldata selections) public view override returns (uint32) {
-        if (!_marketOpen(id, sports.fixture(id))) return 0;
-        return super.matchQuote(id, selections);
-    }
-
     function _marketOpen(uint64 id, SportsHub.Fixture memory fixture) internal view override returns (bool) {
         return super._marketOpen(id, fixture) || (_inLiveWindow(fixture) && _fresh(liveState[id]));
     }
 
-    function _combinedPrice(uint64 id, uint16[] calldata selections, Goals memory goals) internal view override returns (uint32) {
+    function _combinedPrice(uint64 id, uint16[] calldata selections, Goals memory goals) internal view virtual override returns (uint32) {
         LiveState memory state = liveState[id];
         return ScoreModel.quoteAtScore(selections, goals.home, goals.away, state.homeGoals, state.awayGoals);
     }

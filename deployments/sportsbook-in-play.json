@@ -7,5 +7,10 @@
   "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
   "address": "0xb459d7c5d3546c5db35c9d9a7bb14754de1b8bcf",
   "tx": "0xe7ad6150ced362a48a3ffab36f2c6f048512af26c3feea5e83062b09b75e1819",
-  "block": "78521506"
+  "block": "78521506",
+  "verifiedBuild": {
+    "sourceRevision": "6eca3df8bf6ffa10d5e296f8b2db218202394ee0",
+    "creationHash": "0x5245b3ab74b09d3efff787639933a495f4bfdeb2994428274bd04c6478ed508b",
+    "runtimeHash": "0x80d5c66b7f181f86eccaecb9f758cb2d2d5bfda56fa9daab78e3c126940380ca"
+  }
 }

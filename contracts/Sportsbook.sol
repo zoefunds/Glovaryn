@@ -135,10 +135,10 @@ contract Sportsbook is ReentrancyGuard {
         if (msg.sender != publisher) revert Unauthorized();
         if (fixtureId == 0) revert InvalidFixture();
         if (!_prematchOpen(sports.fixture(fixtureId))) revert MarketClosed(fixtureId);
-        _storePrices(fixtureId, offers, goals);
+        _storePrices(fixtureId, offers, goals, true);
     }
 
-    function _storePrices(uint64 fixtureId, Offer[] calldata offers, Goals memory goals) internal {
+    function _storePrices(uint64 fixtureId, Offer[] calldata offers, Goals memory goals, bool preMatch) internal {
         if (offers.length > 64) revert InvalidOffer();
         goalModels[fixtureId] = goals;
         Offer[] storage previous = fixtureOffers[fixtureId];
@@ -149,12 +149,20 @@ contract Sportsbook is ReentrancyGuard {
         for (uint256 i; i < offers.length; ++i) {
             Offer calldata offer = offers[i];
             if (offer.selection <= last || offer.price < MIN_PRICE || offer.price > MAX_PRICE
-                || !FootballRules.validSingle(offer.selection)) revert InvalidOffer();
+                || !_validOffer(preMatch, offer.selection)) revert InvalidOffer();
             fixtureOffers[fixtureId].push(offer);
             price[fixtureId][offer.selection] = offer.price;
             last = offer.selection;
         }
         emit PricesPublished(fixtureId, offers.length);
+    }
+
+    function _validOffer(bool, uint16 selection) internal pure virtual returns (bool) {
+        return FootballRules.validSingle(selection);
+    }
+
+    function _selectionMarket(uint16 selection) internal pure virtual returns (uint16) {
+        return FootballRules.selectionMarket(selection);
     }
 
     function offersFor(uint64 fixtureId) external view returns (Offer[] memory) {
@@ -165,14 +173,15 @@ contract Sportsbook is ReentrancyGuard {
         return goalModels[fixtureId];
     }
 
-    function matchQuote(uint64 fixtureId, uint16[] calldata selections) public view virtual returns (uint32) {
+    function matchQuote(uint64 fixtureId, uint16[] calldata selections) public view returns (uint32) {
+        if (!_marketOpen(fixtureId, sports.fixture(fixtureId))) return 0;
         if (selections.length == 1) return price[fixtureId][selections[0]];
         Goals memory goals = goalModels[fixtureId];
         if (selections.length < 2 || selections.length > MAX_GROUP_PICKS || goals.home == 0) return 0;
         uint16[] memory markets = new uint16[](selections.length);
         for (uint256 i; i < selections.length; ++i) {
             if (price[fixtureId][selections[i]] == 0) return 0;
-            uint16 market = FootballRules.selectionMarket(selections[i]);
+            uint16 market = _selectionMarket(selections[i]);
             for (uint256 j; j < i; ++j) if (markets[j] == market) return 0;
             markets[i] = market;
         }
@@ -242,7 +251,6 @@ contract Sportsbook is ReentrancyGuard {
             previous = group.fixtureId;
             pickCount += group.selections.length;
             if (pickCount > MAX_LEGS) revert InvalidSlip();
-            _openFixture(group.fixtureId);
             if (group.price < MIN_PRICE || matchQuote(group.fixtureId, group.selections) != group.price) {
                 revert PriceChanged(group.fixtureId, group.selections[0]);
             }
@@ -338,6 +346,10 @@ contract Sportsbook is ReentrancyGuard {
             return block.timestamp >= uint256(fixture.kickoff) + 7 days ? Grade.Void : Grade.Pending;
         }
         uint16[] storage selections = combinedSelections[id][leg.fixtureId];
+        return _gradeCompleted(leg, selections, fixture);
+    }
+
+    function _gradeCompleted(Leg memory leg, uint16[] storage selections, SportsHub.Fixture memory fixture) internal view virtual returns (Grade) {
         if (selections.length > 0) return FootballRules.wins(selections, fixture.homeGoals, fixture.awayGoals) ? Grade.Won : Grade.Lost;
         return FootballRules.winsSingle(leg.selection, fixture.homeGoals, fixture.awayGoals) ? Grade.Won : Grade.Lost;
     }
@@ -456,12 +468,15 @@ contract Sportsbook is ReentrancyGuard {
         bool pending;
         for (uint256 i; i < legs.length; ++i) {
             Leg memory leg = legs[i];
-            if (combinedSelections[id][leg.fixtureId].length != 0) return (0, 0);
+            uint16[] storage selections = combinedSelections[id][leg.fixtureId];
+            if (selections.length != 0) return (0, 0);
             SportsHub.Fixture memory fixture = sports.fixture(leg.fixtureId);
             if (fixture.result == SportsHub.Result.Void ||
                 (fixture.result == SportsHub.Result.Pending && block.timestamp >= uint256(fixture.kickoff) + 7 days)) continue;
             if (fixture.result == SportsHub.Result.Complete) {
-                if (!FootballRules.winsSingle(leg.selection, fixture.homeGoals, fixture.awayGoals)) return (0, 0);
+                Grade grade = _gradeCompleted(leg, selections, fixture);
+                if (grade == Grade.Void) continue;
+                if (grade != Grade.Won) return (0, 0);
             } else {
                 uint32 currentPrice = price[leg.fixtureId][leg.selection];
                 if (!_marketOpen(leg.fixtureId, fixture) || currentPrice < MIN_PRICE) return (0, 0);
@@ -552,7 +567,7 @@ contract Sportsbook is ReentrancyGuard {
         uint256[] memory keys = new uint256[](legs.length);
         for (uint256 i; i < legs.length; ++i) {
             Leg calldata leg = legs[i];
-            uint16 group = FootballRules.selectionMarket(leg.selection);
+            uint16 group = _selectionMarket(leg.selection);
             uint256 key = (uint256(leg.fixtureId) << 16) | group;
             for (uint256 j; j < i; ++j) {
                 if (keys[j] == key) revert DuplicateMarket(leg.fixtureId, group);
