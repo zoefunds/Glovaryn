@@ -400,7 +400,7 @@ test('live tracker depicts reported marker locations and score', async ({ page }
   const latest = await client.getBlock();
   await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 600n - latest.timestamp)] });
   await client.request({ method: 'evm_mine', params: [] });
-  await page.route('https://site.api.espn.com/apis/site/v2/sports/soccer/eng.1/summary?event=10002', route =>
+  await page.route('**/match-feed/eng.1/10002', route =>
     route.fulfill({
       json: {
         header: { id: '10002', league: { slug: 'eng.1' }, competitions: [{
@@ -413,7 +413,6 @@ test('live tracker depicts reported marker locations and score', async ({ page }
         keyEvents: [{ id: '10', type: { text: 'Goal' }, clock: { displayValue: "10'" },
           team: { id: '103' }, fieldPositionX: 88, fieldPositionY: 51, fieldPosition2X: 100, fieldPosition2Y: 49 }],
       },
-      headers: { 'access-control-allow-origin': '*' },
     }));
   await page.goto('/sports/2');
   const tracker = page.getByRole('region', { name: 'Match tracker' });

@@ -78,7 +78,7 @@ export function readTracker(fixture: Fixture) {
   const existing = cache.get(key);
   if (existing && existing.expires > Date.now()) return existing.promise;
   const promise = (async () => {
-    const response = await fetch(`https://site.api.espn.com/apis/site/v2/sports/soccer/${slug}/summary?event=${fixture.eventId}`, {
+    const response = await fetch(`/match-feed/${slug}/${fixture.eventId}`, {
       signal: AbortSignal.timeout(6500),
     });
     if (!response.ok) throw new Error('Match feed temporarily unavailable.');
