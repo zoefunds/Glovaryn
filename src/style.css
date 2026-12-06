@@ -450,6 +450,8 @@ select { padding: 0 8px; font-size: 13px; }
 }
 .slip-stake-options { margin-top: 12px; }
 .slip-stake-options button { border-color: var(--line); }
+.system-options { display: grid; gap: 5px; margin-top: 12px; font-size: 13px; color: var(--mute); }
+.system-options select { width: 100%; min-height: 36px; color: var(--text); background: var(--bg); border: 1px solid var(--line-bright); border-radius: 6px; padding: 4px 8px; }
 
 .match-pitch { background-color: #173028; }
 .match-pitch.standalone { min-height: 278px; }

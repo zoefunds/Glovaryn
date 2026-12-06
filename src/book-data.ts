@@ -1,6 +1,7 @@
 import { isAddress, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
+import previousDeployment from '../deployments/sportsbook-previous.json';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
@@ -11,10 +12,12 @@ export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
 export const MAX_SINGLES = 50;
+export const MAX_SYSTEM_LEGS = 15;
+export const MAX_GROUP_PICKS = 8;
 export const ONE = 1_000_000n;
 export const MAX_FIXTURE_ID = 2n ** 64n - 1n;
 export const BOOKING_LIMIT = 5 + MAX_LEGS * 25;
-export type SlipMode = 'singles' | 'multiple';
+export type SlipMode = 'singles' | 'multiple' | 'system';
 
 export type Selection = {
   fixtureId: string;
@@ -38,23 +41,37 @@ export function selectionMarket(selection: PickId) {
   return `${selection.fixtureId}/${group}`;
 }
 
-export function bookingCode(picks: readonly PickId[], mode: SlipMode) {
-  return `Z1${mode === 'multiple' ? 'M' : 'S'}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
+export function groupByFixture<T extends PickId>(picks: readonly T[]) {
+  const grouped = new Map<string, T[]>();
+  for (const pick of picks) {
+    const current = grouped.get(pick.fixtureId);
+    if (current) current.push(pick);
+    else grouped.set(pick.fixtureId, [pick]);
+  }
+  return grouped;
+}
+
+export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: number) {
+  const prefix = mode === 'system' ? `Y${size}` : mode === 'multiple' ? 'M' : 'S';
+  return `Z1${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
 }
 
 export function parseBooking(code: string) {
-  if (code.length > BOOKING_LIMIT || !/^Z1[MS](?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(code)) return null;
+  if (code.length > BOOKING_LIMIT || !/^Z1(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(code)) return null;
   const [prefix, ...selections] = code.split('-');
   if (selections.length > MAX_LEGS) return null;
-  const mode: SlipMode = prefix.toUpperCase() === 'Z1M' ? 'multiple' : 'singles';
+  const kind = prefix[2].toUpperCase();
+  const mode: SlipMode = kind === 'Y' ? 'system' : kind === 'M' ? 'multiple' : 'singles';
+  const size = mode === 'system' ? Number(prefix.slice(3)) : undefined;
   const picks = selections.map(item => {
     const [fixtureId, selection] = item.split('.');
     return { fixtureId, selection: Number(selection) };
   });
   if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID) ||
       new Set(picks.map(selectionMarket)).size !== picks.length ||
-      (mode === 'multiple' && (picks.length < 2 || new Set(picks.map(pick => pick.fixtureId)).size !== picks.length))) return null;
-  return { mode, picks };
+      (mode === 'multiple' && (picks.length < 2 || [...groupByFixture(picks).values()].some(group => group.length > MAX_GROUP_PICKS))) ||
+      (size !== undefined && (size < 2 || size >= picks.length || picks.length > MAX_SYSTEM_LEGS || groupByFixture(picks).size !== picks.length))) return null;
+  return { mode, picks, size };
 }
 
 export function decimalOdds(price: number | bigint) {
@@ -75,6 +92,31 @@ export function exactReturn(stake: bigint, legs: readonly Pick<Selection, 'price
   }, stake);
 }
 
+export function combinationCount(length: number, size: number) {
+  let count = 1;
+  for (let i = 0; i < size; ++i) count = count * (length - i) / (i + 1);
+  return count;
+}
+
+export function systemReturn(stake: bigint, legs: readonly Pick<Selection, 'price'>[], size: number) {
+  const count = BigInt(combinationCount(legs.length, size));
+  let remainder = stake % count;
+  let payout = 0n;
+  const prices = legs.map(leg => BigInt(leg.price));
+  function addCombinations(start: number, remaining: number, low: bigint, high: bigint) {
+    if (!remaining) {
+      payout += remainder > 0n ? high : low;
+      if (remainder > 0n) --remainder;
+      return;
+    }
+    for (let i = start; i <= prices.length - remaining && payout < MAX_PAYOUT; ++i) {
+      addCombinations(i + 1, remaining - 1, low * prices[i] / ONE, high * prices[i] / ONE);
+    }
+  }
+  addCombinations(0, size, stake / count, stake / count + 1n);
+  return payout < MAX_PAYOUT ? payout : MAX_PAYOUT;
+}
+
 export function legFrom(selection: Selection): Leg {
   return { fixtureId: BigInt(selection.fixtureId), selection: selection.selection, price: selection.price };
 }
@@ -87,32 +129,41 @@ export function readOffers(id: bigint) {
   return rpcClient.readContract({ ...sportsbook, functionName: 'offersFor', args: [id] });
 }
 
-export async function verifySlip(selections: readonly Selection[]) {
-  const fixtures = [...new Set(selections.map(selection => selection.fixtureId))];
+export async function verifySlip(selections: readonly Selection[], grouped: boolean) {
+  const byId = groupByFixture(selections);
+  const fixtures = [...byId.keys()];
   const byFixture = new Map(await Promise.all(fixtures.map(async id => [id, await readOffers(BigInt(id))] as const)));
   const prices = new Map(selections.map(selection => [selectionKey(selection),
     byFixture.get(selection.fixtureId)?.find(offer => offer.selection === selection.selection)?.price ?? 0,
   ]));
   const reserve = await rpcClient.readContract({ ...sportsbook, functionName: 'freeReserve' });
-  return { prices, reserve };
+  const quotes = grouped ? new Map(await Promise.all([...byId].filter(([, group]) => group.length > 1).map(async ([id, group]) => [id,
+    await rpcClient.readContract({ ...sportsbook, functionName: 'matchQuote', args: [BigInt(id), group.map(pick => pick.selection)] }),
+  ] as const))) : new Map<string, number>();
+  return { prices, reserve, quotes };
 }
 
 export async function readMyTickets(account?: Address, page = 0) {
   if (!account) return { count: 0n, tickets: [] };
-  const [count, ids, tickets] = await rpcClient.readContract({
-    ...sportsbook, functionName: 'myBets', args: [account, BigInt(page * 8), 8n],
+  const offset = BigInt(page * 8);
+  const previous = import.meta.env.VITE_SPORTSBOOK ? undefined : { ...sportsbook, address: previousDeployment.address as Address };
+  const [count, ids, tickets] = await rpcClient.readContract({ ...sportsbook, functionName: 'myBets', args: [account, offset, 8n] });
+  const older = previous && await rpcClient.readContract({
+    ...previous, functionName: 'myBets', args: [account, offset > count ? offset - count : 0n, BigInt(8 - ids.length)],
   });
-  const rows = await Promise.all(ids.map(async (id, index) => {
-    const ticket = tickets[index];
-    const [legs, grade] = await Promise.all([
-      rpcClient.readContract({ ...sportsbook, functionName: 'ticketLegs', args: [id] }),
+  const active = ids.map((id, index) => ({ id, ticket: tickets[index], source: sportsbook, archive: false }));
+  const archived = previous && older ? older[1].map((id, index) => ({ id, ticket: older[2][index], source: previous, archive: true })) : [];
+  const rows = await Promise.all([...active, ...archived].map(async ({ id, ticket, source, archive }) => {
+    const [[legs, size, groups], grade] = await Promise.all([
+      archive ? rpcClient.readContract({ ...source, functionName: 'ticketLegs', args: [id] }).then(legs => [legs, 0, []] as const)
+        : rpcClient.readContract({ ...source, functionName: 'ticketDetails', args: [id] }),
       ticket.grade
         ? Promise.resolve([ticket.grade, ticket.payout] as const)
-        : rpcClient.readContract({ ...sportsbook, functionName: 'currentGrade', args: [id] }),
+        : rpcClient.readContract({ ...source, functionName: 'currentGrade', args: [id] }),
     ]);
-    return { id, ...ticket, legs, result: grade[0], amount: grade[1] };
+    return { id, ...ticket, legs, size, groups, contract: source.address, result: grade[0], amount: grade[1] };
   }));
-  return { count, tickets: rows };
+  return { count: count + (older?.[0] ?? 0n), tickets: rows };
 }
 
 export const gradeNames = ['Open', 'Won', 'Lost', 'Void'] as const;

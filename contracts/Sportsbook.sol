@@ -7,6 +7,7 @@ import {Math} from "@openzeppelin/contracts/utils/math/Math.sol";
 import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol";
 import {SportsHub} from "./SportsHub.sol";
 import {FootballRules} from "./FootballRules.sol";
+import {ScoreModel} from "./ScoreModel.sol";
 
 contract Sportsbook is ReentrancyGuard {
     using SafeERC20 for IERC20;
@@ -24,12 +25,28 @@ contract Sportsbook is ReentrancyGuard {
         uint32 price;
     }
 
+    struct MatchGroup {
+        uint64 fixtureId;
+        uint16[] selections;
+        uint32 price;
+    }
+
+    struct Goals {
+        uint16 home;
+        uint16 away;
+    }
+
     struct Bet {
         address bettor;
         Grade grade;
         uint128 stake;
         uint128 potentialReturn;
         uint128 payout;
+    }
+
+    struct SystemReturn {
+        uint256 remainder;
+        uint256 payout;
     }
 
     uint32 public constant ONE = 1e6;
@@ -40,6 +57,8 @@ contract Sportsbook is ReentrancyGuard {
     uint256 public constant MAX_PAYOUT = 500e6;
     uint256 public constant MAX_LEGS = 50;
     uint256 public constant MAX_SINGLES = 50;
+    uint256 public constant MAX_SYSTEM_LEGS = 15;
+    uint256 public constant MAX_GROUP_PICKS = 8;
 
     IERC20 public immutable token;
     SportsHub public immutable sports;
@@ -53,6 +72,9 @@ contract Sportsbook is ReentrancyGuard {
     mapping(uint256 => Bet) public bets;
     mapping(uint256 => Leg[]) private placedLegs;
     mapping(address => uint256[]) private walletBets;
+    mapping(uint256 => uint8) private systemSizes;
+    mapping(uint64 => Goals) private goalModels;
+    mapping(uint256 => mapping(uint64 => uint16[])) private combinedSelections;
 
     error Unauthorized();
     error InvalidFixture();
@@ -83,9 +105,19 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function publishPrices(uint64 fixtureId, Offer[] calldata offers) external {
+        _publish(fixtureId, offers, Goals(0, 0));
+    }
+
+    function publishModeledPrices(uint64 fixtureId, Offer[] calldata offers, Goals calldata goals) external {
+        if (goals.home < 50 || goals.away < 50 || uint256(goals.home) + goals.away > 8000) revert InvalidOffer();
+        _publish(fixtureId, offers, goals);
+    }
+
+    function _publish(uint64 fixtureId, Offer[] calldata offers, Goals memory goals) private {
         if (msg.sender != publisher) revert Unauthorized();
         _openFixture(fixtureId);
-        if (offers.length > 24) revert InvalidOffer();
+        if (offers.length > 64) revert InvalidOffer();
+        goalModels[fixtureId] = goals;
         Offer[] storage previous = fixtureOffers[fixtureId];
         for (uint256 i; i < previous.length; ++i) delete price[fixtureId][previous[i].selection];
         delete fixtureOffers[fixtureId];
@@ -104,6 +136,24 @@ contract Sportsbook is ReentrancyGuard {
 
     function offersFor(uint64 fixtureId) external view returns (Offer[] memory) {
         return fixtureOffers[fixtureId];
+    }
+
+    function goalModel(uint64 fixtureId) external view returns (Goals memory) {
+        return goalModels[fixtureId];
+    }
+
+    function matchQuote(uint64 fixtureId, uint16[] calldata selections) public view returns (uint32) {
+        if (selections.length == 1) return price[fixtureId][selections[0]];
+        Goals memory goals = goalModels[fixtureId];
+        if (selections.length < 2 || selections.length > MAX_GROUP_PICKS || goals.home == 0) return 0;
+        uint16[] memory markets = new uint16[](selections.length);
+        for (uint256 i; i < selections.length; ++i) {
+            if (price[fixtureId][selections[i]] == 0) return 0;
+            uint16 market = FootballRules.selectionMarket(selections[i]);
+            for (uint256 j; j < i; ++j) if (markets[j] == market) return 0;
+            markets[i] = market;
+        }
+        return ScoreModel.quote(selections, goals.home, goals.away);
     }
 
     function matchPrices(uint64[] calldata fixtureIds) external view returns (uint32[3][] memory odds) {
@@ -135,7 +185,50 @@ contract Sportsbook is ReentrancyGuard {
     function placeMultiple(Leg[] calldata legs, uint128 stake) external nonReentrant returns (uint256 id) {
         if (legs.length < 2 || legs.length > MAX_LEGS) revert InvalidSlip();
         _validateStake(stake);
+        uint32[] memory prices = _verifiedPrices(legs);
         uint256 payout = stake;
+        for (uint256 i; i < prices.length; ++i) payout = _multiply(payout, prices[i]);
+        id = _placeCombined(legs, stake, payout);
+    }
+
+    function placeSystem(Leg[] calldata legs, uint8 size, uint128 stake) external nonReentrant returns (uint256 id) {
+        if (size < 2 || size >= legs.length || legs.length > MAX_SYSTEM_LEGS) revert InvalidSlip();
+        _validateStake(stake);
+        uint32[] memory prices = _verifiedPrices(legs);
+        id = _placeCombined(legs, stake, _systemPayout(prices, size, stake));
+        systemSizes[id] = size;
+    }
+
+    function placeGroupedMultiple(MatchGroup[] calldata groups, uint128 stake) external nonReentrant returns (uint256 id) {
+        if (groups.length == 0 || groups.length > MAX_LEGS) revert InvalidSlip();
+        _validateStake(stake);
+        uint256 payout = stake;
+        uint256 pickCount;
+        uint64 previous;
+        for (uint256 i; i < groups.length; ++i) {
+            MatchGroup calldata group = groups[i];
+            if (group.fixtureId <= previous || group.selections.length == 0) revert InvalidSlip();
+            previous = group.fixtureId;
+            pickCount += group.selections.length;
+            if (pickCount > MAX_LEGS) revert InvalidSlip();
+            _openFixture(group.fixtureId);
+            if (group.price < MIN_PRICE || matchQuote(group.fixtureId, group.selections) != group.price) {
+                revert PriceChanged(group.fixtureId, group.selections[0]);
+            }
+            payout = _multiply(payout, group.price);
+        }
+        if (pickCount < 2) revert InvalidSlip();
+        _reserve(stake, payout);
+        id = _record(stake, uint128(payout), pickCount);
+        for (uint256 i; i < groups.length; ++i) {
+            MatchGroup calldata group = groups[i];
+            placedLegs[id].push(Leg(group.fixtureId, group.selections[0], group.price));
+            if (group.selections.length > 1) combinedSelections[id][group.fixtureId] = group.selections;
+        }
+    }
+
+    function _verifiedPrices(Leg[] calldata legs) private view returns (uint32[] memory prices) {
+        prices = new uint32[](legs.length);
         uint64 previous;
         for (uint256 i; i < legs.length; ++i) {
             Leg calldata leg = legs[i];
@@ -143,8 +236,11 @@ contract Sportsbook is ReentrancyGuard {
             if (leg.fixtureId <= previous) revert InvalidSlip();
             previous = leg.fixtureId;
             _verifyLeg(leg);
-            payout = _multiply(payout, leg.price);
+            prices[i] = leg.price;
         }
+    }
+
+    function _placeCombined(Leg[] calldata legs, uint128 stake, uint256 payout) private returns (uint256 id) {
         _reserve(stake, payout);
         id = _record(stake, uint128(payout), legs.length);
         for (uint256 i; i < legs.length; ++i) placedLegs[id].push(legs[i]);
@@ -175,6 +271,13 @@ contract Sportsbook is ReentrancyGuard {
         return placedLegs[id];
     }
 
+    function ticketDetails(uint256 id) external view returns (Leg[] memory legs, uint8 size, uint16[][] memory groups) {
+        legs = placedLegs[id];
+        size = systemSizes[id];
+        groups = new uint16[][](legs.length);
+        for (uint256 i; i < legs.length; ++i) groups[i] = combinedSelections[id][legs[i].fixtureId];
+    }
+
     function myBets(address wallet, uint256 offset, uint256 limit) external view returns (uint256 total, uint256[] memory ids, Bet[] memory entries) {
         if (limit > 32) revert InvalidSlip();
         total = walletBets[wallet].length;
@@ -190,11 +293,17 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function gradeLeg(Leg memory leg) public view returns (Grade) {
+        return _gradeLeg(0, leg);
+    }
+
+    function _gradeLeg(uint256 id, Leg memory leg) private view returns (Grade) {
         SportsHub.Fixture memory fixture = sports.fixture(leg.fixtureId);
         if (fixture.result == SportsHub.Result.Void) return Grade.Void;
         if (fixture.result == SportsHub.Result.Pending) {
             return block.timestamp >= uint256(fixture.kickoff) + 7 days ? Grade.Void : Grade.Pending;
         }
+        uint16[] storage selections = combinedSelections[id][leg.fixtureId];
+        if (selections.length > 0) return FootballRules.wins(selections, fixture.homeGoals, fixture.awayGoals) ? Grade.Won : Grade.Lost;
         return FootballRules.winsSingle(leg.selection, fixture.homeGoals, fixture.awayGoals) ? Grade.Won : Grade.Lost;
     }
 
@@ -204,11 +313,13 @@ contract Sportsbook is ReentrancyGuard {
         if (ticket.grade != Grade.Pending) return (ticket.grade, ticket.payout);
 
         Leg[] storage legs = placedLegs[id];
+        uint8 size = systemSizes[id];
+        if (size != 0) return _gradeSystem(legs, size, ticket.stake);
         bool pending;
         bool won;
         payout = ticket.stake;
         for (uint256 i; i < legs.length; ++i) {
-            Grade leg = gradeLeg(legs[i]);
+            Grade leg = _gradeLeg(id, legs[i]);
             if (leg == Grade.Lost) return (Grade.Lost, 0);
             if (leg == Grade.Pending) pending = true;
             if (leg == Grade.Won) {
@@ -218,6 +329,58 @@ contract Sportsbook is ReentrancyGuard {
         }
         if (pending) return (Grade.Pending, 0);
         return (won ? Grade.Won : Grade.Void, payout);
+    }
+
+    function _gradeSystem(Leg[] storage legs, uint8 size, uint128 stake) private view returns (Grade, uint256) {
+        uint32[] memory prices = new uint32[](legs.length);
+        uint256 viable = legs.length;
+        bool pending;
+        bool won;
+        for (uint256 i; i < legs.length; ++i) {
+            Grade grade = gradeLeg(legs[i]);
+            if (grade == Grade.Lost) --viable;
+            else if (grade == Grade.Pending) pending = true;
+            else if (grade == Grade.Void) prices[i] = ONE;
+            else {
+                won = true;
+                prices[i] = legs[i].price;
+            }
+        }
+        if (viable < size) return (Grade.Lost, 0);
+        if (pending) return (Grade.Pending, 0);
+        return (won ? Grade.Won : Grade.Void, _systemPayout(prices, size, stake));
+    }
+
+    function _systemPayout(uint32[] memory prices, uint8 size, uint256 stake) private pure returns (uint256) {
+        uint256 count = 1;
+        for (uint256 i; i < size; ++i) count = count * (prices.length - i) / (i + 1);
+        uint256 share = stake / count;
+        SystemReturn memory result = SystemReturn(stake % count, 0);
+        _sumCombinations(prices, 0, size, share, share + 1, result);
+        return result.payout;
+    }
+
+    // The first combinations in fixture order receive the remainder in micro-zUSDC.
+    function _sumCombinations(
+        uint32[] memory prices, uint256 start, uint256 remaining, uint256 low, uint256 high, SystemReturn memory result
+    ) private pure {
+        // 15 multipliers of at most 100 and a stake of at most 100 zUSDC fit in uint256.
+        unchecked {
+            if (remaining == 0) {
+                uint256 payout = low;
+                if (result.remainder != 0) {
+                    --result.remainder;
+                    payout = high;
+                }
+                result.payout = Math.min(result.payout + payout, MAX_PAYOUT);
+                return;
+            }
+            uint256 end = prices.length - remaining;
+            for (uint256 i = start; i <= end && result.payout < MAX_PAYOUT; ++i) {
+                uint32 odds = prices[i];
+                _sumCombinations(prices, i + 1, remaining - 1, low * odds / ONE, high * odds / ONE, result);
+            }
+        }
     }
 
     function settle(uint256 id) external nonReentrant {

@@ -1,6 +1,6 @@
 # Z-Market
 
-Z-Market is a testnet football sportsbook for fixed-odds Singles and Multiples across matches. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
+Z-Market is a testnet football sportsbook for fixed-odds Singles, Multiples and System tickets. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
 
 [Open Z-Market](https://z--market.vercel.app/)
 
@@ -10,7 +10,7 @@ Z-Market is a testnet football sportsbook for fixed-odds Singles and Multiples a
 | --- | --- | --- |
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0x76128b04627b80d8e556568cc7fa7cb0eaf035fe](https://explorer.testnet.liteforge.zeeve.net/address/0x76128b04627b80d8e556568cc7fa7cb0eaf035fe) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0xd9ed7d01fefc1740cb5244c713c15c518a1c198d](https://explorer.testnet.liteforge.zeeve.net/address/0xd9ed7d01fefc1740cb5244c713c15c518a1c198d) |
-| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x4d1275686bb974830f397d43bb8ae435aad5a805](https://explorer.testnet.liteforge.zeeve.net/address/0x4d1275686bb974830f397d43bb8ae435aad5a805) |
+| Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x1c588195832f87496ce797c7c28c82f532d95e4e](https://explorer.testnet.liteforge.zeeve.net/address/0x1c588195832f87496ce797c7c28c82f532d95e4e) |
 | FootballResolver | GenLayer Studio Next preview, 61997 | [0x43B93e1Ff46EbA71e1007D5A36773C49D38F8658](https://explorer-studio-dev.genlayer.com/address/0x43B93e1Ff46EbA71e1007D5A36773C49D38F8658) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -30,11 +30,11 @@ The frontend defaults to the deployed addresses. Copy `.env.example` to `.env.lo
 
 ## Market coverage
 
-Ten configured domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). Tap a listed price to add the selection to a persistent slip. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples lock one stake and one accepted price per fixture. Bets close five minutes before kickoff.
+Ten domestic football leagues are listed in [shared/leagues.json](shared/leagues.json). Tap a price to add a selection. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples take up to 50 picks. A compatible group of up to eight picks from one fixture uses one jointly calculated price and can be combined with other fixtures. System tickets split one total stake over every combination of the selected size, using up to 15 distinct fixtures. Bets close five minutes before kickoff.
 
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet.
 
-Public pre-match odds supply the listed result and goal totals where available. Z-Market models alternate goal lines from the listed goal total. The scheduled importer lists only complete prices. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void leg has a multiplier of 1.00 in a Multiple. Same-match selections from different markets can be placed as separate Singles. A slip accepts one outcome per market and treats different goal lines as separate markets. The match tracker uses reported score, clock, incidents and any event coordinates available in the live feed.
+Public pre-match odds supply the listed results and goal totals where available. Z-Market models alternate goal lines and uses posted expected goals for each team to calculate joint prices on LitVM. A set of picks with no possible shared winning score cannot be booked as one Multiple. Accepted payouts are reserved on-chain and capped at 500 zUSDC per ticket. A void match has a multiplier of 1.00 in a Multiple or System combination. My bets includes tickets and claims from the earlier sportsbook contract. The match tracker shows reported score, clock, incidents and available event coordinates.
 
 ## Deployment and operation
 

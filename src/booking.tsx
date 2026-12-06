@@ -35,7 +35,8 @@ export function BookingPage({ code, session }: { code: string; session: Session 
   const booking = useQuery(`booking-${code}`, () => draft ? loadBooking(draft.picks) : Promise.resolve([]), retry);
   const picks = booking.data?.filter(pick => session.now < pick.kickoff - 300) ?? [];
   const unavailable = (draft?.picks.length ?? 0) - picks.length;
-  const mode = draft?.mode === 'multiple' && picks.length >= 2 ? 'multiple' : 'singles';
+  const size = draft?.size;
+  const mode = size && picks.length > size ? 'system' : draft?.mode === 'multiple' && picks.length >= 2 ? 'multiple' : 'singles';
 
   return <section className="utility">
     <div className="page-intro"><h1>Booked slip</h1><p>Review current odds before adding these selections to your slip.</p></div>
@@ -44,13 +45,13 @@ export function BookingPage({ code, session }: { code: string; session: Session 
       : !booking.data ? <Loading count={1} />
       : picks.length === 0 ? <Empty title="These selections are closed"><a href="#/">Browse open fixtures</a></Empty>
       : <div className="panel form-panel">
-        <strong>{mode === 'multiple' ? 'Multiple' : 'Singles'} · {picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong>
+        <strong>{mode === 'system' ? `System ${size} of ${picks.length}` : mode === 'multiple' ? 'Multiple' : 'Singles'} · {picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong>
         <div className="slip-picks">{picks.map(pick => <div className="slip-pick booking-pick" key={selectionKey(pick)}>
           <div><strong>{pick.label}</strong><small>{pick.match}</small></div><strong>{decimalOdds(pick.price)}</strong>
         </div>)}</div>
         {unavailable > 0 && <p>{unavailable} {unavailable === 1 ? 'selection is' : 'selections are'} closed or unavailable.</p>}
         <button type="button" className="primary full" disabled={session.busy} onClick={() => {
-          slip.loadBooking(picks, mode);
+          slip.loadBooking(picks, mode, size);
           window.location.hash = '/';
         }}>{slip.picks.length ? 'Replace current slip' : 'Load into bet slip'} <ArrowRight size={16} /></button>
       </div>}

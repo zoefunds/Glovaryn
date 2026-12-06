@@ -63,7 +63,7 @@ export function SportsBoard({ session }: { session: Session }) {
       <div className="hero-copy">
         <div className="section-label"><BrandMark /> Football sportsbook</div>
         <h1>Read the game.<br /><em>Make your play.</em></h1>
-        <p>Tap the odds to add a selection. Place Singles or combine different matches into a Multiple with one zUSDC stake.</p>
+        <p>Tap the odds to add a selection. Place Singles, build a Multiple, or split one zUSDC stake across System combinations.</p>
         <div className="hero-actions"><a className="primary" href="#match-board" onClick={event => { event.preventDefault(); document.getElementById('match-board')?.scrollIntoView({ behavior: 'smooth' }); }}>Browse fixtures <ArrowDownRight size={17} /></a><a className="secondary" href="#/faucet">Get test funds <ArrowRight size={16} /></a></div>
       </div>
       <MatchPitch fixture={featured} now={session.now} error={Boolean(query.error)} />
@@ -157,7 +157,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
                 key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
           </div>)}
-          {[...groups.values()].some(group => group.family === 2) && <p className="muted">Z-Market prices alternate goal lines using the listed total as its reference.</p>}
+          {[...groups.values()].some(group => group.family === 2) && <p className="muted">Z-Market models alternate goal lines and same-match Multiples from the listed odds.</p>}
         </section>
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />

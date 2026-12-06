@@ -48,7 +48,9 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   await expect(slip.getByRole('button', { name: 'Remove Over 2.5 goals' })).toHaveCount(0);
   await expect(slip.getByRole('button', { name: 'Singles' })).toHaveAttribute('aria-pressed', 'true');
-  await expect(slip.getByRole('button', { name: 'Multiple' })).toBeDisabled();
+  await slip.getByRole('button', { name: 'Multiple' }).click();
+  await expect(slip).toContainText('Some same-match picks can’t be priced together.');
+  await slip.getByRole('button', { name: 'Singles' }).click();
 
   await slip.locator('#book-stake').fill('100');
   await expect(slip.getByRole('definition').first()).toContainText('100 zUSDC');
@@ -104,6 +106,46 @@ test('mobile slip remembers picks across fixtures and shows a 4.00 Multiple', as
   await expect(slip.getByText('400 zUSDC')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await expect(page.locator('header .brand-mark')).toBeVisible();
+});
+
+test('System and compatible same-match Multiple selections can be placed on-chain', async ({ page }) => {
+  const bettor = (await wallet.getAddresses())[4];
+  await connectTestWallet(page, bettor);
+  await page.goto('/#/faucet');
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
+  await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+  for (const [id, name] of [[2, 'Westport'], [3, 'Milltown'], [4, 'Eastgate']]) {
+    await page.goto(`/#/sports/${id}`);
+    await page.getByRole('button', { name: `${name} to win 2.00` }).click();
+  }
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await slip.getByRole('button', { name: 'System' }).click();
+  await expect(slip.getByLabel('System size')).toHaveValue('2');
+  await slip.locator('#book-stake').fill('10');
+  await expect(slip.getByText('40 zUSDC', { exact: true })).toBeVisible();
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await slip.getByRole('button', { name: 'Place bet' }).click();
+  await expect(slip).toContainText('Your bet is booked.');
+
+  await page.goto('/#/sports/2');
+  await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
+  await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
+  await slip.getByRole('button', { name: 'Multiple' }).click();
+  await expect(slip.getByText('Westport vs Kingsgate · 2 picks')).toBeVisible();
+  await slip.locator('#book-stake').fill('10');
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await slip.getByRole('button', { name: 'Place bet' }).click();
+  await expect(slip).toContainText('Your bet is booked.');
+
+  const [count, ids, tickets] = await client.readContract({ ...book, functionName: 'myBets', args: [bettor, 0n, 2n] });
+  expect(count).toBe(2n);
+  expect(tickets.every(ticket => ticket.stake === 10_000_000n)).toBeTruthy();
+  const [, size, groups] = await client.readContract({ ...book, functionName: 'ticketDetails', args: [ids[0]] });
+  expect(size).toBe(0);
+  expect(groups).toEqual([[100, 213]]);
+  const [, systemSize] = await client.readContract({ ...book, functionName: 'ticketDetails', args: [ids[1]] });
+  expect(systemSize).toBe(2);
 });
 
 test('a booked Multiple opens in a new browser at current odds without a stake', async ({ page, browser }) => {

@@ -22,7 +22,7 @@ const current = await publicClient.readContract({ address, abi, functionName: 'p
 if (!isAddressEqual(current, parent.registrar)) throw new Error('Invalid price publisher.');
 const data = {
   chainId: chain.id, registry: parent.market.address, publisher: parent.registrar,
-  treasury, address, tx: hash, block: String(blockNumber),
+  treasury, address, tx: hash, block: String(blockNumber), models: true,
 };
 writeFileSync(output, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
 console.log(data);

@@ -1498,6 +1498,19 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "MAX_GROUP_PICKS",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "MAX_LEGS",
     "inputs": [],
     "outputs": [
@@ -1551,6 +1564,19 @@ export const SportsbookAbi = [
   {
     "type": "function",
     "name": "MAX_STAKE",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "MAX_SYSTEM_LEGS",
     "inputs": [],
     "outputs": [
       {
@@ -1704,6 +1730,37 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "goalModel",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Sportsbook.Goals",
+        "components": [
+          {
+            "name": "home",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "away",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "gradeLeg",
     "inputs": [
       {
@@ -1753,6 +1810,30 @@ export const SportsbookAbi = [
         "name": "odds",
         "type": "uint32[3][]",
         "internalType": "uint32[3][]"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "matchQuote",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "selections",
+        "type": "uint16[]",
+        "internalType": "uint16[]"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint32",
+        "internalType": "uint32"
       }
     ],
     "stateMutability": "view"
@@ -1856,6 +1937,47 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "placeGroupedMultiple",
+    "inputs": [
+      {
+        "name": "groups",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.MatchGroup[]",
+        "components": [
+          {
+            "name": "fixtureId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "selections",
+            "type": "uint16[]",
+            "internalType": "uint16[]"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "stake",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "placeMultiple",
     "inputs": [
       {
@@ -1937,6 +2059,52 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "placeSystem",
+    "inputs": [
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Leg[]",
+        "components": [
+          {
+            "name": "fixtureId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "size",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "stake",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "price",
     "inputs": [
       {
@@ -1958,6 +2126,53 @@ export const SportsbookAbi = [
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "publishModeledPrices",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "offers",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Offer[]",
+        "components": [
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "goals",
+        "type": "tuple",
+        "internalType": "struct Sportsbook.Goals",
+        "components": [
+          {
+            "name": "home",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "away",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
@@ -2037,6 +2252,52 @@ export const SportsbookAbi = [
         "name": "",
         "type": "address",
         "internalType": "contract SportsHub"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "ticketDetails",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Leg[]",
+        "components": [
+          {
+            "name": "fixtureId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "size",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "groups",
+        "type": "uint16[][]",
+        "internalType": "uint16[][]"
       }
     ],
     "stateMutability": "view"

@@ -30,9 +30,9 @@ function goalTail(mean, minimum) {
   return 1 - cumulative;
 }
 
-function fillAlternateTotals(offers, line, over, under) {
+function inferTotal(line, over, under) {
   const margin = ONE / over + ONE / under;
-  if (!(margin >= .98 && margin <= 1.25)) return;
+  if (!(margin >= .98 && margin <= 1.25)) return null;
   const fairOver = (ONE / over) / margin;
   let low = .05;
   let high = 10;
@@ -41,15 +41,60 @@ function fillAlternateTotals(offers, line, over, under) {
     if (goalTail(middle, line) < fairOver) low = middle;
     else high = middle;
   }
+  return { mean: (low + high) / 2, margin: Math.max(1, margin) };
+}
+
+function fillAlternateTotals(offers, line, over, under) {
+  const total = inferTotal(line, over, under);
+  if (!total) return;
   for (let item = 1; item <= 5; ++item) {
     if (item === line) continue;
-    const p = goalTail((low + high) / 2, item);
-    const highPrice = Math.floor(ONE / (Math.max(1, margin) * p));
-    const lowPrice = Math.floor(ONE / (Math.max(1, margin) * (1 - p)));
+    const p = goalTail(total.mean, item);
+    const highPrice = Math.floor(ONE / (total.margin * p));
+    const lowPrice = Math.floor(ONE / (total.margin * (1 - p)));
     if (highPrice < 1_010_000 || highPrice > MAX_PRICE || lowPrice < 1_010_000 || lowPrice > MAX_PRICE) continue;
     offers.set(200 + item, highPrice);
     offers.set(210 + item, lowPrice);
   }
+}
+
+function decisiveHomeShare(homeMean, awayMean) {
+  let home = Math.exp(-homeMean);
+  let win = 0;
+  let tie = 0;
+  for (let h = 0; h < 17; ++h) {
+    let away = Math.exp(-awayMean);
+    for (let a = 0; a <= h; ++a) {
+      if (h > a) win += home * away;
+      else tie += home * away;
+      away *= awayMean / (a + 1);
+    }
+    home *= homeMean / (h + 1);
+  }
+  return win / (1 - tie);
+}
+
+export function inferGoalModel(offers) {
+  const prices = new Map(offers.map(offer => [offer.selection, offer.price]));
+  const home = prices.get(100);
+  const away = prices.get(102);
+  if (!home || !away || !prices.has(101)) return null;
+  for (const line of [3, 2, 4, 1, 5]) {
+    const total = inferTotal(line, prices.get(200 + line), prices.get(210 + line));
+    if (!total || total.mean <= .1 || total.mean > 8) continue;
+    const target = away / (home + away);
+    let low = .05;
+    let high = total.mean - .05;
+    for (let i = 0; i < 26; ++i) {
+      const mean = (low + high) / 2;
+      if (decisiveHomeShare(mean, total.mean - mean) < target) low = mean;
+      else high = mean;
+    }
+    const combined = Math.round(total.mean * 1000);
+    const estimatedHome = Math.round((low + high) * 500);
+    return { home: estimatedHome, away: combined - estimatedHome };
+  }
+  return null;
 }
 
 export function readListedOdds(items) {

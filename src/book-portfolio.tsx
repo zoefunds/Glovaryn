@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { encodeFunctionData } from 'viem';
+import { encodeFunctionData, type Address } from 'viem';
 import { decimalOdds, gradeNames, readMyTickets, sportsbook } from './book-data';
 import { useQuery } from './hooks';
 import { readFixture, legLabel } from './sports-data';
@@ -19,12 +19,12 @@ export function BookPortfolio({ session }: { session: Session }) {
     }
     return { ...result, fixtures };
   }, session.refresh, 30000);
-  const settle = (id: bigint) => session.send('Settle ticket', sportsbook.address,
+  const settle = (id: bigint, contract: Address) => session.send('Settle ticket', contract,
     encodeFunctionData({ abi: sportsbook.abi, functionName: 'settle', args: [id] }));
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
   for (const ticket of data?.tickets ?? []) {
-    const key = ticket.legs.length === 1 ? `fixture-${ticket.legs[0].fixtureId}` : `ticket-${ticket.id}`;
+    const key = ticket.legs.length === 1 && !ticket.groups.some(group => group.length > 1) ? `fixture-${ticket.legs[0].fixtureId}` : `${ticket.contract}-${ticket.id}`;
     const existing = groups.get(key);
     if (existing) existing.push(ticket);
     else groups.set(key, [ticket]);
@@ -39,25 +39,27 @@ export function BookPortfolio({ session }: { session: Session }) {
     {query.data && !query.data.tickets.length && <Empty title="No fixed-odds bets yet"><a className="text-link" href="#/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
     {[...groups].map(([key, tickets]) => {
       const first = tickets[0];
-      const fixture = first.legs.length === 1 ? data?.fixtures.get(first.legs[0].fixtureId) : undefined;
+      const fixture = key.startsWith('fixture-') ? data?.fixtures.get(first.legs[0].fixtureId) : undefined;
+      const singleMatchGroup = first.legs.length === 1 && first.groups[0]?.length > 1;
       return <article key={key} className="panel history-group">
         <header className="history-group-header">{fixture && <div className="history-crests">
           <ClubCrest id={fixture.homeId} name={fixture.home} /><ClubCrest id={fixture.awayId} name={fixture.away} away />
-        </div>}<div><h3>{fixture ? <a href={`#/sports/${fixture.id}`}>{fixture.home} vs {fixture.away}</a> : `Multiple · ${first.legs.length} matches`}</h3>
+        </div>}<div><h3>{fixture ? <a href={`#/sports/${fixture.id}`}>{fixture.home} vs {fixture.away}</a> : first.size ? `System · ${first.size} of ${first.legs.length}` : singleMatchGroup ? 'Multiple · Same match' : `Multiple · ${first.legs.length} matches`}</h3>
           <span>{fixture ? `${dateLabel(fixture.kickoff)} · ${tickets.length} ${tickets.length === 1 ? 'Single' : 'Singles'}` : `Ticket #${first.id}`}</span></div>
         </header>
-        {tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
-          <div className="history-legs">{ticket.legs.map(leg => {
+        {tickets.map(ticket => <div className="book-history-entry" key={`${ticket.contract}-${ticket.id}`}>
+          <div className="history-legs">{ticket.legs.map((leg, index) => {
             const match = data?.fixtures.get(leg.fixtureId);
+            const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
             return <div className="history-leg" key={String(leg.fixtureId)}><div>
-              <strong>{match ? legLabel(leg.selection, match) : `Selection ${leg.selection}`}</strong>
+              <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
               {fixture ? <small>#{String(ticket.id)}</small> : <a className="text-link" href={`#/sports/${leg.fixtureId}`}>{match ? `${match.home} vs ${match.away}` : 'Match markets'}</a>}
             </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
           })}</div>
           <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
             <div><dt>{ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt><dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn} /></dd></div></dl>
           <div className="history-status"><State status={gradeNames[ticket.result]} />
-            {ticket.amount > 0n && !ticket.grade && <button className="primary" onClick={() => settle(ticket.id)} disabled={!session.ready || session.busy}>
+            {ticket.amount > 0n && !ticket.grade && <button className="primary" onClick={() => settle(ticket.id, ticket.contract)} disabled={!session.ready || session.busy}>
               Receive payout <ArrowUpRight size={15} /></button>}
           </div>
         </div>)}

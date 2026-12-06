@@ -3,7 +3,8 @@
   "registry": "0xd9ed7d01fefc1740cb5244c713c15c518a1c198d",
   "publisher": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
   "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
-  "address": "0x4d1275686bb974830f397d43bb8ae435aad5a805",
-  "tx": "0xe7d1fe5124f291c2d7c979d749d57e4518dce40c78f23ba72f863beebc26695c",
-  "block": "78287885"
+  "address": "0x1c588195832f87496ce797c7c28c82f532d95e4e",
+  "tx": "0xf802f0d10c4157fdd824adfd80b2af4e5378adc1ec10fcb7995bfa9f3e2a35b2",
+  "block": "78294832",
+  "models": true
 }

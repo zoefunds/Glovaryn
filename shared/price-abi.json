@@ -1,6 +1,37 @@
 [
   {
     "type": "function",
+    "name": "goalModel",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "tuple",
+        "internalType": "struct Sportsbook.Goals",
+        "components": [
+          {
+            "name": "home",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "away",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "offersFor",
     "inputs": [
       {
@@ -29,6 +60,53 @@
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "publishModeledPrices",
+    "inputs": [
+      {
+        "name": "fixtureId",
+        "type": "uint64",
+        "internalType": "uint64"
+      },
+      {
+        "name": "offers",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Offer[]",
+        "components": [
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "goals",
+        "type": "tuple",
+        "internalType": "struct Sportsbook.Goals",
+        "components": [
+          {
+            "name": "home",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "away",
+            "type": "uint16",
+            "internalType": "uint16"
+          }
+        ]
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
   },
   {
     "type": "function",
