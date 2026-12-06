@@ -4,7 +4,7 @@ import { encodeFunctionData, isAddressEqual } from 'viem';
 import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, ticketViews, TICKET_UNITS, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
-import { readFixtureGroup, legLabel, sportSourceLink, sportsHub, type Fixture } from './sports-data';
+import { readFixtureGroup, legLabel, matchPath, sportSourceLink, sportsHub, type Fixture } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { dateLabel, errorMessage } from './network';
 
@@ -58,7 +58,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     else groups.set(key, [ticket]);
   }
   const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (canClaimTicket(bet) ? bet.amount : 0n), 0n);
-  const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: `/sports/${fixture.id}` }
+  const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: matchPath(fixture.id) }
     : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
 
   function navigate(pages: TicketCursor[]) {

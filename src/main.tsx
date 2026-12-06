@@ -6,7 +6,7 @@ import { useChainTime, useQuery, useWallet } from './hooks';
 import * as net from './network';
 import { readBalance, readTokenFunds, readPortfolio, studioExplorer } from './data';
 import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
-import { offerPhase, sportsHub, sportsResolver } from './sports-data';
+import { offerPhase, sportsHub, sportsResolver, matchRoute } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
@@ -47,10 +47,10 @@ function App() {
   const session: Session = {
     account, ready, balance: balance.data, send, busy, walletAction, refresh, now, confirmed,
   };
-  const match = /^\/sports\/([1-9]\d{0,76})(?:\/([1-9]\d{0,76}))?$/.exec(route);
+  const match = matchRoute(route);
   const booking = route.startsWith('/booking/') ? route.slice('/booking/'.length) : undefined;
   const portfolioBook = inPlaySportsbook && route === '/portfolio/live' ? 'live' : bookKinds.find(kind => bookHistoryPath(kind) === route);
-  const previousBook = earlierSportsbook ?? (inPlaySportsbook ? sportsbook : undefined);
+  const previousBook = earlierSportsbook ?? (inPlaySportsbook && bookKinds.includes('prematch') ? sportsbook : undefined);
   return <>
     <header className="topbar"><div className="top-inner">
       <Brand />
@@ -72,7 +72,7 @@ function App() {
         : portfolioBook ? <Portfolio session={session} initialBook={portfolioBook} />
         : route === '/faucet' ? <Faucet session={session} />
         : booking !== undefined ? <BookingPage code={booking} session={session} />
-        : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
+        : match ? <FixturePage id={match.id} selected={match.selected} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>

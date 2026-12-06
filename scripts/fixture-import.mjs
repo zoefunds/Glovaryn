@@ -98,8 +98,9 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
       ++report.completed;
     } catch (cause) {
       const details = cause.walk?.(error => Number.isInteger(error.status))?.status;
-      errors.push(`Event ${f.eventId}: ${cause.shortMessage ?? cause.message}${details ? ` (HTTP ${details})` : ''}`);
-      if (/timeout|waiting for transaction/i.test(cause.shortMessage ?? cause.message)) break;
+      const message = cause.shortMessage ?? cause.message;
+      errors.push(`Event ${f.eventId}: ${message}${details ? ` (HTTP ${details})` : ''}`);
+      if (/timeout|waiting for transaction|insufficient funds|gas required exceeds allowance/i.test(message)) break;
     }
   }
   report.deferred = fixtures.length - report.checked;

@@ -3,7 +3,6 @@ import { TransactionHashVariant } from 'genlayer-js/types';
 import { isAddressEqual, isHash } from 'viem';
 import registry from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/football-studio.json' with { type: 'json' };
-import previous from '../deployments/football-studio-before-void-grace.json' with { type: 'json' };
 import { submitResolution, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
@@ -30,8 +29,8 @@ if (!hash) {
 }
 const receipt = existingHash ? await client.getTransaction({ hash })
   : await client.waitForFinalization({ hash, retries: 240, interval: 3000, fullTransaction: true });
-const resolver = [address, previous.resolver.address].find(candidate => receipt.recipient && isAddressEqual(receipt.recipient, candidate));
-if (!resolver) throw new Error('The transaction did not target a Glovaryn resolver.');
+const resolver = address;
+if (!receipt.recipient || !isAddressEqual(receipt.recipient, resolver)) throw new Error('The transaction did not target the current Glovaryn resolver.');
 const view = { address: resolver, transactionHashVariant: TransactionHashVariant.LATEST_FINAL };
 const result = await verifiedScore(client, resolver, args, receipt);
 assert.deepEqual(result, cup ? [1, 2, 2] : [1, 1, 1]);

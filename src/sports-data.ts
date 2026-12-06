@@ -15,6 +15,19 @@ export const sportsResolver = resolverAddress as Address;
 export const sportsGenesis = BigInt(import.meta.env.VITE_SPORTS_DEPLOY_BLOCK || sports.market.block);
 export { leagues };
 
+const matchNamespace = sportsHub.address.slice(-12).toLowerCase();
+const matchPattern = new RegExp(`^/sports/${matchNamespace}-([1-9]\\d{0,19})(?:/([1-9]\\d{0,76}))?$`);
+
+export function matchPath(id: bigint, selection?: bigint) {
+  return `/sports/${matchNamespace}-${id}${selection === undefined ? '' : `/${selection}`}`;
+}
+
+export function matchRoute(path: string) {
+  const match = matchPattern.exec(path) ?? (import.meta.env.DEV ? /^\/sports\/([1-9]\d{0,19})(?:\/([1-9]\d{0,76}))?$/.exec(path) : null);
+  if (!match) return;
+  return { id: BigInt(match[1]), selected: match[2] ? BigInt(match[2]) : undefined };
+}
+
 export async function readFixture(id: bigint, address = sportsHub.address) {
   const fixture = await rpcClient.readContract({ ...sportsHub, address, functionName: 'fixture', args: [id] });
   return { id, ...fixture };

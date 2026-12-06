@@ -71,7 +71,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
     stdio: 'inherit',
     env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address,
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
-      VITE_EARLIER_SPORTSBOOK: migrated ? book.address : '', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
+      VITE_EARLIER_SPORTSBOOK: migrated ? book.address : '', VITE_PREMATCH_HISTORY: '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
   });
   servers.push(server);
   server.once('exit', code => process.exit(code ?? 1));

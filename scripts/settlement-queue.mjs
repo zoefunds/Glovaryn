@@ -1,6 +1,6 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
-import { adjudicationDelay, archivedHub, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
+import { adjudicationDelay, hub, settlementWindow } from './automatic-settlement.mjs';
 import { pricingContract } from './fixture-pricing.mjs';
 import { scheduleInPlay } from './in-play-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
@@ -9,10 +9,10 @@ import { reserveBooks } from './reserve-sweep.mjs';
 import { highlightsArchiveEnabled, missingHighlights } from './highlights-archive.mjs';
 
 export const queue = new QueueClient({ region: queueRegion });
-export const settlementTopic = 'glovaryn-fixture-settlement';
-export const pricingTopic = 'glovaryn-fixture-prices';
-export const reserveTopic = 'glovaryn-reserve-sweep';
-export const highlightsTopic = 'glovaryn-match-highlights';
+export const settlementTopic = 'glovaryn-fresh-fixture-settlement';
+export const pricingTopic = 'glovaryn-fresh-fixture-prices';
+export const reserveTopic = 'glovaryn-fresh-reserve-sweep';
+export const highlightsTopic = 'glovaryn-fresh-match-highlights';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
 const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
 const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
@@ -62,14 +62,12 @@ export async function handOffPriceCheck(job, destination) {
 }
 
 export async function handOffSettlement(job, destination) {
-  const registry = job.hub ?? archivedHub.address;
-  const target = settlementTargets.find(({ contract }) => contract.address.toLowerCase() === registry.toLowerCase());
-  if (!target) throw new Error('Unknown fixture registry.');
-  const hub = target.contract.address;
+  if (job.hub?.toLowerCase() !== hub.address.toLowerCase()) return;
+  const registry = hub.address;
   await destination.send(settlementTopic, {
-    id: job.id, hub, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
+    id: job.id, hub: registry, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
     ...(job.observation ? { observation: job.observation } : {}),
-  }, { idempotencyKey: settlementKey(job.id, hub), retentionSeconds: settlementWindow });
+  }, { idempotencyKey: settlementKey(job.id, registry), retentionSeconds: settlementWindow });
 }
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
@@ -131,14 +129,8 @@ async function recentFixtures(contract) {
 
 export async function scheduleRecentFixtures() {
   let queued = 0;
-  let pricesQueued = 0;
-  let inPlayQueued = 0;
-  for (const { contract } of settlementTargets) {
-    const fixtures = await recentFixtures(contract);
-    for (let i = 0; i < fixtures.length; i += 48) queued += await scheduleFixtures(fixtures.slice(i, i + 48), contract);
-    if (contract.address === hub.address) {
-      [pricesQueued, inPlayQueued] = await Promise.all([scheduleFixturePrices(fixtures, true), scheduleInPlay(fixtures)]);
-    }
-  }
+  const fixtures = await recentFixtures(hub);
+  for (let i = 0; i < fixtures.length; i += 48) queued += await scheduleFixtures(fixtures.slice(i, i + 48));
+  const [pricesQueued, inPlayQueued] = await Promise.all([scheduleFixturePrices(fixtures, true), scheduleInPlay(fixtures)]);
   return { queued, pricesQueued, inPlayQueued };
 }

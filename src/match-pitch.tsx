@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, CircleDot, Clock3 } from 'lucide-react';
 import { dateLabel } from './network';
-import { leagues, type Fixture } from './sports-data';
+import { leagues, matchPath, type Fixture } from './sports-data';
 import type { useMatchTracker } from './live-match';
 import { canReplay, PitchReplay } from './pitch-replay';
 import { BrandMark, ClubCrest } from './ui';
@@ -43,7 +43,7 @@ export function MatchPitch({ fixture, tracker, error, standalone }: {
     <div className="signal-bottom">
       {fixture ? <span><Clock3 size={14} /> {delayed ? score === 'VS' ? 'Feed delayed' : 'Feed delayed · Last reported score'
         : live || interrupted ? 'Latest reported event' : dateLabel(fixture.kickoff)}</span> : <span>Football fixtures</span>}
-      {fixture && !standalone ? <a href={`/sports/${fixture.id}`}>View match <ArrowUpRight size={15} /></a> : fixture && <span>{current?.archived ? 'Saved highlights' : fixture.result ? 'LitVM certified' : showScore || delayed ? 'ESPN event feed' : 'Prematch'}</span>}
+      {fixture && !standalone ? <a href={matchPath(fixture.id)}>View match <ArrowUpRight size={15} /></a> : fixture && <span>{current?.archived ? 'Saved highlights' : fixture.result ? 'LitVM certified' : showScore || delayed ? 'ESPN event feed' : 'Prematch'}</span>}
     </div>
   </section>;
   if (!commentary) return trackerPanel;

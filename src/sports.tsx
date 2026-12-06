@@ -3,7 +3,7 @@ import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, 
 import { readActivity, studioExplorer } from './data';
 import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
-import { fixturePhase, leagues, legLabel, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
+import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
 import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
@@ -118,7 +118,7 @@ export function SportsBoard({ session }: { session: Session }) {
         const odds = (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
         return <article className="market-card fixture-card" key={fixture.id}>
           <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
-          <a className="fixture-card-teams" href={`/sports/${fixture.id}`} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
+          <a className="fixture-card-teams" href={matchPath(fixture.id)} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
             <Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away />
           </a>
           {status === 'Open' && <div className="match-odds" aria-label="Full-time result">{odds.map((price, index) => {
@@ -130,7 +130,7 @@ export function SportsBoard({ session }: { session: Session }) {
               <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : 'N/A'}</strong>
             </button>;
           })}</div>}
-          <a className="card-footer" href={`/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
+          <a className="card-footer" href={matchPath(fixture.id)}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
         </article>;
       })}</div>
       {pageCount > 1 && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1} of {pageCount}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={page + 1 >= pageCount}>Next</button></div>}

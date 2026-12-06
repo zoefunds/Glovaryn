@@ -1,0 +1,13 @@
+{
+  "chainId": 4441,
+  "registry": "0x1569be82c90551a4917ddf9ee313e8236a3f0512",
+  "sportsbook": "0xb459d7c5d3546c5db35c9d9a7bb14754de1b8bcf",
+  "asset": "0x5b15a8b6c7bd8c3fb104332a61da2a5912290794",
+  "transaction": "0x393eb426a5a30f4a0fe8a0159a4d7d110f522dbf6804c76992b95ba59764eb25",
+  "block": "78521562",
+  "supply": "2000000000",
+  "freeReserve": "2000000000",
+  "fixtureCount": 0,
+  "ticketCount": 0,
+  "reserved": "0"
+}

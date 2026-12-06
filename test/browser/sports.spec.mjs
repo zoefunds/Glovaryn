@@ -83,7 +83,8 @@ test('a wallet cancellation is never reported as a successful claim', async ({ p
     await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
     const original = await client.getTransaction({ hash: await submitted.promise });
     await expect(page.locator('.toast')).toContainText('Waiting for confirmation');
-    await expect.poll(() => page.evaluate(() => JSON.parse(sessionStorage.getItem('glovaryn-submitted-4441')).nonce)).toBe(original.nonce);
+    await expect.poll(() => page.evaluate(key => JSON.parse(sessionStorage.getItem(key))?.nonce,
+      `glovaryn-submitted-4441-${token.address.toLowerCase()}`)).toBe(original.nonce);
     const cancellation = await wallet.sendTransaction({ account: bettor, to: bettor, nonce: original.nonce, value: 0n,
       maxFeePerGas: 100_000_000_000n, maxPriorityFeePerGas: 10_000_000_000n });
     await client.request({ method: 'evm_mine', params: [] });
@@ -98,9 +99,14 @@ test('a wallet cancellation is never reported as a successful claim', async ({ p
 });
 
 test('the current deployment rejects an earlier booking and starts with an empty slip', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('glovaryn-odds-slip-v1', JSON.stringify([{
-    fixtureId: '1', selection: 100, price: 2000000, label: 'Earlier pick', match: 'Earlier match', kickoff: 1900000000,
-  }])));
+  await page.addInitScript(address => {
+    localStorage.setItem('glovaryn-odds-slip-v1', JSON.stringify([{
+      fixtureId: '1', selection: 100, price: 2000000, label: 'Earlier pick', match: 'Earlier match', kickoff: 1900000000,
+    }]));
+    sessionStorage.setItem('glovaryn-submitted-4441', JSON.stringify({
+      label: 'Earlier claim', hash: `0x${'3'.repeat(64)}`, from: address, to: address, input: '0x',
+    }));
+  }, token.address);
   await page.goto('/');
   await expect(page).toHaveTitle('Glovaryn Football Sportsbook');
   await expect(page.locator('meta[property="og:title"]')).toHaveAttribute('content', 'Glovaryn Football Sportsbook');
@@ -108,6 +114,9 @@ test('the current deployment rejects an earlier booking and starts with an empty
   await expect(mark).toHaveAttribute('src', '/brand/glovaryn-mark.webp');
   await expect.poll(() => mark.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Bet slip (0)' })).toBeVisible();
+  await expect(page.locator('.toast')).toHaveCount(0);
+  await page.goto('/sports/ffffffffffff-1');
+  await expect(page.getByRole('heading', { name: 'Page unavailable' })).toBeVisible();
   await page.goto('/booking/Z1S-1.100');
   await expect(page.getByRole('heading', { name: 'Invalid booking code' })).toBeVisible();
 });
@@ -398,7 +407,7 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
   await ticket.getByRole('button', { name: 'Edit bet' }).click();
   await expect(slip).toContainText('Edit ticket');
   await page.getByRole('link', { name: 'Milltown vs River Rovers markets' }).click();
-  await expect(page).toHaveURL(/\/sports\/3$/);
+  await expect(page).toHaveURL(/\/sports\/[a-f0-9]{12}-3$/);
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
   await expect(slip).toContainText('Cashout credit');
   await slip.getByRole('button', { name: 'Approve zUSDC' }).click();

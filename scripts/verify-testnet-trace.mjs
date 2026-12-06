@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
-import originalTrace from '../deployments/testnet-settlement-trace.json' with { type: 'json' };
 import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
@@ -9,7 +8,8 @@ import { publicClient as litvm } from './litvm.mjs';
 import { fixtureArgs, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 
-const trace = process.argv[2] ? JSON.parse(await readFile(process.argv[2], 'utf8')) : originalTrace;
+if (!process.argv[2]) throw new Error('Usage: node scripts/verify-testnet-trace.mjs <manifest.json>');
+const trace = JSON.parse(await readFile(process.argv[2], 'utf8'));
 const book = {
   address: trace.sportsbook,
   abi: parseAbi([

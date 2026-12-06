@@ -3,7 +3,7 @@ import { inPlayEnabled, inPlayWindow } from './in-play-publisher.mjs';
 import { queueRegion } from './worker-release.mjs';
 
 export const inPlayQueue = new QueueClient({ region: queueRegion });
-export const inPlayTopic = 'glovaryn-in-play';
+export const inPlayTopic = 'glovaryn-fresh-in-play';
 export const inPlayInterval = 30;
 const roundedSlot = time => Math.ceil(time / inPlayInterval) * inPlayInterval;
 

@@ -1,7 +1,6 @@
 import { decodeFunctionData, isAddress, isAddressEqual, parseAbi, parseAbiItem, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
-import earlierDeployment from '../deployments/sportsbook-earlier.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { rpcClient } from './network';
@@ -14,13 +13,13 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
-const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK || (import.meta.env.VITE_SPORTSBOOK ? undefined : earlierDeployment.address);
+const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK;
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
   (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
 export type BookKind = 'prematch' | 'live' | 'earlier';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
-export const bookKinds: BookKind[] = inPlaySportsbook ? ['prematch', 'live'] : ['prematch'];
+export const bookKinds: BookKind[] = inPlaySportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1' ? ['prematch', 'live'] : [activeBook];
 if (earlierSportsbook) bookKinds.push('earlier');
 export const bookLabel = {
   prematch: inPlaySportsbook ? earlierSportsbook ? 'Earlier pre-match tickets' : 'Earlier tickets' : 'Current sportsbook',

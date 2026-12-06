@@ -17,23 +17,23 @@
     "api/import-fixtures.mjs": { "maxDuration": 300 },
     "api/observe-in-play.mjs": {
       "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-in-play", "retryAfterSeconds": 10, "maxConcurrency": 1 }]
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fresh-in-play", "retryAfterSeconds": 10, "maxConcurrency": 1 }]
     },
     "api/refresh-prices.mjs": {
       "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fixture-prices", "retryAfterSeconds": 30, "maxConcurrency": 1 }]
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fresh-fixture-prices", "retryAfterSeconds": 30, "maxConcurrency": 1 }]
     },
     "api/settle-fixture.mjs": {
       "maxDuration": 120,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fresh-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     },
     "api/release-losses.mjs": {
       "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-reserve-sweep", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fresh-reserve-sweep", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     },
     "api/archive-highlights.mjs": {
       "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-match-highlights", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
+      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fresh-match-highlights", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     }
   },
   "crons": [

@@ -5,7 +5,7 @@ import type { Send } from './ui';
 
 type Submitted = { label: string; hash: Hash; from: Address; to: Address; input: Hash; nonce?: number };
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
-const storageKey = `glovaryn-submitted-${net.chain.id}`;
+const storageKey = `glovaryn-submitted-${net.chain.id}-${net.token.address.toLowerCase()}`;
 
 function restoreSubmitted(): Submitted | undefined {
   try {

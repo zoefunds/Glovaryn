@@ -7,10 +7,11 @@ import { publicClient } from './litvm.mjs';
 import { archiveDay, fetchHighlights } from './match-highlights.mjs';
 
 const registry = { address: sports.market.address, abi };
+const archivePrefix = `highlights/v2/${registry.address.toLowerCase()}`;
 const completed = new Set(['STATUS_FULL_TIME', 'STATUS_FINAL_AET', 'STATUS_FINAL_PEN']);
 const cancelled = new Set(['STATUS_ABANDONED', 'STATUS_CANCELED', 'STATUS_CANCELLED', 'STATUS_POSTPONED']);
 export const highlightsArchiveEnabled = () => Boolean(process.env.BLOB_READ_WRITE_TOKEN || process.env.BLOB_STORE_ID && process.env.VERCEL_OIDC_TOKEN);
-const pathFor = (day, league, event) => `highlights/v1/${day}/${league}/${event}.json.gz`;
+const pathFor = (day, league, event) => `${archivePrefix}/${day}/${league}/${event}.json.gz`;
 const pathOf = fixture => pathFor(archiveDay(fixture.kickoff), leagues[fixture.league].slug, String(fixture.eventId));
 
 export async function readHighlightsArchive(day, league, event) {
@@ -71,7 +72,7 @@ export async function missingHighlights() {
   for (const day of new Set(completedFixtures.map(fixture => archiveDay(fixture.kickoff)))) {
     let cursor;
     do {
-      const result = await list({ prefix: `highlights/v1/${day}/`, cursor, limit: 1000, abortSignal: AbortSignal.timeout(8000) });
+      const result = await list({ prefix: `${archivePrefix}/${day}/`, cursor, limit: 1000, abortSignal: AbortSignal.timeout(8000) });
       for (const item of result.blobs) archived.add(item.pathname);
       cursor = result.hasMore ? result.cursor : undefined;
     } while (cursor);

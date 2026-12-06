@@ -1,5 +1,5 @@
 import { parseAbiItem, type Address } from 'viem';
-import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sports-data';
+import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel, matchPath } from './sports-data';
 import { ZUSDAbi } from './abi';
 import { rpcClient, token } from './network';
 import { inPlaySportsbook, sportsbook } from './book-data';
@@ -52,7 +52,7 @@ export async function readPortfolio(account?: Address) {
       const [market, position] = await Promise.all([readOffer(id), readPosition(id, account, blockNumber)]);
       const fixture = await readFixture(market.fixtureId);
       return { market, position: position!, fixture, title: market.legs.map(leg => legLabel(leg, fixture)).join(' + '),
-        context: `${fixture.home} vs ${fixture.away}`, link: `/sports/${fixture.id}/${id}` };
+        context: `${fixture.home} vs ${fixture.away}`, link: matchPath(fixture.id, id) };
     })));
   }
   return entries;

@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { isAddressEqual, isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const record = new URL('../deployments/loss-settlement.json', import.meta.url);
+const record = process.env.LOSS_SETTLEMENT_DEPLOYMENT_RECORD || new URL('../deployments/loss-settlement.json', import.meta.url);
 if (existsSync(record)) throw new Error('Loss settlement is already recorded.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LitVM network.');
 const wallet = walletFor('DEPLOY_KEY');
