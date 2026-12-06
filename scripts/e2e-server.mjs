@@ -11,8 +11,8 @@ const chain = defineChain({
 const evm = spawn('anvil', ['--chain-id', '4441', '--port', '18545', '--silent'], { stdio: 'inherit' });
 const client = createPublicClient({ chain, transport: http(rpc, { retryCount: 0, timeout: 1000 }) });
 const deployer = createWalletClient({ chain, transport: http(rpc) });
-let web;
-const shutdown = () => { if (web) web.kill(); evm.kill(); };
+const servers = [];
+const shutdown = () => { for (const server of servers) server.kill(); evm.kill(); };
 process.on('SIGINT', shutdown);
 process.on('SIGTERM', shutdown);
 process.on('exit', shutdown);
@@ -62,8 +62,12 @@ for (const [target, functionName, args, account] of [
   const hash = await deployer.writeContract({ ...target, account, functionName, args });
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
-web = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', '15173', '--strictPort'], {
-  stdio: 'inherit',
-  env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: hub.address, VITE_SPORTSBOOK: book.address, VITE_IN_PLAY_SPORTSBOOK: liveBook.address, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
-});
-web.once('exit', code => process.exit(code ?? 1));
+for (const [port, liveAddress] of [['15174', liveBook.address], ['15173', '']]) {
+  const server = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'], {
+    stdio: 'inherit',
+    env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: hub.address,
+      VITE_SPORTSBOOK: book.address, VITE_IN_PLAY_SPORTSBOOK: liveAddress, VITE_SPORTS_DEPLOY_BLOCK: String(hub.block) },
+  });
+  servers.push(server);
+  server.once('exit', code => process.exit(code ?? 1));
+}

@@ -75,6 +75,11 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   assert.equal(new Set(recovery.map(message => message.idempotencyKey)).size, 3);
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 350) }], now, true), []);
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 180000) }], now, true), []);
+  const mirror = '0x0000000000000000000000000000000000000001';
+  const mirrored = priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 50000) }], now, true, mirror);
+  assert.equal(mirrored.filter(message => message.delaySeconds === 0).length, 1);
+  assert.ok(mirrored.some(message => message.idempotencyKey.endsWith(`seed-${mirror}`)));
+  assert.equal(priceCheckpointMessages([fixture], now, true, mirror).filter(message => message.delaySeconds === 0).length, 1);
 });
 
 const inPlayFixture = { league: 8, eventId: 17n, kickoff: 1_796_517_000n, homeId: 42, awayId: 77 };

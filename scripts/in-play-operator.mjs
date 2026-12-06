@@ -1,0 +1,34 @@
+import { isAddress, isAddressEqual, parseAbi } from 'viem';
+import prematch from '../deployments/sportsbook.json' with { type: 'json' };
+import priceAbi from '../shared/price-abi.json' with { type: 'json' };
+import { publicClient, walletFor } from './litvm.mjs';
+
+const liveAbi = [...priceAbi, ...parseAbi([
+  'function sports() view returns (address)',
+  'function token() view returns (address)',
+  'function liveState(uint64 id) view returns (uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, bool trading)',
+  'function publishLivePrices(uint64 id, uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, (uint16 selection, uint32 price)[] offers, (uint16 home, uint16 away) remainingGoals)',
+  'function suspendLivePrices(uint64 id, uint64 observedAt)',
+])];
+
+export function activeInPlayAddress() {
+  return process.env.IN_PLAY_AUDIT === '1' ? undefined : process.env.IN_PLAY_SPORTSBOOK;
+}
+
+export async function liveOperator() {
+  const address = activeInPlayAddress();
+  if (!address) return null;
+  if (!isAddress(address) || isAddressEqual(address, prematch.address)) throw new Error('Set a dedicated in-play sportsbook address.');
+  const contract = { address, abi: liveAbi };
+  const wallet = walletFor('IN_PLAY_PRICE_KEY');
+  const [publisher, registry, token] = await Promise.all([
+    publicClient.readContract({ ...contract, functionName: 'publisher' }),
+    publicClient.readContract({ ...contract, functionName: 'sports' }),
+    publicClient.readContract({ ...contract, functionName: 'token' }),
+  ]);
+  if (!isAddressEqual(publisher, wallet.account.address) || isAddressEqual(publisher, prematch.publisher) ||
+      !isAddressEqual(registry, prematch.registry) || !isAddressEqual(token, prematch.currency)) {
+    throw new Error('The in-play sportsbook must use the active fixture registry, zUSDC and its dedicated publisher.');
+  }
+  return { contract, wallet };
+}

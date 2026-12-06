@@ -1,23 +1,14 @@
-import { isAddress, isAddressEqual, parseAbi } from 'viem';
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
-import sportsbookDeployment from '../deployments/sportsbook.json' with { type: 'json' };
 import settlementAbi from '../shared/settlement-abi.json' with { type: 'json' };
-import { chain, publicClient, walletFor } from './litvm.mjs';
+import { chain, publicClient } from './litvm.mjs';
 import { pricingContract, sendFixtureTransaction } from './fixture-pricing.mjs';
 import { corroborateInPlayScore, modelInPlayPrices, quoteSeconds } from './in-play-prices.mjs';
+import { liveOperator } from './in-play-operator.mjs';
 
 export const inPlayWindow = 7200;
 const registry = { address: sports.market.address, abi: settlementAbi };
 const source = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
-const liveAbi = parseAbi([
-  'function publisher() view returns (address)',
-  'function sports() view returns (address)',
-  'function token() view returns (address)',
-  'function liveState(uint64 id) view returns (uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, bool trading)',
-  'function publishLivePrices(uint64 id, uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, (uint16 selection, uint32 price)[] offers, (uint16 home, uint16 away) remainingGoals)',
-  'function suspendLivePrices(uint64 id, uint64 observedAt)',
-]);
 
 export function inPlayEnabled() {
   return Boolean(process.env.IN_PLAY_SPORTSBOOK) || process.env.IN_PLAY_AUDIT === '1';
@@ -87,31 +78,13 @@ export async function applyInPlayObservation({ client, wallet, contract, id, obs
   return 'published';
 }
 
-async function liveContract() {
-  const address = process.env.IN_PLAY_SPORTSBOOK;
-  if (!address) return null;
-  if (!isAddress(address) || isAddressEqual(address, pricingContract.address)) throw new Error('Set a dedicated in-play sportsbook address.');
-  const contract = { address, abi: liveAbi };
-  const wallet = walletFor('IN_PLAY_PRICE_KEY');
-  const [publisher, registered, token] = await Promise.all([
-    publicClient.readContract({ ...contract, functionName: 'publisher' }),
-    publicClient.readContract({ ...contract, functionName: 'sports' }),
-    publicClient.readContract({ ...contract, functionName: 'token' }),
-  ]);
-  if (!isAddressEqual(publisher, wallet.account.address) || isAddressEqual(publisher, sportsbookDeployment.publisher) ||
-      !isAddressEqual(registered, registry.address) || !isAddressEqual(token, sportsbookDeployment.currency)) {
-    throw new Error('The in-play sportsbook must use the active fixture registry, zUSDC and its dedicated publisher.');
-  }
-  return { contract, wallet };
-}
-
 export async function processInPlaySlot() {
   const deadline = Date.now() + 25_000;
   const [block, chainId] = await Promise.all([publicClient.getBlock(), publicClient.getChainId()]);
   if (chainId !== chain.id) throw new Error('Wrong LitVM chain for in-play prices.');
   const fixtures = await recentInPlayFixtures(publicClient, block);
   if (!fixtures.length) return false;
-  const operator = process.env.IN_PLAY_AUDIT === '1' ? null : await liveContract();
+  const operator = await liveOperator();
   const observe = inPlayObservations();
   const active = fixtures.filter(fixture => fixture.kickoff <= block.timestamp);
   const offset = active.length ? Number(block.timestamp / 30n) % active.length : 0;

@@ -11,9 +11,10 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
+export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
 export const bookKinds = ['prematch', 'live'] as const;
 export type BookKind = typeof bookKinds[number];
-export const bookLabel = { prematch: 'Pre-match', live: 'In-play' } as const;
+export const bookLabel = { prematch: 'Earlier tickets', live: 'Current sportsbook' } as const;
 const liveMarketAbi = parseAbi([
   'function liveOpen(uint64 id) view returns (bool)',
   'function liveState(uint64 id) view returns (uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, bool trading)',
@@ -26,6 +27,7 @@ export function bookFor(kind: BookKind) {
 export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || deployment.registry).toLowerCase();
 const bookingPrefix = `Z2-${fixtureNamespace.slice(2)}-`;
 const liveBookingPrefix = inPlaySportsbook ? `Z2L-${fixtureNamespace.slice(2)}-${inPlaySportsbook.address.slice(2).toLowerCase()}-` : undefined;
+const mixedBookingPrefix = liveBookingPrefix?.replace('Z2L-', 'Z3-');
 export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
@@ -35,7 +37,7 @@ export const MAX_GROUP_PICKS = 8;
 export const ONE = 1_000_000n;
 export const TICKET_UNITS = 10_000;
 export const MAX_FIXTURE_ID = 2n ** 64n - 1n;
-export const BOOKING_LIMIT = (liveBookingPrefix ?? bookingPrefix).length + 5 + MAX_LEGS * 25;
+export const BOOKING_LIMIT = (liveBookingPrefix ?? bookingPrefix).length + 5 + MAX_LEGS * 26;
 export type SlipMode = 'singles' | 'multiple' | 'system';
 
 export type Selection = {
@@ -45,13 +47,14 @@ export type Selection = {
   label: string;
   match: string;
   kickoff: number;
+  live?: true;
 };
 
 export type Leg = { fixtureId: bigint; selection: number; price: number };
-export type PickId = Pick<Selection, 'fixtureId' | 'selection'>;
+export type PickId = Pick<Selection, 'fixtureId' | 'selection' | 'live'>;
 
 export function selectionKey(selection: PickId) {
-  return `${selection.fixtureId}/${selection.selection}`;
+  return `${selection.fixtureId}/${selection.selection}${selection.live ? 'L' : ''}`;
 }
 
 export function selectionMarket(selection: PickId) {
@@ -103,34 +106,36 @@ export function findScoreConflict(picks: readonly Selection[]) {
   return conflict;
 }
 
-export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: number, book: BookKind = 'prematch') {
+export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: number) {
   const prefix = mode === 'system' ? `Y${size}` : mode === 'multiple' ? 'M' : 'S';
-  const namespace = book === 'live' ? liveBookingPrefix : bookingPrefix;
+  const namespace = picks.some(pick => pick.live) ? mixedBookingPrefix : bookingPrefix;
   if (!namespace) throw new Error('In-play betting is unavailable.');
-  return `${namespace}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
+  return `${namespace}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}${pick.live ? 'L' : ''}`).join('-')}`;
 }
 
 export function parseBooking(code: string) {
   const lowered = code.toLowerCase();
-  const book: BookKind = liveBookingPrefix && lowered.startsWith(liveBookingPrefix.toLowerCase()) ? 'live' : 'prematch';
-  const namespace = book === 'live' ? liveBookingPrefix : bookingPrefix;
-  if (!namespace || code.length > BOOKING_LIMIT || !lowered.startsWith(namespace.toLowerCase())) return null;
+  const namespace = [mixedBookingPrefix, liveBookingPrefix, bookingPrefix].find(candidate => candidate && lowered.startsWith(candidate.toLowerCase()));
+  if (!namespace || code.length > BOOKING_LIMIT) return null;
   const body = code.slice(namespace.length);
-  if (!/^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(body)) return null;
+  const format = namespace === mixedBookingPrefix ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i;
+  if (!format.test(body)) return null;
   const [prefix, ...selections] = body.split('-');
   if (selections.length > MAX_LEGS) return null;
   const kind = prefix[0].toUpperCase();
   const mode: SlipMode = kind === 'Y' ? 'system' : kind === 'M' ? 'multiple' : 'singles';
   const size = mode === 'system' ? Number(prefix.slice(1)) : undefined;
-  const picks = selections.map(item => {
-    const [fixtureId, selection] = item.split('.');
-    return { fixtureId, selection: Number(selection) };
+  const picks: PickId[] = selections.map(item => {
+    const [fixtureId, code] = item.split('.');
+    return { fixtureId, selection: Number(code.slice(0, 3)), live: namespace === liveBookingPrefix || code.length > 3 ? true : undefined };
   });
+  const groups = [...groupByFixture(picks).values()];
   if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID) ||
       new Set(picks.map(selectionMarket)).size !== picks.length ||
-      (mode === 'multiple' && (picks.length < 2 || [...groupByFixture(picks).values()].some(group => group.length > MAX_GROUP_PICKS))) ||
-      (size !== undefined && (size < 2 || size >= picks.length || picks.length > MAX_SYSTEM_LEGS || groupByFixture(picks).size !== picks.length))) return null;
-  return { mode, picks, size, book };
+      groups.some(group => group.some(pick => pick.live !== group[0].live)) ||
+      (mode === 'multiple' && (picks.length < 2 || groups.some(group => group.length > MAX_GROUP_PICKS))) ||
+      (size !== undefined && (size < 2 || size >= picks.length || picks.length > MAX_SYSTEM_LEGS || groups.length !== picks.length))) return null;
+  return { mode, picks, size };
 }
 
 export function decimalOdds(price: number | bigint) {
@@ -177,17 +182,13 @@ export function legFrom(selection: Selection): Leg {
   return { fixtureId: BigInt(selection.fixtureId), selection: selection.selection, price: selection.price };
 }
 
-export function fixturePrices(ids: readonly bigint[]) {
-  return rpcClient.readContract({ ...sportsbook, functionName: 'matchPrices', args: [ids] });
+export function fixturePrices(ids: readonly bigint[], kind: BookKind) {
+  return rpcClient.readContract({ ...bookFor(kind), functionName: 'matchPrices', args: [ids] });
 }
 
-export function readOffers(id: bigint) {
-  return rpcClient.readContract({ ...sportsbook, functionName: 'offersFor', args: [id] });
-}
-
-export async function readMarketOffers(id: bigint, kind: BookKind, blockNumber?: bigint) {
-  if (kind === 'prematch') return { offers: await readOffers(id) };
+export async function readMarketOffers(id: bigint, kind: BookKind, inPlay = false, blockNumber?: bigint) {
   const contract = bookFor(kind);
+  if (!inPlay) return { offers: await rpcClient.readContract({ ...contract, functionName: 'offersFor', args: [id], blockNumber }) };
   const [open, state, offers] = await rpcClient.multicall({ deployless: true, allowFailure: false, blockNumber, contracts: [
     { ...contract, abi: liveMarketAbi, functionName: 'liveOpen', args: [id] },
     { ...contract, abi: liveMarketAbi, functionName: 'liveState', args: [id] },
@@ -205,19 +206,22 @@ export async function verifySlip(selections: readonly Selection[], grouped: bool
   const [entries, reserve] = await Promise.all([
     Promise.all([...byId].map(async ([id, group]) => {
       const fixtureId = BigInt(id);
-      const { offers, live } = await readMarketOffers(fixtureId, kind, blockNumber);
-      const canQuote = grouped && group.length > 1 && group.length <= MAX_GROUP_PICKS &&
+      const inPlay = group.some(pick => pick.live);
+      const { offers, live } = await readMarketOffers(fixtureId, kind, inPlay, blockNumber);
+      const canQuote = grouped && group.length > 1 && group.length <= MAX_GROUP_PICKS && group.every(pick => Boolean(pick.live) === inPlay) &&
         group.every(pick => offers.some(offer => offer.selection === pick.selection));
       const jointPrice = canQuote ? await rpcClient.readContract({ ...contract, functionName: 'matchQuote', args: [fixtureId, group.map(pick => pick.selection)], blockNumber }) : 0;
-      const until = kind === 'live' ? live?.open ? Math.min(live.until, group[0].kickoff + 7200) : 0 : group[0].kickoff - 300;
-      return [id, { offers, jointPrice, until }] as const;
+      const until = live?.open ? Math.min(live.until, group[0].kickoff + 7200) : 0;
+      return [id, { offers, jointPrice, until, inPlay }] as const;
     })),
     rpcClient.readContract({ ...contract, functionName: 'freeReserve', blockNumber }),
   ]);
   const byFixture = new Map(entries);
-  const prices = new Map(selections.map(selection => [selectionKey(selection),
-    byFixture.get(selection.fixtureId)?.offers.find(offer => offer.selection === selection.selection)?.price ?? 0,
-  ]));
+  const prices = new Map(selections.map(selection => {
+    const listed = byFixture.get(selection.fixtureId);
+    const price = listed?.inPlay === Boolean(selection.live) ? listed.offers.find(offer => offer.selection === selection.selection)?.price : undefined;
+    return [selectionKey(selection), price ?? 0];
+  }));
   const quotes = new Map(entries.map(([id, { jointPrice }]) => [id, jointPrice]));
   const deadlines = new Map(entries.map(([id, { until }]) => [id, until]));
   return { prices, reserve, quotes, deadlines };

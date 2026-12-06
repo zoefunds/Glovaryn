@@ -6,12 +6,15 @@ import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
+import { liveOperator } from './in-play-operator.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
 if (!isAddressEqual(deployment.registry, hub.address)) throw new Error('Sportsbook and fixture registry deployments do not match.');
 const closedStatuses = new Set(['STATUS_POSTPONED', 'STATUS_CANCELED', 'STATUS_CANCELLED', 'STATUS_ABANDONED']);
 const fullTimeResult = offers => offers[0]?.selection === 100 && offers[1]?.selection === 101 && offers[2]?.selection === 102;
+const sameOffers = (left, right) => left.length === right.length && left.every((offer, index) =>
+  offer.selection === right[index].selection && offer.price === right[index].price);
 
 export async function sendFixtureTransaction(wallet, contract, functionName, args, client = publicClient) {
   const { request } = await client.simulateContract({ ...contract, functionName, args, account: wallet.account });
@@ -30,13 +33,24 @@ export async function publishFixturePrices(wallet, id, offers, suspend = false) 
     deployment.models ? publicClient.readContract({ ...pricingContract, functionName: 'goalModel', args: [id] }) : undefined,
   ]);
   if (!suspend && ((currentModel?.home && !model) || (fullTimeResult(existing) && !fullTimeResult(listed)))) return 'unavailable';
-  const updated = listed.length !== existing.length ||
-    listed.some((offer, index) => offer.selection !== existing[index].selection || offer.price !== existing[index].price) ||
+  const updated = !sameOffers(listed, existing) ||
     Boolean(currentModel && (currentModel.home !== (model?.home ?? 0) || currentModel.away !== (model?.away ?? 0)));
   if (!updated) return 'unchanged';
   if (model) await sendFixtureTransaction(wallet, pricingContract, 'publishModeledPrices', [id, listed, model]);
   else await sendFixtureTransaction(wallet, pricingContract, 'publishPrices', [id, listed]);
   return suspend ? 'suspended' : 'updated';
+}
+
+export async function syncPrematchPrices(id, { contract, wallet, client = publicClient, source = pricingContract }) {
+  const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
+  const read = (target, functionName) => client.readContract({ ...target, functionName, args: [id], blockNumber });
+  const [offers, model, current, currentModel] = await Promise.all([
+    read(source, 'offersFor'), read(source, 'goalModel'), read(contract, 'offersFor'), read(contract, 'goalModel'),
+  ]);
+  if (sameOffers(offers, current) && model.home === currentModel.home && model.away === currentModel.away) return 'unchanged';
+  if (model.home) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, offers, model], client);
+  else await sendFixtureTransaction(wallet, contract, 'publishPrices', [id, offers], client);
+  return offers.length ? 'updated' : 'suspended';
 }
 
 export function summaryPriceUpdate(data, fixture) {
@@ -76,8 +90,13 @@ export async function refreshFixturePrices(id) {
   const source = await fetch(url, { signal: AbortSignal.timeout(8500) });
   if (!source.ok) throw new Error(`Football odds feed returned HTTP ${source.status}.`);
   const update = summaryPriceUpdate(await source.json(), fixture);
-  if (!update) return 'unavailable';
-  const wallet = walletFor('REGISTRAR_KEY');
-  if (!isAddressEqual(wallet.account.address, deployment.publisher)) throw new Error('Wrong LitVM price publisher.');
-  return publishFixturePrices(wallet, id, update.offers, update.suspend);
+  let result = 'unavailable';
+  if (update) {
+    const wallet = walletFor('REGISTRAR_KEY');
+    if (!isAddressEqual(wallet.account.address, deployment.publisher)) throw new Error('Wrong LitVM price publisher.');
+    result = await publishFixturePrices(wallet, id, update.offers, update.suspend);
+  }
+  const operator = await liveOperator();
+  if (operator) console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator));
+  return result;
 }

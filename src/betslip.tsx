@@ -2,103 +2,90 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { BOOKING_LIMIT, bookFor, bookKinds, bookLabel, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, inPlaySportsbook, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { activeBook, BOOKING_LIMIT, bookFor, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
 const storeKey = `zmarket-odds-slip-v2-${fixtureNamespace}`;
-const liveStoreKey = inPlaySportsbook ? `${storeKey}-live-${inPlaySportsbook.address.toLowerCase()}` : undefined;
 type OriginalTicket = { id: bigint; book: BookKind; account: Address; stake: bigint; potentialReturn: bigint };
 type SlipState = {
   picks: Selection[];
-  picksFor: (book: BookKind) => Selection[];
   kind: BookKind;
-  setKind: (book: BookKind) => void;
   open: boolean;
   setOpen: (open: boolean) => void;
-  toggle: (pick: Selection, book?: BookKind) => void;
+  toggle: (pick: Selection) => void;
   remove: (key: string) => void;
   change: (picks: Selection[]) => void;
-  booking: { revision: number; mode?: SlipMode; size?: number; book?: BookKind };
-  loadBooking: (picks: Selection[], book: BookKind, mode: SlipMode, size?: number) => void;
+  booking: { revision: number; mode?: SlipMode; size?: number };
+  loadBooking: (picks: Selection[], mode: SlipMode, size?: number) => void;
   edit?: OriginalTicket;
   startEdit: (ticket: OriginalTicket, picks: Selection[]) => void;
   finishEdit: () => void;
 };
 const context = createContext<SlipState | undefined>(undefined);
 
-function storedPicks(storageKey?: string): Selection[] {
-  if (!storageKey) return [];
+function storedPicks(): Selection[] {
   try {
-    const raw: unknown = JSON.parse(localStorage.getItem(storageKey) ?? '[]');
+    const raw: unknown = JSON.parse(localStorage.getItem(storeKey) ?? '[]');
     if (!Array.isArray(raw)) return [];
     const picks = raw.filter(pick =>
       pick && typeof pick.fixtureId === 'string' && /^[1-9]\d{0,19}$/.test(pick.fixtureId) && BigInt(pick.fixtureId) <= MAX_FIXTURE_ID &&
       Number.isSafeInteger(pick.selection) && pick.selection > 0 && pick.selection < 1000 &&
       Number.isSafeInteger(pick.price) && pick.price >= 1_010_000 && pick.price <= 100_000_000 &&
       typeof pick.label === 'string' && pick.label.length <= 160 && typeof pick.match === 'string' &&
-      pick.match.length <= 160 && Number.isSafeInteger(pick.kickoff),
+      pick.match.length <= 160 && Number.isSafeInteger(pick.kickoff) &&
+      (pick.live === undefined || (pick.live === true && activeBook === 'live')),
     ) as Selection[];
     return [...new Map(picks.map(pick => [selectionMarket(pick), pick])).values()].slice(0, MAX_LEGS);
   } catch { return []; }
 }
 
 export function SlipProvider({ children }: { children: ReactNode }) {
-  const [drafts, setDrafts] = useState<Record<BookKind, Selection[]>>(() => ({ prematch: storedPicks(storeKey), live: storedPicks(liveStoreKey) }));
-  const [kind, setKind] = useState<BookKind>(drafts.prematch.length === 0 && drafts.live.length ? 'live' : 'prematch');
+  const [draft, setDraft] = useState(storedPicks);
   const [editing, setEditing] = useState<{ ticket: OriginalTicket; picks: Selection[] }>();
-  const picksFor = (book: BookKind) => editing?.ticket.book === book ? editing.picks : drafts[book];
-  const picks = picksFor(kind);
+  const kind = editing?.ticket.book ?? activeBook;
+  const picks = editing?.picks ?? draft;
   const [open, setOpen] = useState(false);
   const [booking, setBooking] = useState<SlipState['booking']>({ revision: 0 });
-  function saveDraft(book: BookKind, values: Selection[]) {
-    setDrafts(previous => ({ ...previous, [book]: values }));
-    const storageKey = book === 'live' ? liveStoreKey : storeKey;
-    try { if (storageKey) localStorage.setItem(storageKey, JSON.stringify(values)); }
+  function saveDraft(values: Selection[]) {
+    setDraft(values);
+    try { localStorage.setItem(storeKey, JSON.stringify(values)); }
     catch { /* Storage can be disabled by the browser. */ }
   }
   function change(values: Selection[]) {
     if (editing) setEditing({ ...editing, picks: values });
-    else saveDraft(kind, values);
+    else saveDraft(values);
   }
   function remove(key: string) {
     change(picks.filter(pick => selectionKey(pick) !== key));
   }
-  function toggle(pick: Selection, book: BookKind = 'prematch') {
-    if ((book === 'live' && !liveStoreKey) || (editing && editing.ticket.book !== book)) return;
-    const current = picksFor(book);
-    setKind(book);
-    const update = (values: Selection[]) => {
-      if (editing) setEditing({ ...editing, picks: values });
-      else saveDraft(book, values);
-    };
+  function toggle(pick: Selection) {
+    if (pick.live && kind !== 'live') return;
     const key = selectionKey(pick);
-    if (current.some(old => selectionKey(old) === key)) {
-      update(current.filter(old => selectionKey(old) !== key));
+    if (picks.some(old => selectionKey(old) === key)) {
+      remove(key);
       return;
     }
     const group = selectionMarket(pick);
-    const replacement = current.findIndex(old => selectionMarket(old) === group);
+    const replacement = picks.findIndex(old => selectionMarket(old) === group);
     if (replacement >= 0) {
-      update(current.map((old, i) => i === replacement ? pick : old));
+      change(picks.map((old, i) => i === replacement ? pick : old));
     } else {
-      if (current.length >= MAX_LEGS) {
+      if (picks.length >= MAX_LEGS) {
         setOpen(true);
         return;
       }
-      update([...current, pick]);
+      change([...picks, pick]);
     }
     if (window.matchMedia('(min-width: 1000px)').matches) setOpen(true);
   }
-  function loadBooking(values: Selection[], book: BookKind, mode: SlipMode, size?: number) {
+  function loadBooking(values: Selection[], mode: SlipMode, size?: number) {
     setEditing(undefined);
-    setKind(book);
-    saveDraft(book, values);
-    setBooking(previous => ({ revision: previous.revision + 1, mode, size, book }));
+    saveDraft(values);
+    setBooking(previous => ({ revision: previous.revision + 1, mode, size }));
     setOpen(true);
   }
   function startEdit(ticket: OriginalTicket, values: Selection[]) {
-    setKind(ticket.book);
     setEditing({ ticket, picks: values });
     setBooking(previous => ({ revision: previous.revision + 1 }));
     setOpen(true);
@@ -107,7 +94,7 @@ export function SlipProvider({ children }: { children: ReactNode }) {
     setEditing(undefined);
     setBooking(previous => ({ revision: previous.revision + 1 }));
   }
-  return <context.Provider value={{ picks, picksFor, kind, setKind, open, setOpen, toggle, remove, change, booking, loadBooking, edit: editing?.ticket, startEdit, finishEdit }}>{children}</context.Provider>;
+  return <context.Provider value={{ picks, kind, open, setOpen, toggle, remove, change, booking, loadBooking, edit: editing?.ticket, startEdit, finishEdit }}>{children}</context.Provider>;
 }
 
 export function useSlip() {
@@ -118,7 +105,7 @@ export function useSlip() {
 
 export function SlipButton() {
   const slip = useSlip();
-  const count = slip.picksFor('prematch').length + slip.picksFor('live').length;
+  const count = slip.picks.length;
   return <button className="wallet-button slip-button" aria-label={`Bet slip (${count})`} aria-expanded={slip.open} aria-controls="site-slip" onClick={() => slip.setOpen(!slip.open)}>
     <Layers3 size={15} /><span>Bet slip</span><b aria-label={`${count} selections`}>{count}</b>
   </button>;
@@ -161,7 +148,7 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
         }
         setError('');
         close();
-        window.location.hash = `/booking/${bookingCode(booking.picks, booking.mode, booking.size, booking.book)}`;
+        window.location.hash = `/booking/${bookingCode(booking.picks, booking.mode, booking.size)}`;
       }}>
         <label htmlFor="load-booking">Booking code or link</label>
         <div className="booking-input"><input id="load-booking" value={entry} maxLength={BOOKING_LIMIT + 120} autoComplete="off" spellCheck={false} onChange={event => setEntry(event.target.value)} /><button className="secondary" type="submit">Review</button></div>
@@ -174,11 +161,11 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
 export function BookSlip({ session }: { session: Session }) {
   const { booking, kind } = useSlip();
   return <SlipPanel key={`${kind}-${booking.revision}`} session={session}
-    initialMode={booking.book === kind ? booking.mode : undefined} initialSize={booking.book === kind ? booking.size : undefined} />;
+    initialMode={booking.mode} initialSize={booking.size} />;
 }
 
 function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session; initialMode?: SlipMode; initialSize?: number }) {
-  const { open, setOpen, kind, setKind, picks, picksFor, remove, change, edit, finishEdit } = useSlip();
+  const { open, setOpen, kind, picks, remove, change, edit, finishEdit } = useSlip();
   const contract = bookFor(kind);
   const [modeOverride, setMode] = useState(initialMode);
   const [systemChoice, setSystemChoice] = useState(initialSize);
@@ -197,13 +184,14 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const stake = stakeAmount(stakeInput);
   const keys = picks.map(selectionKey).join(',');
   const needsJointQuote = !edit && mode === 'multiple' && duplicates;
-  const priceCheck = useQuery(`slip-${kind}-${open}-${keys}-${needsJointQuote}`, () => open && picks.length ? verifySlip(picks, needsJointQuote, kind) : Promise.resolve(undefined), session.refresh + retry, open && picks.length ? kind === 'live' ? 8000 : 30000 : 0);
+  const hasLivePicks = picks.some(pick => pick.live);
+  const priceCheck = useQuery(`slip-${kind}-${open}-${keys}-${needsJointQuote}`, () => open && picks.length ? verifySlip(picks, needsJointQuote, kind) : Promise.resolve(undefined), session.refresh + retry, open && picks.length ? hasLivePicks ? 8000 : 30000 : 0);
   const editQuote = useQuery(`edit-quote-${kind}-${open}-${edit?.id}-${session.account}`,
     () => open && edit && edit.account === session.account ? readCashoutQuote(edit.id, TICKET_UNITS, kind) : Promise.resolve(undefined),
     session.refresh + retry, open && edit ? kind === 'live' ? 8000 : 20000 : 0);
   const [credit, units] = editQuote.data ?? [0n, 0];
   const current = priceCheck.data;
-  const deadlineFor = (pick: Selection) => current?.deadlines.get(pick.fixtureId) ?? (kind === 'live' ? 0 : pick.kickoff - 300);
+  const deadlineFor = (pick: Selection) => pick.live ? current?.deadlines.get(pick.fixtureId) ?? 0 : pick.kickoff - 300;
   const groups = matchGroups.map(group => ({ fixtureId: BigInt(group[0].fixtureId), selections: group.map(pick => pick.selection),
     price: group.length === 1 ? group[0].price : current?.quotes.get(group[0].fixtureId) ?? 0,
   }));
@@ -220,13 +208,13 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   }, [needsJointQuote, current, priceCheck.error, matchGroups]);
   const openQuoteIssues = quoteIssues.filter(({ first }) => session.now < deadlineFor(first));
   const conflictingPicks = new Set(openQuoteIssues.flatMap(({ conflict }) => conflict.map(selectionKey)));
-  const history = kind === 'live' ? '/portfolio/live' : '/portfolio';
+  const history = kind === activeBook ? '/portfolio' : '/portfolio/earlier';
   const changed = Boolean(current && picks.some(pick => {
     const listed = current.prices.get(selectionKey(pick));
     return listed && listed !== pick.price;
   }));
-  const unavailable = Boolean(current && picks.some(pick => !current.prices.get(selectionKey(pick)))) ||
-    picks.some(pick => session.now >= deadlineFor(pick));
+  const isUnavailable = (pick: Selection) => session.now >= deadlineFor(pick) || current?.prices.get(selectionKey(pick)) === 0;
+  const unavailable = picks.some(isUnavailable);
   const validMode = edit ? !duplicates && picks.length > 0 : mode === 'multiple' ? canMultiple : mode === 'system' ? canSystem : picks.length > 0 && picks.length <= MAX_SINGLES;
   const singleCount = BigInt(picks.length);
   const singleStakes = picks.map((_, i) => {
@@ -296,17 +284,13 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   }
 
   if (!open) {
-    const count = picksFor('prematch').length + picksFor('live').length;
+    const count = picks.length;
     return count > 0 || edit ? <button className="primary mobile-slip-launcher" aria-label="Open bet slip from bottom" onClick={() => setOpen(true)}>
       <Layers3 size={16} /> Bet slip <b>{count}</b>
     </button> : null;
   }
   return <aside className="panel site-slip" id="site-slip" aria-label="Bet slip">
     <div className="ticket-top"><div className="section-label"><BrandMark /> {edit ? `Edit ticket #${edit.id}` : 'Bet slip'}</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
-    {inPlaySportsbook && !edit && <div className="filter-tabs slip-mode" role="group" aria-label="Bet slip markets">
-      {bookKinds.map(book => <button type="button" className={book === kind ? 'selected' : ''} key={book} aria-pressed={book === kind}
-        onClick={() => setKind(book)}>{bookLabel[book]} ({picksFor(book).length})</button>)}
-    </div>}
     {edit && <p className="slip-note">Select the replacement picks and stake. A successful edit applies the original ticket’s Cashout offer. <button className="link-button" type="button" onClick={finishEdit}>Cancel edit</button></p>}
     {notice && <p className="slip-notice" role="status">{notice} <a href={`#${history}`}>My bets</a></p>}
     {!picks.length ? <><p>Tap an available price to add a selection.</p>{!edit && <BookingTools close={() => setOpen(false)} />}</> : <>
@@ -328,9 +312,9 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       <div className="slip-picks">{picks.map((pick, index) => {
         const key = selectionKey(pick);
         const live = current?.prices.get(key);
-        const closed = session.now >= deadlineFor(pick) || live === 0;
+        const closed = isUnavailable(pick);
         return <div className="slip-pick" key={key}>
-          <div><strong>{pick.label}</strong><small>{pick.match}</small>
+          <div><strong>{pick.label}</strong><small>{pick.match}{pick.live ? ' · In-play' : ''}</small>
             {conflictingPicks.has(key) && <small className="slip-conflict">Conflicts in this Multiple</small>}
             {mode === 'singles' && stake > 0n ? <small>Stake <Amount value={singleStakes[index]} /></small> : null}</div>
           <div><strong>{closed ? 'Closed' : decimalOdds(pick.price)}</strong>
@@ -345,7 +329,8 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
         <dt>{group[0].match} · {group.length} picks</dt><dd>{decimalOdds(groups[index].price)}</dd>
       </div>)}</dl>}
       {changed && <button className="secondary full" onClick={acceptPrices}>Accept updated odds</button>}
-      {unavailable && <p>{kind === 'live' ? 'Waiting for fresh odds on one or more selections.' : 'Remove selections that have closed or lost their price.'}</p>}
+      {picks.some(pick => pick.live && isUnavailable(pick)) && <p>Waiting for fresh odds on one or more selections.</p>}
+      {picks.some(pick => !pick.live && isUnavailable(pick)) && <p>Remove selections that have closed or lost their price.</p>}
       {mode === 'system' && <label className="system-options">System size <select value={systemSize} onChange={event => setSystemChoice(Number(event.target.value))}>
         {Array.from({ length: picks.length - 2 }, (_, index) => index + 2).map(size => <option key={size} value={size}>
           {size} of {picks.length} · {combinationCount(picks.length, size)} combinations
@@ -375,7 +360,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
       {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
-      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={noJointQuote || (kind === 'live' && unavailable) ? undefined : bookingCode(picks, mode, systemSize, kind)} close={() => setOpen(false)} />}
+      {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}`} code={noJointQuote || unavailable ? undefined : bookingCode(picks, mode, systemSize)} close={() => setOpen(false)} />}
     </>}
   </aside>;
 }

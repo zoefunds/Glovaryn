@@ -3,12 +3,13 @@ import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
 import { pricingContract } from './fixture-pricing.mjs';
 import { scheduleInPlay } from './in-play-queue.mjs';
+import { activeInPlayAddress } from './in-play-operator.mjs';
 
 export const queue = new QueueClient({ region: 'iad1' });
 export const settlementTopic = 'z-market-fixture-settlement';
 export const pricingTopic = 'z-market-fixture-prices';
 
-export function priceCheckpointMessages(fixtures, now, recover = false) {
+export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
   return fixtures.flatMap(({ id, kickoff }) => {
     const untilKickoff = Number(kickoff) - now;
     const retentionSeconds = untilKickoff - 300;
@@ -16,6 +17,9 @@ export function priceCheckpointMessages(fixtures, now, recover = false) {
     const checkpoints = [3600, 900].filter(lead => untilKickoff >= lead).map(lead => ({ slot: String(lead), delaySeconds: untilKickoff - lead }));
     if (recover && untilKickoff <= 43200 && checkpoints.every(checkpoint => checkpoint.delaySeconds > 300)) {
       checkpoints.push({ slot: `recovery-${Math.floor(now / 86400)}`, delaySeconds: 0 });
+    }
+    if (mirrorAddress && checkpoints.every(checkpoint => checkpoint.delaySeconds > 300)) {
+      checkpoints.push({ slot: `seed-${mirrorAddress}`, delaySeconds: 0 });
     }
     return checkpoints.map(({ slot, delaySeconds }) => ({
       payload: { id: String(id) },
@@ -26,7 +30,7 @@ export function priceCheckpointMessages(fixtures, now, recover = false) {
 }
 
 export async function scheduleFixturePrices(fixtures, recover = false) {
-  const messages = priceCheckpointMessages(fixtures, Math.floor(Date.now() / 1000), recover);
+  const messages = priceCheckpointMessages(fixtures, Math.floor(Date.now() / 1000), recover, activeInPlayAddress());
   for (let offset = 0; offset < messages.length; offset += 48) {
     const results = await queue.sendBatch(pricingTopic, messages.slice(offset, offset + 48));
     if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected one or more price checks.');
