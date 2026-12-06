@@ -32,7 +32,7 @@ MATCH = {
 
 class ResolverEvidenceTests(unittest.TestCase):
     def normalize(self, data):
-        return RULES["normalize"](data, KICKOFF, 337, 382)
+        return RULES["normalize"](RULES["read_match"](data, KICKOFF, 337, 382))
 
     def test_identity_and_score(self):
         self.assertEqual(self.normalize(MATCH), (KICKOFF, 1, 2, 1))
@@ -79,9 +79,19 @@ class ResolverEvidenceTests(unittest.TestCase):
             del team["linescores"]
         self.assertEqual(self.normalize(fixture), (KICKOFF, 1, 2, 2))
         signature = RULES["read_match"]
-        self.assertEqual(signature(fixture, KICKOFF, 337, 382)[0], signature(board, KICKOFF, 337, 382)[0])
+        evidence = signature(fixture, KICKOFF, 337, 382)
+        corroborates = RULES["corroborates_match"]
+        self.assertTrue(corroborates(board, evidence, KICKOFF, 337, 382))
+        board_home = board["competitors"][1]
+        board_home["linescores"] = [{"value": float(n)} for n in (2, 0, 0, 1, 4)]
+        self.assertTrue(corroborates(board, evidence, KICKOFF, 337, 382))
+        board_home["linescores"] = [{"value": n} for n in (2, 1, 0, 0, 4)]
+        self.assertFalse(corroborates(board, evidence, KICKOFF, 337, 382))
+        board_home["linescores"][0]["displayValue"] = "1"
+        with self.assertRaises(ValueError):
+            corroborates(board, evidence, KICKOFF, 337, 382)
         board["competitors"][1]["shootoutScore"] = 5
-        self.assertNotEqual(signature(fixture, KICKOFF, 337, 382)[0], signature(board, KICKOFF, 337, 382)[0])
+        self.assertFalse(corroborates(board, evidence, KICKOFF, 337, 382))
         board["competitors"][1]["shootoutScore"] = 4.5
         with self.assertRaises(ValueError):
             signature(board, KICKOFF, 337, 382)

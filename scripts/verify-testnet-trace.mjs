@@ -1,0 +1,152 @@
+import assert from 'node:assert/strict';
+import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs } from 'viem';
+import trace from '../deployments/testnet-settlement-trace.json' with { type: 'json' };
+import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
+import { publicClient as litvm } from './litvm.mjs';
+import { fixtureArgs, verifiedScore } from './settlement-core.mjs';
+import { studio } from './studio.mjs';
+
+const book = {
+  address: trace.sportsbook,
+  abi: parseAbi([
+    'function sports() view returns (address)',
+    'function token() view returns (address)',
+    'function freeReserve() view returns (uint256)',
+    'function depositReserve(uint256 amount)',
+    'function placeSingles((uint64 fixtureId,uint16 selection,uint32 price)[] legs,uint128 amount,bool splitTotal) returns (uint256[])',
+    'function settle(uint256 id)',
+    'function currentGrade(uint256 id) view returns (uint8 grade,uint256 payout)',
+    'event ReserveDeposited(address indexed account,uint256 value)',
+    'event BetPlaced(uint256 indexed betId,address indexed bettor,uint256 stake,uint256 potentialReturn,uint256 legs)',
+    'event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)',
+  ]),
+};
+const hub = { address: trace.registry, abi: registryAbi };
+const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
+const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
+const token = { address: trace.token, abi: [transfer] };
+const id = BigInt(trace.fixtureId);
+const amount = value => formatUnits(value, 6);
+
+function getEvent(receipt, contract, eventName) {
+  const logs = parseEventLogs({ abi: contract.abi, eventName, logs: receipt.logs.filter(log => isAddressEqual(log.address, contract.address)) });
+  assert.equal(logs.length, 1, `Expected one ${eventName} event in ${receipt.transactionHash}`);
+  return logs[0].args;
+}
+
+async function transaction(hash, contract, method) {
+  const [tx, receipt] = await Promise.all([litvm.getTransaction({ hash }), litvm.getTransactionReceipt({ hash })]);
+  assert.equal(receipt.status, 'success');
+  assert.ok(tx.to && isAddressEqual(tx.to, contract.address));
+  const call = decodeFunctionData({ abi: contract.abi, data: tx.input });
+  assert.equal(call.functionName, method);
+  return { tx, receipt, args: call.args };
+}
+
+async function verifyReserve() {
+  const deployment = await litvm.getTransactionReceipt({ hash: trace.sportsbookDeployment });
+  assert.equal(deployment.status, 'success');
+  assert.ok(deployment.contractAddress && isAddressEqual(deployment.contractAddress, book.address));
+  const { tx, receipt, args: [deposited] } = await transaction(trace.reserveFunding, book, 'depositReserve');
+  const { account, value } = getEvent(receipt, book, 'ReserveDeposited');
+  const { from, to, value: received } = getEvent(receipt, token, 'Transfer');
+  assert.ok(isAddressEqual(account, tx.from) && isAddressEqual(from, account) && isAddressEqual(to, book.address));
+  assert.equal(received, deposited);
+  assert.equal(value, deposited);
+
+  // The public node prunes historic state. Reconstruct the opening balance from event receipts.
+  const fromBlock = deployment.blockNumber;
+  const toBlock = receipt.blockNumber;
+  assert.ok(toBlock >= fromBlock && toBlock - fromBlock < 3000n);
+  const [credits, debits, tickets] = await Promise.all([
+    litvm.getLogs({ address: token.address, event: transfer, args: { to: book.address }, fromBlock, toBlock }),
+    litvm.getLogs({ address: token.address, event: transfer, args: { from: book.address }, fromBlock, toBlock }),
+    litvm.getLogs({ address: book.address, event: book.abi.find(item => item.name === 'BetPlaced'), fromBlock, toBlock }),
+  ]);
+  assert.equal(tickets.length, 0, 'Funding block must predate all ticket liabilities');
+  const sum = logs => logs.reduce((total, log) => total + log.args.value, 0n);
+  const freeReserve = sum(credits) - sum(debits);
+  assert.equal(freeReserve, BigInt(trace.freeReserveAtFunding));
+  return { transaction: receipt.transactionHash, block: String(toBlock), freeReserve: amount(freeReserve) };
+}
+
+async function verifyPlacement(placement, fixture, funded) {
+  const { tx, receipt, args: [legs, stake, split] } = await transaction(placement.transaction, book, 'placeSingles');
+  assert.ok(isAddressEqual(tx.from, trace.bettor));
+  assert.equal(split, false);
+  assert.equal(legs.length, 1);
+  assert.equal(legs[0].fixtureId, id);
+  assert.equal(legs[0].selection, placement.selection);
+  const paid = getEvent(receipt, token, 'Transfer');
+  const placed = getEvent(receipt, book, 'BetPlaced');
+  assert.ok(isAddressEqual(paid.from, trace.bettor) && isAddressEqual(paid.to, book.address));
+  assert.ok(isAddressEqual(placed.bettor, trace.bettor));
+  assert.equal(placed.betId, BigInt(placement.id));
+  assert.equal(paid.value, stake);
+  assert.equal(placed.stake, stake);
+  assert.equal(placed.potentialReturn, stake * BigInt(legs[0].price) / 1_000_000n);
+  assert.ok(receipt.blockNumber > BigInt(funded.block));
+  const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
+  assert.ok(timestamp < fixture.kickoff - 300n, 'Ticket was placed before betting closed');
+  return { ...placement, block: String(receipt.blockNumber), stake: amount(stake), potentialReturn: amount(placed.potentialReturn) };
+}
+
+async function verifyCompletion(fixture, placements) {
+  const { certification, claim, ticketId } = trace.completion;
+  const [rules, signer, earliestResult] = await Promise.all([
+    litvm.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
+    litvm.readContract({ ...hub, functionName: 'settlementSigner' }),
+    litvm.readContract({ ...hub, functionName: 'EARLIEST_RESULT' }),
+  ]);
+  const relay = await transaction(certification, hub, 'certifyFixture');
+  const [fixtureId, certifiedRules, result, home, away, studioHash] = relay.args;
+  assert.ok(isAddressEqual(relay.tx.from, signer));
+  assert.equal(fixtureId, id);
+  assert.equal(certifiedRules, rules);
+  assert.equal(studioHash, fixture.resolutionTx);
+  assert.equal(result, 1, 'Expected a certified regulation result');
+  assert.deepEqual([result, home, away], [fixture.result, fixture.homeGoals, fixture.awayGoals]);
+  assert.deepEqual(getEvent(relay.receipt, { address: hub.address, abi: [certified] }, 'FixtureCertified'),
+    { fixtureId: id, result, homeGoals: home, awayGoals: away, resolutionTx: studioHash });
+  assert.ok(placements.every(placement => BigInt(placement.block) < relay.receipt.blockNumber));
+  const { timestamp } = await litvm.getBlock({ blockNumber: relay.receipt.blockNumber });
+  assert.ok(timestamp >= fixture.kickoff + earliestResult);
+  const client = await studio();
+  assert.equal(trace.studioChainId, 61997);
+  const receipt = await client.getTransaction({ hash: studioHash });
+  assert.deepEqual(await verifiedScore(client, trace.resolver, fixtureArgs(hub.address, id, fixture), receipt), [result, home, away]);
+
+  const payout = await transaction(claim, book, 'settle');
+  assert.ok(isAddressEqual(payout.tx.from, trace.bettor));
+  assert.equal(payout.args[0], BigInt(ticketId));
+  assert.ok(payout.receipt.blockNumber > relay.receipt.blockNumber);
+  const paid = getEvent(payout.receipt, token, 'Transfer');
+  const settled = getEvent(payout.receipt, book, 'BetSettled');
+  const ticket = placements.find(placement => placement.id === ticketId);
+  assert.ok(ticket && isAddressEqual(paid.from, book.address) && isAddressEqual(paid.to, trace.bettor));
+  assert.equal(settled.betId, BigInt(ticketId));
+  assert.equal(settled.grade, 1, 'Expected a winning ticket');
+  assert.equal(ticket.selection, home > away ? 100 : home === away ? 101 : 102);
+  assert.equal(paid.value, settled.payout);
+  assert.equal(amount(paid.value), ticket.potentialReturn);
+  assert.deepEqual(await litvm.readContract({ ...book, functionName: 'currentGrade', args: [BigInt(ticketId)] }), [1, paid.value]);
+  return { studio: studioHash, finalization: receipt.statusName, score: [home, away], certification, claim, ticketId, payout: amount(paid.value) };
+}
+
+const chainId = await litvm.getChainId();
+assert.equal(chainId, trace.liteForgeChainId);
+assert.equal(chainId, 4441);
+const [registry, currency, fixture, funded, currentFreeReserve] = await Promise.all([
+  litvm.readContract({ ...book, functionName: 'sports' }),
+  litvm.readContract({ ...book, functionName: 'token' }),
+  litvm.readContract({ ...hub, functionName: 'fixture', args: [id] }),
+  verifyReserve(),
+  litvm.readContract({ ...book, functionName: 'freeReserve' }),
+]);
+assert.ok(isAddressEqual(registry, hub.address) && isAddressEqual(currency, token.address));
+assert.equal(fixture.eventId, BigInt(trace.eventId));
+assert.equal(fixture.kickoff, BigInt(trace.kickoff));
+const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded)));
+const completion = trace.completion ? await verifyCompletion(fixture, placements) : undefined;
+console.log(JSON.stringify({ fixture: `${fixture.home} vs ${fixture.away}`, funded, currentFreeReserve: amount(currentFreeReserve),
+  placements, status: completion ? 'complete' : fixture.result ? 'awaiting claim evidence' : 'awaiting finalized result', completion }, null, 2));

@@ -484,6 +484,8 @@ test('the in-play worker publishes from agreeing observations and pauses on a go
   expect(await client.readContract({ ...live, functionName: 'liveOpen', args: [id] })).toBe(false);
   await client.request({ method: 'evm_increaseTime', params: [30] });
   await client.request({ method: 'evm_mine', params: [] });
+  expect(await update(1800, 2)).toBe('clock unchanged');
+  expect(await client.readContract({ ...live, functionName: 'liveOpen', args: [id] })).toBe(false);
   expect(await update(1860, 2)).toBe('published');
   expect(await client.readContract({ ...live, functionName: 'liveOpen', args: [id] })).toBe(true);
   expect((await client.readContract({ ...live, functionName: 'liveState', args: [id] }))[2]).toBe(2);

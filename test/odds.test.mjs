@@ -202,6 +202,14 @@ test('cup results corroborate the official final and grade the first two periods
   second.competitors[0].score = '3';
   assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
   second.competitors[0].score = '4';
+  second.competitors[0].linescores = [2, 1, 1, 0].map(value => ({ value }));
+  assert.equal((await confirmedFootballResult(fixture, fetchFeed))?.home, 3);
+  second.competitors[0].linescores = [2, 2, 0, 0].map(value => ({ value }));
+  assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
+  second.competitors[0].linescores = [2, 1, 1, 0].map(value => ({ value, displayValue: String(value) }));
+  second.competitors[0].linescores[0].displayValue = '1';
+  assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
+  delete second.competitors[0].linescores;
   first.competitors[0].linescores[2].displayValue = '0';
   assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
 });

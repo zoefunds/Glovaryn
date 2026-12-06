@@ -36,7 +36,8 @@ contract LiveSportsbook is Sportsbook {
         LiveState memory previous = liveState[id];
         if (!_inLiveWindow(fixture) || observedAt < fixture.kickoff || observedAt <= previous.observedAt ||
             observedAt > block.timestamp || block.timestamp - observedAt >= LIVE_QUOTE_LIFETIME ||
-            elapsed < previous.elapsed || elapsed >= LIVE_CLOCK_LIMIT || uint256(elapsed) > observedAt - fixture.kickoff + 30 seconds ||
+            (previous.observedAt != 0 && elapsed <= previous.elapsed) || elapsed >= LIVE_CLOCK_LIMIT ||
+            uint256(elapsed) > observedAt - fixture.kickoff + 30 seconds ||
             homeGoals > 99 || awayGoals > 99) revert InvalidLiveObservation();
         if (offers.length == 0 || offers.length > 64 || remainingGoals.home == 0 || remainingGoals.away == 0 ||
             uint256(remainingGoals.home) + remainingGoals.away > 8000) revert InvalidOffer();

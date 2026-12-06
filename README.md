@@ -11,7 +11,7 @@ Z-Market is a testnet football sportsbook for fixed-odds Singles, Multiples and 
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7](https://explorer.testnet.liteforge.zeeve.net/address/0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0x228f7432092937b5df560bf919bed525a5ea7918](https://explorer.testnet.liteforge.zeeve.net/address/0x228f7432092937b5df560bf919bed525a5ea7918) |
 | Fixed-odds Sportsbook | LitVM LiteForge, 4441 | [0x7a99d36e3f1b305d29813f465da493e483f92241](https://explorer.testnet.liteforge.zeeve.net/address/0x7a99d36e3f1b305d29813f465da493e483f92241) |
-| In-play Sportsbook (staged) | LitVM LiteForge, 4441 | [0x9ebf0c1ca2aed8160a6d237808cc04c0e8479ebc](https://explorer.testnet.liteforge.zeeve.net/address/0x9ebf0c1ca2aed8160a6d237808cc04c0e8479ebc) |
+| Expanded In-play Sportsbook (staged) | LitVM LiteForge, 4441 | [0x4b33f48fdeebeaaec3d3da6bc8a09fb98fdb4b31](https://explorer.testnet.liteforge.zeeve.net/address/0x4b33f48fdeebeaaec3d3da6bc8a09fb98fdb4b31) |
 | FootballResolver | GenLayer Studio Next preview, 61997 | [0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02](https://explorer-studio-dev.genlayer.com/address/0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -60,5 +60,7 @@ The in-play worker runs in read-only audit mode. The staged contract uses the sa
 ### Tests and trust model
 
 `npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. The historical Studio verification checks a completed match and several legs against recorded score evidence. It requires a funded Studio account and a recent compatible match record because historical adjudication is bounded to seven days after kickoff.
+
+See the [public testnet settlement trace](docs/testnet-settlement-trace.md) for the reserve funding, real tickets, and instructions to verify the receipts.
 
 See [the architecture notes](docs/architecture.md) for source coverage, payout math and the trusted signer boundary.

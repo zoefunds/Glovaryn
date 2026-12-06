@@ -71,7 +71,7 @@ export async function applyInPlayObservation({ client, wallet, contract, id, obs
     }
     return 'unavailable';
   }
-  if (previousAt > 0n && observation.elapsed === previousClock && !scoreChanged) return 'clock unchanged';
+  if (previousAt > 0n && observation.elapsed === previousClock) return 'clock unchanged';
   const { elapsed, homeGoals, awayGoals } = observation;
   await sendFixtureTransaction(wallet, contract, 'publishLivePrices',
     [id, observedAt, elapsed, homeGoals, awayGoals, pricing.offers, pricing.model], client);

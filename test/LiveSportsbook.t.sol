@@ -82,6 +82,12 @@ contract LiveSportsbookTest {
         vm.warp(block.timestamp + 1);
         vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
         _publish(29 minutes, 0, 0, 2e6);
+        vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
+        _publish(30 minutes, 1, 0, 2e6);
+        vm.warp(KICKOFF + 30 minutes + 45 seconds);
+        vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
+        _publish(30 minutes, 1, 0, 2e6);
+        require(!book.liveOpen(1));
     }
 
     function testSuspensionBlocksBetsAndCashoutUntilNewQuote() public {
@@ -99,7 +105,9 @@ contract LiveSportsbookTest {
         require(suspended == 0);
 
         vm.warp(block.timestamp + 1);
-        _publish(30 minutes, 1, 0, 1_600_000);
+        vm.expectRevert(LiveSportsbook.InvalidLiveObservation.selector);
+        _publish(30 minutes, 2, 0, 1_600_000);
+        _publish(30 minutes + 1, 1, 0, 1_600_000);
         (uint256 reopened, uint16 units) = book.cashoutQuote(1, 10_000);
         require(reopened == 12_125_000);
         vm.prank(BETTOR);

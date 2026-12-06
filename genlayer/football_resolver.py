@@ -92,30 +92,53 @@ def read_match(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
     return signature, home, away
 
 
-def regulation_goals(team: dict, final: int, phase: str, shootout: int | None) -> int:
-    if phase == REGULATION:
-        return final
+def scoring_periods(team: dict, final: int, phase: str, shootout: int | None) -> list:
     periods = team.get("linescores")
     expected = (4,) if phase == EXTRA_TIME else (3, 5)
     if not isinstance(periods, list) or len(periods) not in expected:
         raise ValueError("Regulation periods unavailable")
-    goals = [score_number(period["displayValue"]) for period in periods]
+    goals = []
+    for period in periods:
+        goals_in_period = score_number(period.get("displayValue", period.get("value")))
+        if "value" in period and score_number(period["value"]) != goals_in_period:
+            raise ValueError("Conflicting period values")
+        goals.append(goals_in_period)
     if phase == PENALTIES and goals.pop() != shootout:
         raise ValueError("Shootout count does not match the reported total")
     if sum(goals) != final:
         raise ValueError("Period counts do not match the reported total")
-    return goals[0] + goals[1]
+    return goals
 
 
-def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
-    signature, home, away = read_match(comp, kickoff, home_id, away_id)
+def corroborates_periods(summary: dict, board: dict, final: int, phase: str, shootout: int | None) -> bool:
+    if board.get("linescores") in (None, []):
+        return True
+    return scoring_periods(summary, final, phase, shootout) == scoring_periods(board, final, phase, shootout)
+
+
+def corroborates_match(comp: dict, evidence: tuple, kickoff: int, home_id: int, away_id: int) -> bool:
+    signature, home, away = evidence
+    board_signature, board_home, board_away = read_match(comp, kickoff, home_id, away_id)
+    if board_signature != signature:
+        return False
+    _, phase, home_final, away_final, home_pens, away_pens = signature
+    if phase not in (EXTRA_TIME, PENALTIES):
+        return True
+    return (corroborates_periods(home, board_home, home_final, phase, home_pens) and
+            corroborates_periods(away, board_away, away_final, phase, away_pens))
+
+
+def normalize(evidence: tuple) -> tuple:
+    signature, home, away = evidence
     observed, phase, home_final, away_final, home_pens, away_pens = signature
     if phase == "VOID":
         return observed, 2, 0, 0
     if phase == "PENDING":
         return observed, 0, 0, 0
-    return (observed, 1, regulation_goals(home, home_final, phase, home_pens),
-            regulation_goals(away, away_final, phase, away_pens))
+    if phase == REGULATION:
+        return observed, 1, home_final, away_final
+    return (observed, 1, sum(scoring_periods(home, home_final, phase, home_pens)[:2]),
+            sum(scoring_periods(away, away_final, phase, away_pens)[:2]))
 
 
 def outcomes(legs: list, home: int, away: int) -> bool:
@@ -196,11 +219,10 @@ class FootballResolver(gl.Contract):
                 if header["league"]["slug"] != slug or header["league"]["isTournament"] is not (slug in TOURNAMENTS):
                     return ""
                 match = match_competition(header, event)
-                initial = normalize(match, kickoff, home_id, away_id)
-                observed_kickoff, status, home, away = initial
+                evidence = read_match(match, kickoff, home_id, away_id)
+                observed_kickoff, status, home, away = normalize(evidence)
                 if status == 0:
                     return ""
-                signature, _, _ = read_match(match, kickoff, home_id, away_id)
                 for date in scoreboard_dates(observed_kickoff):
                     scoreboard = gl.nondet.web.get(f"{ENDPOINT}{slug}/scoreboard?dates={date}", headers=HEADERS)
                     if scoreboard.status != 200 or not scoreboard.body or len(scoreboard.body) > 2_000_000:
@@ -208,7 +230,7 @@ class FootballResolver(gl.Contract):
                     comp = scoreboard_event(json.loads(scoreboard.body), slug, event)
                     if comp is None:
                         continue
-                    if read_match(comp, kickoff, home_id, away_id)[0] != signature:
+                    if not corroborates_match(comp, evidence, kickoff, home_id, away_id):
                         return ""
                     return f"{observed_kickoff}|{status}|{home}|{away}"
                 return ""

@@ -27,14 +27,24 @@ function resultOf(match, fixture) {
     penalties: status.name === penalties ? shootout.map(Number).join('-') : undefined, homeTeam: home, awayTeam: away };
 }
 
-function regulationGoals(team, final, phase) {
-  if (phase === regulation) return final;
+function scoringPeriods(team, final, phase) {
   const periods = team.linescores;
   const counts = phase === extraTime ? [4] : [3, 5];
-  if (!Array.isArray(periods) || !counts.includes(periods.length) || !periods.every(period => validScore(period?.displayValue))) return undefined;
-  const values = periods.map(period => Number(period.displayValue));
+  if (!Array.isArray(periods) || !counts.includes(periods.length)) return undefined;
+  const values = [];
+  for (const period of periods) {
+    const value = period?.displayValue === undefined ? period?.value : period.displayValue;
+    if (!validScore(value) || ('value' in period && (!validScore(period.value) || Number(period.value) !== Number(value)))) return undefined;
+    values.push(Number(value));
+  }
   if (phase === penalties && values.pop() !== Number(team.shootoutScore)) return undefined;
-  return values.reduce((total, goals) => total + goals, 0) === final ? values[0] + values[1] : undefined;
+  return values.reduce((total, goals) => total + goals, 0) === final ? values : undefined;
+}
+
+function corroboratesPeriods(team, final, phase, expected) {
+  if (team.linescores == null || Array.isArray(team.linescores) && team.linescores.length === 0) return true;
+  const periods = scoringPeriods(team, final, phase);
+  return periods?.length === expected.length && periods.every((value, index) => value === expected[index]);
 }
 
 const dateKey = timestamp => new Date(timestamp * 1000).toISOString().slice(0, 10).replaceAll('-', '');
@@ -52,10 +62,13 @@ export async function confirmedFootballResult(fixture, fetcher = fetch, { includ
       String(header.id) !== String(fixture.eventId) || header.competitions?.length !== 1) return null;
   const reported = resultOf(header.competitions[0], fixture);
   if (!reported || (!includeExtraTime && (reported.phase === extraTime || reported.phase === penalties))) return null;
-  const { kickoff, kind, phase } = reported;
-  const home = kind === 'void' ? 0 : regulationGoals(reported.homeTeam, reported.home, phase);
-  const away = kind === 'void' ? 0 : regulationGoals(reported.awayTeam, reported.away, phase);
-  if (home === undefined || away === undefined) return null;
+  const { kickoff, kind, phase, home: homeFinal, away: awayFinal } = reported;
+  const knockout = phase === extraTime || phase === penalties;
+  const homePeriods = knockout ? scoringPeriods(reported.homeTeam, homeFinal, phase) : undefined;
+  const awayPeriods = knockout ? scoringPeriods(reported.awayTeam, awayFinal, phase) : undefined;
+  if (knockout && (!homePeriods || !awayPeriods)) return null;
+  const home = homePeriods ? homePeriods[0] + homePeriods[1] : homeFinal;
+  const away = awayPeriods ? awayPeriods[0] + awayPeriods[1] : awayFinal;
 
   for (const offset of [0, -86400, 86400]) {
     const board = await load(`scoreboard?dates=${dateKey(reported.kickoff + offset)}`);
@@ -64,8 +77,11 @@ export async function confirmedFootballResult(fixture, fetcher = fetch, { includ
     if (!events.length) continue;
     if (events.length !== 1 || events[0].competitions?.length !== 1) return null;
     const second = resultOf(events[0].competitions[0], fixture);
-    return second?.kickoff === kickoff && second.phase === phase && second.home === reported.home &&
-      second.away === reported.away && second.penalties === reported.penalties ? { kickoff, kind, home, away } : null;
+    if (second?.kickoff !== kickoff || second.phase !== phase || second.home !== homeFinal ||
+        second.away !== awayFinal || second.penalties !== reported.penalties) return null;
+    if (homePeriods && awayPeriods && (!corroboratesPeriods(second.homeTeam, homeFinal, phase, homePeriods) ||
+        !corroboratesPeriods(second.awayTeam, awayFinal, phase, awayPeriods))) return null;
+    return { kickoff, kind, home, away };
   }
   return null;
 }
