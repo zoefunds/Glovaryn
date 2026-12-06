@@ -4,6 +4,7 @@ import { activeBook, decimalOdds, groupByFixture, parseBooking, readMarketOffers
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
 import { rpcClient } from './network';
+import { navigate } from './routes';
 import { legLabel, readFixture, sportsHub } from './sports-data';
 import { Empty, ErrorBox, Loading, type Session } from './ui';
 
@@ -41,10 +42,10 @@ export function BookingPage({ code, session }: { code: string; session: Session 
 
   return <section className="utility">
     <div className="page-intro"><h1>Booked slip</h1><p>Review current odds before adding these selections to your slip.</p></div>
-    {!draft ? <Empty title="Invalid booking code"><a href="#/">Browse fixtures</a></Empty>
+    {!draft ? <Empty title="Invalid booking code"><a href="/">Browse fixtures</a></Empty>
       : booking.error ? <ErrorBox>Couldn’t load this booking. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox>
       : !booking.data ? <Loading count={1} />
-      : picks.length === 0 ? <Empty title="These selections are closed"><a href="#/">Browse open fixtures</a></Empty>
+      : picks.length === 0 ? <Empty title="These selections are closed"><a href="/">Browse open fixtures</a></Empty>
       : <div className="panel form-panel">
         <strong>{mode === 'system' ? `System ${size} of ${picks.length}` : mode === 'multiple' ? 'Multiple' : 'Singles'} · {picks.length} {picks.length === 1 ? 'selection' : 'selections'}</strong>
         <div className="slip-picks">{picks.map(pick => <div className="slip-pick booking-pick" key={selectionKey(pick)}>
@@ -53,7 +54,7 @@ export function BookingPage({ code, session }: { code: string; session: Session 
         {unavailable > 0 && <p>{unavailable} {unavailable === 1 ? 'selection is' : 'selections are'} closed or unavailable.</p>}
         <button type="button" className="primary full" disabled={session.busy} onClick={() => {
           slip.loadBooking(picks, mode, size);
-          window.location.hash = '/';
+          navigate('/');
         }}>{slip.picks.length ? 'Replace current slip' : 'Load into bet slip'} <ArrowRight size={16} /></button>
       </div>}
   </section>;

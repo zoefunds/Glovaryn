@@ -4,6 +4,7 @@ import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
 import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
 import { stakeAmount, token } from './network';
+import { navigate } from './routes';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
 const storeKey = `glovaryn-odds-slip-v2-${fixtureNamespace}`;
@@ -116,7 +117,7 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
   const [share, setShare] = useState(false);
   const [status, setStatus] = useState('');
   const [error, setError] = useState('');
-  const link = code ? new URL(`/#/booking/${code}`, window.location.origin).href : '';
+  const link = code ? new URL(`/booking/${code}`, window.location.origin).href : '';
 
   async function copyBooking() {
     setShare(true);
@@ -139,7 +140,7 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
       <form className="booking-fields" onSubmit={event => {
         event.preventDefault();
         const value = entry.trim();
-        const input = /^https?:\/\/[^\s/#]+\/#\/booking\/(\S+)$/i.exec(value)?.[1] ?? value;
+        const input = /^(?:https?:\/\/[^\s/#?]+)?\/(?:#\/)?booking\/([^\s/?#]+)\/?(?:[?#].*)?$/i.exec(value)?.[1] ?? value;
         const booking = parseBooking(input);
         if (!booking) {
           setError('Enter a valid Glovaryn booking code or link.');
@@ -147,7 +148,7 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
         }
         setError('');
         close();
-        window.location.hash = `/booking/${bookingCode(booking.picks, booking.mode, booking.size)}`;
+        navigate(`/booking/${bookingCode(booking.picks, booking.mode, booking.size)}`);
       }}>
         <label htmlFor="load-booking">Booking code or link</label>
         <div className="booking-input"><input id="load-booking" value={entry} maxLength={BOOKING_LIMIT + 120} autoComplete="off" spellCheck={false} onChange={event => setEntry(event.target.value)} /><button className="secondary" type="submit">Review</button></div>
@@ -272,7 +273,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       const data = encodeFunctionData({ abi: contract.abi, functionName: 'editBet', args: [edit.id, legs, stake, units, credit, BigInt(session.now + 120)] });
       if (await session.send('Replace ticket', contract.address, data)) {
         finishEdit();
-        window.location.hash = history;
+        navigate(history);
       }
       return;
     }
@@ -303,7 +304,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   return <aside className="panel site-slip" id="site-slip" aria-label="Bet slip">
     <div className="ticket-top"><div className="section-label"><BrandMark /> {edit ? `Edit ticket #${edit.id}` : 'Bet slip'}</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
     {edit && <p className="slip-note">Select the replacement picks and stake. A successful edit applies the original ticket’s Cashout offer. <button className="link-button" type="button" onClick={finishEdit}>Cancel edit</button></p>}
-    {notice && <p className="slip-notice" role="status">{notice} <a href={`#${history}`}>My bets</a></p>}
+    {notice && <p className="slip-notice" role="status">{notice} <a href={history}>My bets</a></p>}
     {!picks.length ? <><p>Tap an available price to add a selection.</p>{!edit && <BookingTools close={() => setOpen(false)} />}</> : <>
       {!edit && <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">
         <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
@@ -366,7 +367,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       </dl>
       {stakeInput && !perTicketValid && <p>Each ticket needs a stake from 1 to 100 zUSDC.</p>}
       {edit && !editAllowed && <p>{credit ? 'The replacement stake must cover your remaining stake, and the original wallet must be connected.' : 'The original ticket currently has no Cashout offer.'}</p>}
-      {available !== undefined && requiredFunds > available && <p>Insufficient zUSDC. <a href="#/faucet">Get test funds</a></p>}
+      {available !== undefined && requiredFunds > available && <p>Insufficient zUSDC. <a href="/faucet">Get test funds</a></p>}
       {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
       {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
       <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}The LitVM reserve backs the full quoted return of every accepted ticket.</p>

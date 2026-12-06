@@ -58,7 +58,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     else groups.set(key, [ticket]);
   }
   const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (canClaimTicket(bet) ? bet.amount : 0n), 0n);
-  const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: `#/sports/${fixture.id}` }
+  const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: `/sports/${fixture.id}` }
     : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
 
   function navigate(pages: TicketCursor[]) {
@@ -75,7 +75,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     </div>
     {query.error ? <ErrorBox>{errorMessage(query.error)} <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
-    {data?.count === 0n && <Empty title="No fixed-odds bets yet"><a className="text-link" href="#/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
+    {data?.count === 0n && <Empty title="No fixed-odds bets yet"><a className="text-link" href="/">Browse fixtures <ArrowUpRight size={15} /></a></Empty>}
     {data && data.count > 0n && !data.tickets.length && <Empty title={emptyText[view]} />}
     {[...groups].map(([key, tickets]) => {
       const first = tickets[0];

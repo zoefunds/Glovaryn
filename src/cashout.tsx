@@ -4,6 +4,7 @@ import { bookFor, readCashoutQuote, TICKET_UNITS, type BookKind, type Leg } from
 import { useSlip } from './betslip';
 import { readBookedSelections } from './booking';
 import { useQuery } from './hooks';
+import { navigate } from './routes';
 import { Amount, ErrorBox, WalletGate, type Session } from './ui';
 
 export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, partials, session, canEdit }: {
@@ -34,7 +35,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
       const original = legs.map(leg => ({ fixtureId: String(leg.fixtureId), selection: leg.selection }));
       const picks = (await readBookedSelections(original, book, session.now)).filter(pick => session.now < pick.until);
       startEdit({ id, book, account: session.account, stake, potentialReturn }, picks);
-      window.location.hash = '/';
+      navigate('/');
     } catch {
       setError('The original selections could not be loaded. Try again.');
     } finally {

@@ -45,7 +45,7 @@ export function MatchPitch({ fixture, now, error, standalone }: { fixture?: Fixt
     </div>
     <div className="signal-bottom">
       {fixture ? <span><Clock3 size={14} /> {live ? tracker.error ? 'Feed delayed' : 'Latest reported event' : dateLabel(fixture.kickoff)}</span> : <span>Football fixtures</span>}
-      {fixture && !standalone ? <a href={`#/sports/${fixture.id}`}>View match <ArrowUpRight size={15} /></a> : fixture && <span>{live || final ? 'ESPN event feed' : 'Prematch'}</span>}
+      {fixture && !standalone ? <a href={`/sports/${fixture.id}`}>View match <ArrowUpRight size={15} /></a> : fixture && <span>{live || final ? 'ESPN event feed' : 'Prematch'}</span>}
     </div>
   </section>;
 }

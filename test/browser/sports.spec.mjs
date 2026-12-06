@@ -40,14 +40,32 @@ test('the current deployment rejects an earlier booking and starts with an empty
   await expect(mark).toHaveAttribute('src', '/brand/glovaryn-mark.webp');
   await expect.poll(() => mark.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Bet slip (0)' })).toBeVisible();
-  await page.goto('/#/booking/Z1S-1.100');
+  await page.goto('/booking/Z1S-1.100');
   await expect(page.getByRole('heading', { name: 'Invalid booking code' })).toBeVisible();
+});
+
+test('clean URLs support legacy bookmarks, page reloads and browser history', async ({ page }) => {
+  await page.goto('/#/?source=bookmark');
+  await expect(page).toHaveURL(/\/\?source=bookmark$/);
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Faucet' }).click();
+  await expect(page).toHaveURL(/\/faucet$/);
+  await page.reload();
+  await expect(page.getByRole('heading', { name: 'zUSDC faucet' })).toBeVisible();
+  await page.goBack();
+  await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
+
+  await page.goto('/#/sports/2');
+  await expect(page).toHaveURL(/\/sports\/2$/);
+  await expect(page.getByRole('button', { name: 'Westport to win 2.00' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Sports' }).click();
+  await expect(page).toHaveURL(new URL('/', page.url()).href);
+  await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
 });
 
 test('a wallet can convert earlier zUSDC to the reserve-backed token at face value', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[5];
   await connectTestWallet(page, bettor);
-  await page.goto('/#/faucet');
+  await page.goto('/faucet');
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await page.getByLabel('Amount to convert').fill('250');
   await page.getByRole('button', { name: 'Approve earlier zUSDC' }).click();
@@ -78,9 +96,9 @@ test('earlier payouts use the original match when a replacement registry reuses 
 
     await connectTestWallet(page, bettor);
     const expanded = 'http://127.0.0.1:15175';
-    await page.goto(`${expanded}/#/sports/1`);
+    await page.goto(`${expanded}/sports/1`);
     await expect(page.getByRole('heading', { name: 'Colombe vs Simba SC' })).toBeVisible();
-    await page.goto(`${expanded}/#/portfolio`);
+    await page.goto(`${expanded}/portfolio`);
     await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
     await page.getByRole('button', { name: 'Earlier tickets' }).click();
     const earlier = page.locator('.history-group').filter({ hasText: 'Harbor FC vs Northbridge' });
@@ -97,13 +115,13 @@ test('earlier payouts use the original match when a replacement registry reuses 
 test('total stake is split into three priced Singles and GenLayer-certified results pay correctly', async ({ page }) => {
   const [, , signer, bettor] = await wallet.getAddresses();
   await connectTestWallet(page, bettor);
-  await page.goto('/#/faucet');
+  await page.goto('/faucet');
   await page.getByRole('heading', { name: 'zUSDC faucet' }).waitFor();
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
   await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
   await expect(page.getByRole('button', { name: 'Claim 1,000 zUSDC' })).toBeDisabled();
-  await page.goto('/#/sports/1');
+  await page.goto('/sports/1');
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await page.getByRole('button', { name: 'Harbor FC to win 2.00' }).click();
   await page.getByRole('button', { name: 'Draw 3.20' }).click();
@@ -194,11 +212,11 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
 
 test('mobile slip remembers picks across fixtures and quotes an uncapped Multiple', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
-  await page.goto('/#/sports/2');
+  await page.goto('/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
-  await page.goto('/#/sports/3');
+  await page.goto('/sports/3');
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
-  await page.goto('/#/sports/4');
+  await page.goto('/sports/4');
   await page.getByRole('button', { name: 'Eastgate to win 2.00' }).click();
   await page.getByRole('button', { name: 'Bet slip (3)' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
@@ -213,12 +231,12 @@ test('mobile slip remembers picks across fixtures and quotes an uncapped Multipl
 test('System and compatible same-match Multiple selections can be placed on-chain', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[4];
   await connectTestWallet(page, bettor);
-  await page.goto('/#/faucet');
+  await page.goto('/faucet');
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
   await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
   for (const [id, name] of [[2, 'Westport'], [3, 'Milltown'], [4, 'Eastgate']]) {
-    await page.goto(`/#/sports/${id}`);
+    await page.goto(`/sports/${id}`);
     await page.getByRole('button', { name: `${name} to win 2.00` }).click();
   }
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
@@ -230,7 +248,7 @@ test('System and compatible same-match Multiple selections can be placed on-chai
   await slip.getByRole('button', { name: 'Place bet' }).click();
   await expect(slip).toContainText('Your bet is booked.');
 
-  await page.goto('/#/sports/2');
+  await page.goto('/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   await slip.getByRole('button', { name: 'Multiple' }).click();
@@ -253,11 +271,11 @@ test('System and compatible same-match Multiple selections can be placed on-chai
 test('a bettor can partially cash out, edit the remaining ticket, and cash out the replacement', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[6];
   await connectTestWallet(page, bettor);
-  await page.goto('/#/faucet');
+  await page.goto('/faucet');
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
   await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
-  await page.goto('/#/sports/2');
+  await page.goto('/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await slip.locator('#book-stake').fill('10');
@@ -274,7 +292,7 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
   await expect(ticket).toContainText('Already cashed out');
   await ticket.getByRole('button', { name: 'Edit bet' }).click();
   await expect(slip).toContainText('Edit ticket');
-  await page.goto('/#/sports/3');
+  await page.goto('/sports/3');
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
   await expect(slip).toContainText('Cashout credit');
   await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
@@ -290,16 +308,17 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
 });
 
 test('a booked Multiple opens in a new browser at current odds without a stake', async ({ page, browser }) => {
-  await page.goto('/#/sports/2');
+  await page.goto('/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
-  await page.goto('/#/sports/3');
+  await page.goto('/sports/3');
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await slip.getByRole('button', { name: 'Multiple' }).click();
   await slip.locator('#book-stake').fill('100');
   await slip.getByRole('button', { name: 'Book bet' }).click();
   const link = await slip.getByLabel('Booking link').inputValue();
-  expect(new URL(link).hash).toMatch(/^#\/booking\/G2-/);
+  expect(new URL(link).pathname).toMatch(/^\/booking\/G2-/);
+  expect(new URL(link).hash).toBe('');
   const [, registrar] = await wallet.getAddresses();
   const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
     args: [2n, [{ selection: 100, price: 2_100_000 }]],
@@ -320,6 +339,10 @@ test('a booked Multiple opens in a new browser at current odds without a stake',
     await opened.getByLabel('Booking code or link').fill('Z1S-2.100-2.101');
     await opened.getByRole('button', { name: 'Review' }).click();
     await expect(opened.getByRole('alert')).toContainText('Enter a valid Glovaryn booking code or link.');
+    await opened.getByLabel('Booking code or link').fill(link.replace('/booking/', '/#/booking/'));
+    await opened.getByRole('button', { name: 'Review' }).click();
+    await expect(recipient).toHaveURL(link);
+    await expect(recipient.getByRole('heading', { name: 'Booked slip' })).toBeVisible();
     await recipient.goto(link.replace('/booking/G2-', '/booking/Z2-'));
     await expect(recipient.getByRole('heading', { name: 'Booked slip' })).toBeVisible();
     await expect(recipient.getByText('2.10', { exact: true })).toBeVisible();
@@ -358,7 +381,7 @@ test('live tracker depicts reported marker locations and score', async ({ page }
       },
       headers: { 'access-control-allow-origin': '*' },
     }));
-  await page.goto('/#/sports/2');
+  await page.goto('/sports/2');
   const tracker = page.getByRole('region', { name: 'Match tracker' });
   await expect(tracker).toContainText('LIVE MATCH TRACKER');
   await expect(tracker).toContainText('1 : 0');
@@ -368,7 +391,7 @@ test('live tracker depicts reported marker locations and score', async ({ page }
 
 test('desktop bet slip stays in its right column while the fixture scrolls', async ({ page }) => {
   await page.setViewportSize({ width: 1366, height: 700 });
-  await page.goto('/#/sports/3');
+  await page.goto('/sports/3');
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await expect(slip).toHaveCSS('position', 'sticky');
@@ -386,7 +409,7 @@ test('a missing joint price is explained without marking compatible picks as a c
   const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices', args: [4n, offers] });
   await client.waitForTransactionReceipt({ hash });
 
-  await page.goto('/#/sports/4');
+  await page.goto('/sports/4');
   await page.getByRole('button', { name: 'Eastgate to win 2.00' }).click();
   await page.getByRole('button', { name: 'Under 2.5 goals 2.44' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
@@ -426,7 +449,7 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   await send(hub, signer, 'certifyFixture', [oldMatch, rules, 1, 2, 1, keccak256(stringToHex('older eligible payout'))]);
 
   await connectTestWallet(page, bettor);
-  await page.goto('/#/portfolio');
+  await page.goto('/portfolio');
   await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
   await expect(page.locator('.book-history-entry')).toHaveCount(8);
   await expect(page.getByRole('button', { name: 'Receive payout' })).toHaveCount(0);
@@ -583,11 +606,11 @@ test('one Multiple pays across betting phases and earlier tickets remain claimab
   await postPrice(1800);
   await connectTestWallet(page, bettor);
   const unified = 'http://127.0.0.1:15174';
-  await page.goto(`${unified}/#/sports/${upcoming}`);
+  await page.goto(`${unified}/sports/${upcoming}`);
   await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
   await page.getByRole('button', { name: 'County to win 2.00' }).click();
 
-  await page.goto(`${unified}/#/sports/${first}`);
+  await page.goto(`${unified}/sports/${first}`);
   await page.getByRole('button', { name: /^Union FC to win/ }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await expect(slip.getByRole('button', { name: 'Remove County to win' })).toBeVisible();
@@ -648,7 +671,7 @@ test('fixtures show the verified crests when ESPN has no image', async ({ page }
     args: [37, 401932176n, kickoff, 132911, 19414, 'Colombe', 'Simba SC'] });
   await client.waitForTransactionReceipt({ hash });
   await page.route('https://a.espncdn.com/**', route => route.abort());
-  await page.goto(`/#/sports/${id}`);
+  await page.goto(`/sports/${id}`);
   for (const name of ['Colombe', 'Simba SC']) {
     const crest = page.locator('.match-heading').getByRole('img', { name: `${name} crest` });
     await expect(crest).toBeVisible();

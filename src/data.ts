@@ -51,7 +51,7 @@ export async function readPortfolio(account?: Address) {
       const [market, position] = await Promise.all([readOffer(id), readPosition(id, account, blockNumber)]);
       const fixture = await readFixture(market.fixtureId);
       return { market, position: position!, fixture, title: market.legs.map(leg => legLabel(leg, fixture)).join(' + '),
-        context: `${fixture.home} vs ${fixture.away}`, link: `#/sports/${fixture.id}/${id}` };
+        context: `${fixture.home} vs ${fixture.away}`, link: `/sports/${fixture.id}/${id}` };
     })));
   }
   return entries;

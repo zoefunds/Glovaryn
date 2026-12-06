@@ -59,7 +59,7 @@ export function BetTicket({ market, fixture, session, title }: {
       <dl className="data-list"><div><dt>Estimated payout if correct</dt><dd><Amount value={estimate} /></dd></div><div><dt>Estimated profit if correct</dt><dd><Amount value={estimate - amount} /></dd></div><div><dt>Pool fee</dt><dd>0%</dd></div></dl>
       <p className="muted">Payout estimates move with the pool until staking closes.</p>
       {input && amount < 1000000n ? <p className="muted">Enter at least 1 zUSDC with up to six decimal places.</p> : null}
-      {available !== undefined && amount > available && <p className="muted">Insufficient zUSDC. <a href="#/faucet">Get test funds</a></p>}
+      {available !== undefined && amount > available && <p className="muted">Insufficient zUSDC. <a href="/faucet">Get test funds</a></p>}
       {gasEmpty && <p className="muted">This wallet needs zkLTC for gas.</p>}
       {!session.ready ? <WalletGate session={session} /> : review ? <div className="review">
         <p>{approvalNeeded ? <>Authorize exactly <Amount value={amount} /> for staking. You’ll then review the bet.</> : <>Confirm <Amount value={amount} /> on {label} for this selection.</>}</p>

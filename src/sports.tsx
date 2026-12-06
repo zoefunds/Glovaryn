@@ -89,7 +89,7 @@ export function SportsBoard({ session }: { session: Session }) {
         <div className="section-label"><BrandMark /> Football sportsbook</div>
         <h1>Read the game.<br /><em>Make your play.</em></h1>
         <p>Tap the odds to add a selection. Place Singles, build a Multiple, or split one zUSDC stake across System combinations.</p>
-        <div className="hero-actions"><a className="primary" href="#match-board" onClick={event => { event.preventDefault(); document.getElementById('match-board')?.scrollIntoView({ behavior: 'smooth' }); }}>Browse fixtures <ArrowDownRight size={17} /></a><a className="secondary" href="#/faucet">Get test funds <ArrowRight size={16} /></a></div>
+        <div className="hero-actions"><a className="primary" href="#match-board" onClick={event => { event.preventDefault(); document.getElementById('match-board')?.scrollIntoView({ behavior: 'smooth' }); }}>Browse fixtures <ArrowDownRight size={17} /></a><a className="secondary" href="/faucet">Get test funds <ArrowRight size={16} /></a></div>
       </div>
       <MatchPitch fixture={featured} now={session.now} error={Boolean(query.error)} />
     </section>
@@ -115,7 +115,7 @@ export function SportsBoard({ session }: { session: Session }) {
         const odds = (prices.error ? undefined : prices.data?.get(fixture.id)) ?? [0, 0, 0];
         return <article className="market-card fixture-card" key={fixture.id}>
           <div className="card-header"><span>{leagues[fixture.league].name}</span><State status={status} /></div>
-          <a className="fixture-card-teams" href={`#/sports/${fixture.id}`} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
+          <a className="fixture-card-teams" href={`/sports/${fixture.id}`} aria-label={`${fixture.home} vs ${fixture.away} markets`}>
             <Team name={fixture.home} id={fixture.homeId} /><Score fixture={fixture} /><Team name={fixture.away} id={fixture.awayId} away />
           </a>
           {status === 'Open' && <div className="match-odds" aria-label="Full-time result">{odds.map((price, index) => {
@@ -127,7 +127,7 @@ export function SportsBoard({ session }: { session: Session }) {
               <span>{resultShort[index]}</span><strong>{price ? decimalOdds(price) : 'N/A'}</strong>
             </button>;
           })}</div>}
-          <a className="card-footer" href={`#/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
+          <a className="card-footer" href={`/sports/${fixture.id}`}><span className="date"><Clock3 size={13} /> {dateLabel(fixture.kickoff)}</span><span className="card-market-link">Markets <ArrowUpRight size={15} /></span></a>
         </article>;
       })}</div>
       {pageCount > 1 && <div className="pagination"><button className="secondary" onClick={() => setPage(page - 1)} disabled={page === 0}>Previous</button><span>Page {page + 1} of {pageCount}</span><button className="secondary" onClick={() => setPage(page + 1)} disabled={page + 1 >= pageCount}>Next</button></div>}
@@ -138,7 +138,7 @@ export function SportsBoard({ session }: { session: Session }) {
 
 export function FixturePage({ id, selected, session }: { id: bigint; selected?: bigint; session: Session }) {
   const query = useQuery(`fixture-${id}`, () => readFixture(id), session.refresh, 30000);
-  if (!query.data && query.error) return <Empty title="Fixture unavailable" kind="warning"><p>{errorMessage(query.error)}</p><a href="#/" className="text-link">Back to match board <ArrowRight size={15} /></a></Empty>;
+  if (!query.data && query.error) return <Empty title="Fixture unavailable" kind="warning"><p>{errorMessage(query.error)}</p><a href="/" className="text-link">Back to match board <ArrowRight size={15} /></a></Empty>;
   if (!query.data) return <Loading count={1} />;
   return <FixtureContent key={id} fixture={query.data} selected={selected} session={session} />;
 }
@@ -175,7 +175,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const availableTabs = fixtureTabs.filter(tab => tab.families.some(family => families.has(family)));
   const activeTab = availableTabs.find(tab => tab.label === marketTab) ?? availableTabs[0];
   return <div className="workspace">
-    <a className="breadcrumb" href="#/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
+    <a className="breadcrumb" href="/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
     <div className="panel fixture-title">
       <div className="section-label"><BrandMark /> {leagues[fixture.league].name}</div>
       <div className="match-heading"><ClubCrest key={fixture.homeId} name={fixture.home} id={fixture.homeId} />
@@ -229,7 +229,7 @@ function Settlement({ fixture, session }: { fixture: Fixture; session: Session }
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
       <div><dt>GenLayer</dt><dd>{fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} finalized` : fixture.result === 2 ? 'Void finalized' : decision.error ? 'Unable to refresh score' : decision.data?.status === 1 ? `${decision.data.home}–${decision.data.away} finalized` : decision.data?.status === 2 ? 'Void finalized' : ready ? 'Waiting for finalized score' : 'Awaiting full time'}</dd></div>
       <div><dt>LitVM</dt><dd>{litvm}</dd></div></dl>
-    {fixture.result !== 0 && <><p><a className="text-link" href="#/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
+    {fixture.result !== 0 && <><p><a className="text-link" href="/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
       <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a></>}
   </section>;
 }

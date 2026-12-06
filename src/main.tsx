@@ -12,27 +12,24 @@ import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
 import { bookHistoryPath, bookKinds, earlierSportsbook, inPlaySportsbook, sportsbook, type BookKind } from './book-data';
+import { currentPath, restoreLegacyPath, watchNavigation } from './routes';
 import './style.css';
 
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
 
 function Brand() {
-  return <a className="brand" href="#/" aria-label="Glovaryn home"><BrandMark /><span>Glovaryn</span></a>;
+  return <a className="brand" href="/" aria-label="Glovaryn home"><BrandMark /><span>Glovaryn</span></a>;
 }
 
 function App() {
-  const [route, setRoute] = useState(window.location.hash.replace(/^#/, '') || '/');
+  const [route, setRoute] = useState(currentPath);
   const { setOpen } = useSlip();
-  useEffect(() => {
-    const change = () => {
-      const next = window.location.hash.replace(/^#/, '') || '/';
-      if (next === '/portfolio' || next.startsWith('/portfolio/') || next === '/faucet') setOpen(false);
-      setRoute(next);
-      window.scrollTo(0, 0);
-    };
-    window.addEventListener('hashchange', change);
-    return () => window.removeEventListener('hashchange', change);
-  }, [setOpen]);
+  useEffect(() => watchNavigation(() => {
+    const next = currentPath();
+    if (next === '/portfolio' || next.startsWith('/portfolio/') || next === '/faucet') setOpen(false);
+    setRoute(next);
+    window.scrollTo(0, 0);
+  }), [setOpen]);
   const { wallet, provider, connect, error } = useWallet();
   const { estimated: now, confirmed } = useChainTime();
   const [refresh, setRefresh] = useState(0);
@@ -89,13 +86,13 @@ function App() {
     <header className="topbar"><div className="top-inner">
       <Brand />
       <nav aria-label="Primary">
-        <a href="#/" aria-current={route === '/' || match ? 'page' : undefined}>Sports</a>
-        <a href="#/portfolio" aria-current={portfolioBook ? 'page' : undefined}>My bets</a>
-        <a href="#/faucet" aria-current={route === '/faucet' ? 'page' : undefined}>Faucet</a>
+        <a href="/" aria-current={route === '/' || match ? 'page' : undefined}>Sports</a>
+        <a href="/portfolio" aria-current={portfolioBook ? 'page' : undefined}>My bets</a>
+        <a href="/faucet" aria-current={route === '/faucet' ? 'page' : undefined}>Faucet</a>
       </nav>
       <div className="header-actions"><SlipButton />
         <span className="network"><i /> LiteForge <b>TESTNET</b></span>
-        {ready ? <a href="#/portfolio" className="wallet-button"><Wallet size={15} /><span>{account!.slice(0, 6)}…{account!.slice(-4)}</span></a>
+        {ready ? <a href="/portfolio" className="wallet-button"><Wallet size={15} /><span>{account!.slice(0, 6)}…{account!.slice(-4)}</span></a>
           : <button className="wallet-button" onClick={walletAction}><Wallet size={15} /><span>{account ? 'Switch to LitVM' : 'Connect wallet'}</span></button>}
       </div>
     </div></header>
@@ -107,7 +104,7 @@ function App() {
         : route === '/faucet' ? <Faucet session={session} />
         : booking !== undefined ? <BookingPage code={booking} session={session} />
         : match ? <FixturePage id={BigInt(match[1])} selected={match[2] ? BigInt(match[2]) : undefined} session={session} />
-        : <Empty title="Page unavailable"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
+        : <Empty title="Page unavailable"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>
     <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{previousBook && <a href={`${net.explorer}/address/${previousBook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
@@ -177,7 +174,7 @@ function Portfolio({ session, initialBook }: { session: Session; initialBook: Bo
       {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
       {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}
       {!query.data && !query.error ? <Loading count={1} /> : null}
-      {rows.length > 0 && !visible.length && <Empty title="No pool bets in this view"><a className="text-link" href="#/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
+      {rows.length > 0 && !visible.length && <Empty title="No pool bets in this view"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
       {visible.length > 0 && <div className="position-list">{visible.map(({ market, fixture, position, title, context, link }) => <article className="panel position" key={market.id}>
         <div><a href={link}><strong>{title}</strong></a><div className="date">{context} · {net.dateLabel(fixture.kickoff)}</div></div>
         <span>YES <b><Amount value={position.yes} /></b></span><span>NO <b><Amount value={position.no} /></b></span>
@@ -188,4 +185,5 @@ function Portfolio({ session, initialBook }: { session: Session; initialBook: Bo
   </section>;
 }
 
+restoreLegacyPath();
 createRoot(document.getElementById('root')!).render(<SlipProvider><App /></SlipProvider>);
