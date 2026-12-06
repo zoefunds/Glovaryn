@@ -26,6 +26,14 @@ Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:1
 
 Each outcome has a separate testnet Single so the trace can follow whichever result wins. The hosted worker logs its verification of the finalized Studio receipt before it sends the LitVM certification. It then logs the confirmed LitVM transaction linked to the same Studio hash. The test bettor uses the same LitVM `settle` call as the Receive payout button in My bets. [GenLayer finality](https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy/finality)
 
+## Staged in-play tickets
+
+After the match started, the treasury deposited 1,000 test zUSDC in the staged sportsbook using its faucet allowance. The staged sportsbook uses the same registry and resolver as the current pre-match sportsbook. [Reserve deposit](https://explorer.testnet.liteforge.zeeve.net/tx/0x5170daac8a533a7c05f8982ebcfc7a14127c3ec8b43891a8ccbd4eb5fefb135e)
+
+Both ESPN views reported 0–0 at 17:00. The staged contract published 57 live offers and accepted three 1 zUSDC Singles at the published prices. A simulation of all three outcomes in one batch reverted with `DuplicateMarket`. The three separate tickets reserved 10.021487 zUSDC of possible returns and left 992.978513 zUSDC available. [Live prices](https://explorer.testnet.liteforge.zeeve.net/tx/0x60c0a8d6f076d9618d23c352b1f66b19a03f1708bbf409fb1326e494ba538ebe) · [Home win ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x16bd1f53e8bcacfe4a35be6714720526762ec33f977903bf9bd899e88c977c87) · [Draw ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x40d3408826c9707feb07b8801530520782a2c28289e252bba0f531dc08f77e93) · [Away win ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x6c03df95bfbb494723d66fef8945447543f045667fe16cb84d954ef2b724787f)
+
+Run `node scripts/verify-testnet-trace.mjs deployments/glovaryn-in-play-trace.json` to verify the stage funding, observed clock, locked odds and placement before quote expiry. The staged tickets await the same finalized match result as the current pre-match tickets. [Staged manifest](../deployments/glovaryn-in-play-trace.json)
+
 ## Verify the evidence
 
 Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs deployments/glovaryn-settlement-trace.json`. Run the command without a manifest path to verify the earlier trace. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It also checks transaction calldata, stake transfers, locked ticket returns, and placement before the betting cutoff.

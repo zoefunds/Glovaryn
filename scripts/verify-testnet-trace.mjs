@@ -15,13 +15,16 @@ const book = {
     'function sports() view returns (address)',
     'function token() view returns (address)',
     'function freeReserve() view returns (uint256)',
+    'function publisher() view returns (address)',
     'function depositReserve(uint256 amount)',
     'function placeSingles((uint64 fixtureId,uint16 selection,uint32 price)[] legs,uint128 amount,bool splitTotal) returns (uint256[])',
+    'function publishLivePrices(uint64 fixtureId,uint64 observedAt,uint16 elapsed,uint8 homeGoals,uint8 awayGoals,(uint16 selection,uint32 price)[] offers,(uint16 home,uint16 away) remainingGoals)',
     'function settle(uint256 id)',
     'function currentGrade(uint256 id) view returns (uint8 grade,uint256 payout)',
     'event ReserveDeposited(address indexed account,uint256 value)',
     'event BetPlaced(uint256 indexed betId,address indexed bettor,uint256 stake,uint256 potentialReturn,uint256 legs)',
     'event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)',
+    'event LivePricesPublished(uint64 indexed fixtureId,uint64 observedAt,uint16 elapsed,uint8 homeGoals,uint8 awayGoals)',
   ]),
 };
 const hub = { address: trace.registry, abi: registryAbi };
@@ -64,22 +67,43 @@ async function verifyReserve() {
   assert.equal(value, deposited);
 
   // The public node prunes historic state. Reconstruct the opening balance from event receipts.
-  const fromBlock = deployment.blockNumber;
   const toBlock = receipt.blockNumber;
-  assert.ok(toBlock >= fromBlock && toBlock - fromBlock < liteForgeMaxLogRange);
-  const [credits, debits, tickets] = await Promise.all([
-    litvm.getLogs({ address: token.address, event: transfer, args: { to: book.address }, fromBlock, toBlock }),
-    litvm.getLogs({ address: token.address, event: transfer, args: { from: book.address }, fromBlock, toBlock }),
-    litvm.getLogs({ address: book.address, event: book.abi.find(item => item.name === 'BetPlaced'), fromBlock, toBlock }),
-  ]);
-  assert.equal(tickets.length, 0, 'Funding block must predate all ticket liabilities');
+  assert.ok(toBlock >= deployment.blockNumber);
   const sum = logs => logs.reduce((total, log) => total + log.args.value, 0n);
-  const freeReserve = sum(credits) - sum(debits);
+  let freeReserve = 0n;
+  for (let fromBlock = deployment.blockNumber; fromBlock <= toBlock; fromBlock += liteForgeMaxLogRange) {
+    const limit = fromBlock + liteForgeMaxLogRange - 1n;
+    const range = { fromBlock, toBlock: limit < toBlock ? limit : toBlock };
+    const [credits, debits, tickets] = await Promise.all([
+      litvm.getLogs({ address: token.address, event: transfer, args: { to: book.address }, ...range }),
+      litvm.getLogs({ address: token.address, event: transfer, args: { from: book.address }, ...range }),
+      litvm.getLogs({ address: book.address, event: book.abi.find(item => item.name === 'BetPlaced'), ...range }),
+    ]);
+    assert.equal(tickets.length, 0, 'Funding block must predate all ticket liabilities');
+    freeReserve += sum(credits) - sum(debits);
+  }
   assert.equal(freeReserve, BigInt(trace.freeReserveAtFunding));
   return { transaction: receipt.transactionHash, block: String(toBlock), freeReserve: amount(freeReserve) };
 }
 
-async function verifyPlacement(placement, fixture, funded) {
+async function verifyLiveQuote(fixture, funded) {
+  const { tx, receipt, args: [fixtureId, observedAt, elapsed, homeGoals, awayGoals, offers] } =
+    await transaction(trace.inPlayQuote, book, 'publishLivePrices');
+  const publisher = await litvm.readContract({ ...book, functionName: 'publisher' });
+  assert.ok(isAddressEqual(tx.from, publisher));
+  assert.equal(fixtureId, id);
+  assert.ok(receipt.blockNumber > BigInt(funded.block));
+  assert.deepEqual(getEvent(receipt, book, 'LivePricesPublished'), { fixtureId, observedAt, elapsed, homeGoals, awayGoals });
+  const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
+  const freshnessCutoff = observedAt + 45n;
+  const clockCutoff = observedAt + 5400n - BigInt(elapsed);
+  const expires = freshnessCutoff < clockCutoff ? freshnessCutoff : clockCutoff;
+  assert.ok(observedAt >= fixture.kickoff && observedAt <= timestamp && timestamp < expires);
+  assert.ok(BigInt(elapsed) <= observedAt - fixture.kickoff + 30n);
+  return { block: receipt.blockNumber, timestamp, expires, offers, elapsed, homeGoals, awayGoals };
+}
+
+async function verifyPlacement(placement, fixture, funded, live) {
   const { tx, receipt, args: [legs, stake, split] } = await transaction(placement.transaction, book, 'placeSingles');
   assert.ok(isAddressEqual(tx.from, trace.bettor));
   assert.equal(split, false);
@@ -96,7 +120,12 @@ async function verifyPlacement(placement, fixture, funded) {
   assert.equal(placed.potentialReturn, stake * BigInt(legs[0].price) / 1_000_000n);
   assert.ok(receipt.blockNumber > BigInt(funded.block));
   const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
-  assert.ok(timestamp < fixture.kickoff - 300n, 'Ticket was placed before betting closed');
+  if (live) {
+    assert.ok(receipt.blockNumber > live.block && timestamp >= live.timestamp && timestamp < live.expires, 'The in-play quote was open at placement');
+    assert.equal(legs[0].price, live.offers.find(offer => offer.selection === placement.selection)?.price);
+  } else {
+    assert.ok(timestamp < fixture.kickoff - 300n, 'The ticket was placed before betting closed');
+  }
   return { ...placement, block: String(receipt.blockNumber), placedAt: utc(timestamp),
     stake: amount(stake), potentialReturn: amount(placed.potentialReturn) };
 }
@@ -184,8 +213,11 @@ const [registry, currency, fixture, funded, currentFreeReserve] = await Promise.
 assert.ok(isAddressEqual(registry, hub.address) && isAddressEqual(currency, token.address));
 assert.equal(fixture.eventId, BigInt(trace.eventId));
 assert.equal(fixture.kickoff, BigInt(trace.kickoff));
-const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded)));
+const live = trace.inPlayQuote ? await verifyLiveQuote(fixture, funded) : undefined;
+const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded, live)));
 const bettorFunding = trace.faucetClaim && trace.stakeApproval ? await verifyBettorFunding(placements) : undefined;
 const completion = trace.completion ? await verifyCompletion(fixture, placements) : undefined;
 console.log(JSON.stringify({ fixture: `${fixture.home} vs ${fixture.away}`, funded, currentFreeReserve: amount(currentFreeReserve),
+  inPlayQuote: live && { transaction: trace.inPlayQuote, publishedAt: utc(live.timestamp), expiresAt: utc(live.expires),
+    elapsedSeconds: live.elapsed, score: [live.homeGoals, live.awayGoals], offers: live.offers.length },
   bettorFunding, placements, status: completion ? 'complete' : fixture.result ? 'awaiting claim evidence' : 'awaiting finalized result', completion }, null, 2));
