@@ -30,5 +30,22 @@
       "selection": 102,
       "transaction": "0x229d57cf7806ce85058928de17912c0aa6f190ab6e284a2b97035572bdddbd42"
     }
-  ]
+  ],
+  "completion": {
+    "certification": "0x5fef2e96bd999aa089b227a9fae7198f5f5f5ac42e85f00fc4a9582cfb2840ee",
+    "refunds": [
+      {
+        "ticketId": "1",
+        "claim": "0xb82aed5707afe82b95f2714f0abf389ad038d8608b0a96bd792ae483ce93a822"
+      },
+      {
+        "ticketId": "2",
+        "claim": "0x8df04cde446c775cad05fd26c5e9de642d23995c1162c748cd636eeef02f50b1"
+      },
+      {
+        "ticketId": "3",
+        "claim": "0xf01a70344889cea35a4d3b97b9302ab4d92115609bfa12c380d1c74b80f44c25"
+      }
+    ]
+  }
 }

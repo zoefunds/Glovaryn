@@ -496,6 +496,19 @@ test('Claimable finds a payout behind newer open bets and moves it to Settled af
   await expect(page.locator('.book-history-entry')).toHaveCount(1);
   await expect(page.locator('.book-history-entry')).toContainText('Paid');
   expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(992_000_000n);
+
+  const newest = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 86400n + 5400n - newest.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  const newerRules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [newMatch] });
+  await send(hub, signer, 'certifyFixture', [newMatch, newerRules, 2, 0, 0, keccak256(stringToHex('voided fixture refund'))]);
+  await views.getByRole('button', { name: 'Claimable' }).click();
+  const refundable = page.locator('.book-history-entry').first();
+  await expect(refundable.locator('dt').filter({ hasText: /^Refund$/ })).toBeVisible();
+  await refundable.getByRole('button', { name: 'Claim refund' }).click();
+  await expect.poll(() => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(993_000_000n);
+  await views.getByRole('button', { name: 'Settled' }).click();
+  await expect(page.locator('.book-history-entry').first()).toContainText('Refunded');
 });
 
 test('fixture discovery filters beyond the newest 24 registrations and loads the matching odds', async ({ page }) => {

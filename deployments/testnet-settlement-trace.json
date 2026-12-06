@@ -13,8 +13,37 @@
   "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
   "resolver": "0xA2a1a9606fdC56a1a748C0c8C8c8971805f6Df02",
   "placements": [
-    { "id": "1", "selection": 100, "transaction": "0x6828971ca860190349213142a0d5507284621751bcd88c6ccf76eb02203de38f" },
-    { "id": "2", "selection": 101, "transaction": "0xda0d00fcaaad30738bc9101225c11e1189c9e34c1999ce4c79ae17b9438fb3ae" },
-    { "id": "3", "selection": 102, "transaction": "0x12da758808f99786ca80a147d2c84d447063e1de3870528faa22d650f937da4d" }
-  ]
+    {
+      "id": "1",
+      "selection": 100,
+      "transaction": "0x6828971ca860190349213142a0d5507284621751bcd88c6ccf76eb02203de38f"
+    },
+    {
+      "id": "2",
+      "selection": 101,
+      "transaction": "0xda0d00fcaaad30738bc9101225c11e1189c9e34c1999ce4c79ae17b9438fb3ae"
+    },
+    {
+      "id": "3",
+      "selection": 102,
+      "transaction": "0x12da758808f99786ca80a147d2c84d447063e1de3870528faa22d650f937da4d"
+    }
+  ],
+  "completion": {
+    "certification": "0xc1dc5bfdcb14478891ec8984593338b1121b1db642d2c010ec5b60769761aa29",
+    "refunds": [
+      {
+        "ticketId": "1",
+        "claim": "0x9054785f60ceae210816ae1e7a09635b22e3bf10d54b970e198f1beea3f33e20"
+      },
+      {
+        "ticketId": "2",
+        "claim": "0x098e051fa82e0693432c130d844fb410edc0c724a75a87fa341d644dce9ea96c"
+      },
+      {
+        "ticketId": "3",
+        "claim": "0xaf36b3c6f72c9e599aa39bd2303d31ac9474fce2a46cbc5b65097d4a84466cbe"
+      }
+    ]
+  }
 }

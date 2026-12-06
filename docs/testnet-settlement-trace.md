@@ -1,8 +1,12 @@
 # Public testnet settlement trace
 
-Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:15 UTC. Glovaryn's registry permits certification from 12:45 UTC. The earlier registry permits certification from 13:15 UTC. The hosted worker waits for the match feeds to agree on full time and for GenLayer Studio Next to finalize its decision.
+The hosted worker waits for ESPN's match summary and league scoreboard to agree on full time or a void. It verifies the finalized GenLayer Studio Next decision before it certifies the fixture on LitVM.
 
-## Glovaryn contracts
+## Abandoned fixture and refunds
+
+Heerenveen vs Cambuur kicked off at 11:15 UTC on December 6, 2026. ESPN marked the match abandoned while the displayed score was 2–1. Under the published settlement rules, an abandoned fixture voids each Single and makes its full stake claimable. The worker verified the Studio result and certified the same hash on LitVM at 13:04:27 UTC. [Match feed](https://glovaryn.vercel.app/match-feed/ned.1/401875524) · [Finalized Studio resolution](https://explorer-studio-dev.genlayer.com/tx/0x605cb4060130d1031d39c48604efff1ea5d8df39198dc58d8648b34c8a155703) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x5fef2e96bd999aa089b227a9fae7198f5f5f5ac42e85f00fc4a9582cfb2840ee)
+
+### Glovaryn pre-match contracts
 
 | Step | Evidence |
 | --- | --- |
@@ -11,9 +15,9 @@ Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:1
 | Home win Single | [LiteForge ticket 1](https://explorer.testnet.liteforge.zeeve.net/tx/0x497d814dcddcde9aa2d7d2fe538e21c68c35a2d829a4e2d3438537d7625d4af3), 1 zUSDC. |
 | Draw Single | [LiteForge ticket 2](https://explorer.testnet.liteforge.zeeve.net/tx/0x6391fe06d86a8e84cfb3ba93c8263a2a8e74432b991e4aa0a76a9bb73ac9d017), 1 zUSDC. |
 | Away win Single | [LiteForge ticket 3](https://explorer.testnet.liteforge.zeeve.net/tx/0x229d57cf7806ce85058928de17912c0aa6f190ab6e284a2b97035572bdddbd42), 1 zUSDC. |
-| Resolution and payout | Pending the real fixture's final score. |
+| Refund claims | Each ticket returned 1 zUSDC to the bettor. [Home win ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0xb82aed5707afe82b95f2714f0abf389ad038d8608b0a96bd792ae483ce93a822) · [Draw ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0x8df04cde446c775cad05fd26c5e9de642d23995c1162c748cd636eeef02f50b1) · [Away win ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0xf01a70344889cea35a4d3b97b9302ab4d92115609bfa12c380d1c74b80f44c25) |
 
-## Earlier contracts
+### Earlier pre-match contracts
 
 | Step | Evidence |
 | --- | --- |
@@ -21,21 +25,24 @@ Both traces follow Heerenveen vs Cambuur on the December 6, 2026 kickoff at 11:1
 | Home win Single | [LiteForge ticket 1](https://explorer.testnet.liteforge.zeeve.net/tx/0x6828971ca860190349213142a0d5507284621751bcd88c6ccf76eb02203de38f), 1 zUSDC stake, 1.588235 zUSDC locked return. |
 | Draw Single | [LiteForge ticket 2](https://explorer.testnet.liteforge.zeeve.net/tx/0xda0d00fcaaad30738bc9101225c11e1189c9e34c1999ce4c79ae17b9438fb3ae), 1 zUSDC stake, 4.5 zUSDC locked return. |
 | Away win Single | [LiteForge ticket 3](https://explorer.testnet.liteforge.zeeve.net/tx/0x12da758808f99786ca80a147d2c84d447063e1de3870528faa22d650f937da4d), 1 zUSDC stake, 4.8 zUSDC locked return. |
-| GenLayer resolution and LiteForge certification | Pending the real fixture's final score. |
-| Ticket settlement and claim | Pending certification. The bettor's claim calls `settle` and records `BetSettled` and the zUSDC transfer in the same receipt. |
+| Resolution and refund | The earlier registry's two-hour delay allowed certification from 13:15 UTC. All three tickets refunded 1 zUSDC each. [Finalized Studio resolution](https://explorer-studio-dev.genlayer.com/tx/0x4e1bd8888f3135cab71053421bfe41de321f6d688b45d8cf17d371c040ace34b) · [LiteForge certification](https://explorer.testnet.liteforge.zeeve.net/tx/0xc1dc5bfdcb14478891ec8984593338b1121b1db642d2c010ec5b60769761aa29) · [Earlier manifest](../deployments/testnet-settlement-trace.json) |
 
-Each outcome has a separate testnet Single so the trace can follow whichever result wins. The hosted worker logs its verification of the finalized Studio receipt before it sends the LitVM certification. It then logs the confirmed LitVM transaction linked to the same Studio hash. The test bettor uses the same LitVM `settle` call as the Receive payout button in My bets. [GenLayer finality](https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy/finality)
-
-## Staged in-play tickets
+### Staged in-play tickets
 
 After the match started, the treasury deposited 1,000 test zUSDC in the staged sportsbook using its faucet allowance. The staged sportsbook uses the same registry and resolver as the current pre-match sportsbook. [Reserve deposit](https://explorer.testnet.liteforge.zeeve.net/tx/0x5170daac8a533a7c05f8982ebcfc7a14127c3ec8b43891a8ccbd4eb5fefb135e)
 
 Both ESPN views reported 0–0 at 17:00. The staged contract published 57 live offers and accepted three 1 zUSDC Singles at the published prices. A simulation of all three outcomes in one batch reverted with `DuplicateMarket`. The three separate tickets reserved 10.021487 zUSDC of possible returns and left 992.978513 zUSDC available. [Live prices](https://explorer.testnet.liteforge.zeeve.net/tx/0x60c0a8d6f076d9618d23c352b1f66b19a03f1708bbf409fb1326e494ba538ebe) · [Home win ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x16bd1f53e8bcacfe4a35be6714720526762ec33f977903bf9bd899e88c977c87) · [Draw ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x40d3408826c9707feb07b8801530520782a2c28289e252bba0f531dc08f77e93) · [Away win ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x6c03df95bfbb494723d66fef8945447543f045667fe16cb84d954ef2b724787f)
 
-Run `node scripts/verify-testnet-trace.mjs deployments/glovaryn-in-play-trace.json` to verify the stage funding, observed clock, locked odds and placement before quote expiry. The staged tickets await the same finalized match result as the current pre-match tickets. [Staged manifest](../deployments/glovaryn-in-play-trace.json)
+The same registry certification made all three in-play stakes claimable. The bettor recovered 3 zUSDC in total. The staged sportsbook's free reserve returned to 1,000 zUSDC. [Home win ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0x3bef81b7f364c7e9f9cbdcac7e3e236e79846755d9e8ded64f81f284d183fed7) · [Draw ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0x227a48ea60bcf92ea9497febed0712413bf008e04b7c1ab2b80503e091392984) · [Away win ticket refund](https://explorer.testnet.liteforge.zeeve.net/tx/0xc5440dcd17b79bcc0feeef2ab0a97f59591d4d0234fef6e6eb77d208123cc764)
+
+## Full-time result and winning claim
+
+The test bettor placed separate 1 zUSDC Singles on home, draw and away for Go Ahead Eagles vs FC Twente on the current, earlier and staged in-play sportsbooks. The in-play tickets locked their prices at 0–0 in the second minute. Everton vs Fulham provides a separate current-contract fixture. All tracks use the verified reserves listed above and await the actual full-time results. [Current match](https://glovaryn.vercel.app/sports/4) · [Current manifest](../deployments/glovaryn-winning-trace.json) · [Earlier manifest](../deployments/glovaryn-earlier-winning-trace.json) · [Staged in-play manifest](../deployments/glovaryn-in-play-winning-trace.json) · [Second fixture manifest](../deployments/glovaryn-backup-payout-trace.json)
+
+The Vercel worker logs the finalized Studio receipt before sending the LitVM certification and records the confirmed certification with the same Studio hash. The test bettor uses the same LitVM `settle` call as My bets. A successful claim emits `BetSettled` and transfers zUSDC to the original bettor in the same receipt. [GenLayer finality](https://docs.genlayer.com/understand-genlayer-protocol/core-concepts/optimistic-democracy/finality)
 
 ## Verify the evidence
 
-Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs deployments/glovaryn-settlement-trace.json`. Run the command without a manifest path to verify the earlier trace. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It also checks transaction calldata, stake transfers, locked ticket returns, and placement before the betting cutoff.
+Run `npm ci` with Node.js 24, then `node scripts/verify-testnet-trace.mjs deployments/glovaryn-settlement-trace.json`. Use `deployments/glovaryn-in-play-trace.json` for the in-play refunds or any linked manifest to verify its receipts. The script uses the two public testnet RPCs and requires no wallet or keys. It reconstructs the opening reserve from token transfers and the absence of ticket liabilities through the funding block. It checks transaction calldata, stake transfers, locked returns, placement before cutoff and, where applicable, live quote expiry.
 
-Once the certification and claim hashes are recorded, the same script checks the successful finalized Studio transaction, the exact fixture identity and stored score, the matching hash and result in the LiteForge certification receipt, and the subsequent winning payout transfer to the original bettor. It reports the recorded LiteForge block times and checks the Studio appeal deadline when present. [Glovaryn manifest](../deployments/glovaryn-settlement-trace.json) · [Earlier manifest](../deployments/testnet-settlement-trace.json)
+Once claim hashes are recorded, the verifier checks the finalized Studio transaction, exact fixture identity and stored outcome, matching hash and result in the LiteForge certification, and each refund or winning payout transfer to the original bettor. It reports the LiteForge block times and checks the Studio appeal deadline when present. [Glovaryn refund manifest](../deployments/glovaryn-settlement-trace.json) · [Staged refund manifest](../deployments/glovaryn-in-play-trace.json)

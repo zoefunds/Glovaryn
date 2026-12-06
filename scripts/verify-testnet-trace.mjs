@@ -152,7 +152,7 @@ async function verifyBettorFunding(placements) {
 }
 
 async function verifyCompletion(fixture, placements) {
-  const { certification, claim, ticketId } = trace.completion;
+  const { certification, claim, ticketId, refunds } = trace.completion;
   const [rules, signer, earliestResult] = await Promise.all([
     litvm.readContract({ ...hub, functionName: 'fixtureHash', args: [id] }),
     litvm.readContract({ ...hub, functionName: 'settlementSigner' }),
@@ -164,7 +164,7 @@ async function verifyCompletion(fixture, placements) {
   assert.equal(fixtureId, id);
   assert.equal(certifiedRules, rules);
   assert.equal(studioHash, fixture.resolutionTx);
-  assert.equal(result, 1, 'Expected a certified regulation result');
+  assert.equal(result, refunds ? 2 : 1, 'The recorded claim type must match the certified result');
   assert.deepEqual([result, home, away], [fixture.result, fixture.homeGoals, fixture.awayGoals]);
   assert.deepEqual(getEvent(relay.receipt, { address: hub.address, abi: [certified] }, 'FixtureCertified'),
     { fixtureId: id, result, homeGoals: home, awayGoals: away, resolutionTx: studioHash });
@@ -179,25 +179,40 @@ async function verifyCompletion(fixture, placements) {
   const appealDeadline = /^\d+$/.test(String(deadline)) ? BigInt(deadline) : 0n;
   assert.ok(timestamp >= appealDeadline, 'LitVM certification must follow the Studio appeal window');
 
+  const claimProof = { studio: studioHash, finalization: receipt.statusName,
+    ...(appealDeadline > 0n ? { studioAppealDeadline: utc(appealDeadline) } : {}),
+    certification, certifiedAt: utc(timestamp), certificationBlock: String(relay.receipt.blockNumber) };
+  if (refunds) {
+    assert.deepEqual(refunds.map(refund => refund.ticketId).toSorted(), placements.map(placement => placement.id).toSorted());
+    const verifiedRefunds = [];
+    for (const refund of refunds) {
+      verifiedRefunds.push(await verifyClaim(refund, placements, relay.receipt.blockNumber, 3));
+    }
+    return { ...claimProof, result: 'void', refunds: verifiedRefunds };
+  }
+
+  const winner = placements.find(placement => placement.id === ticketId);
+  assert.equal(winner?.selection, home > away ? 100 : home === away ? 101 : 102);
+  return { ...claimProof, result: 'full time', score: [home, away],
+    ...await verifyClaim({ claim, ticketId }, placements, relay.receipt.blockNumber, 1) };
+}
+
+async function verifyClaim({ claim, ticketId }, placements, certificationBlock, grade) {
   const payout = await transaction(claim, book, 'settle');
   assert.ok(isAddressEqual(payout.tx.from, trace.bettor));
   assert.equal(payout.args[0], BigInt(ticketId));
-  assert.ok(payout.receipt.blockNumber > relay.receipt.blockNumber);
+  assert.ok(payout.receipt.blockNumber > certificationBlock);
   const paid = getEvent(payout.receipt, token, 'Transfer');
   const settled = getEvent(payout.receipt, book, 'BetSettled');
   const ticket = placements.find(placement => placement.id === ticketId);
   assert.ok(ticket && isAddressEqual(paid.from, book.address) && isAddressEqual(paid.to, trace.bettor));
   assert.equal(settled.betId, BigInt(ticketId));
-  assert.equal(settled.grade, 1, 'Expected a winning ticket');
-  assert.equal(ticket.selection, home > away ? 100 : home === away ? 101 : 102);
+  assert.equal(settled.grade, grade);
   assert.equal(paid.value, settled.payout);
-  assert.equal(amount(paid.value), ticket.potentialReturn);
-  assert.deepEqual(await litvm.readContract({ ...book, functionName: 'currentGrade', args: [BigInt(ticketId)] }), [1, paid.value]);
+  assert.equal(amount(paid.value), grade === 3 ? ticket.stake : ticket.potentialReturn);
+  assert.deepEqual(await litvm.readContract({ ...book, functionName: 'currentGrade', args: [BigInt(ticketId)] }), [grade, paid.value]);
   const claimBlock = await litvm.getBlock({ blockNumber: payout.receipt.blockNumber });
-  return { studio: studioHash, finalization: receipt.statusName, score: [home, away],
-    ...(appealDeadline > 0n ? { studioAppealDeadline: utc(appealDeadline) } : {}),
-    certification, certifiedAt: utc(timestamp), certificationBlock: String(relay.receipt.blockNumber),
-    claim, claimedAt: utc(claimBlock.timestamp), claimBlock: String(claimBlock.number), ticketId, payout: amount(paid.value) };
+  return { claim, claimedAt: utc(claimBlock.timestamp), claimBlock: String(claimBlock.number), ticketId, payout: amount(paid.value) };
 }
 
 const chainId = await litvm.getChainId();

@@ -47,7 +47,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
     }
     return { ...result, fixtures, sameRegistry: isAddressEqual(registry, sportsHub.address) };
   }, session.refresh + retry, 30000);
-  const settle = (id: bigint) => session.send('Settle ticket', contract.address,
+  const settle = (id: bigint, refund: boolean) => session.send(refund ? 'Claim refund' : 'Receive payout', contract.address,
     encodeFunctionData({ abi: contract.abi, functionName: 'settle', args: [id] }));
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
@@ -97,13 +97,14 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
             </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
           })}</div>
           <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
-            <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
+            <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.result === 3 ? ticket.grade ? 'Refunded' : 'Refund' :
+              ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
               <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
             {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
           </dl>
           <div className="history-status"><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
-            {canClaimTicket(ticket) && <button className="primary" onClick={() => settle(ticket.id)} disabled={!session.ready || session.busy}>
-              Receive payout <ArrowUpRight size={15} /></button>}
+            {canClaimTicket(ticket) && <button className="primary" onClick={() => settle(ticket.id, ticket.result === 3)} disabled={!session.ready || session.busy}>
+              {ticket.result === 3 ? 'Claim refund' : 'Receive payout'} <ArrowUpRight size={15} /></button>}
             {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
               onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
           </div>
