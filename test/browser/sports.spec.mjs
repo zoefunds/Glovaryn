@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test';
 import { createPublicClient, createWalletClient, defineChain, http, keccak256, stringToHex } from 'viem';
 import { artifact } from '../../scripts/litvm.mjs';
+import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 
 const rpc = 'http://127.0.0.1:18545';
 const chain = defineChain({ id: 4441, name: 'Local', rpcUrls: { default: { http: [rpc] } } });
@@ -400,4 +401,71 @@ test('fixture discovery filters beyond the newest 24 registrations and loads the
   await board.getByLabel('League', { exact: true }).selectOption({ label: 'La Liga' });
   await expect(board.locator('.fixture-card')).toHaveCount(1);
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
+});
+
+test('the in-play worker publishes from agreeing observations and pauses on a goal before reopening', async () => {
+  const [owner, registrar, signer, , , , , , publisher, bettor] = await wallet.getAddresses();
+  const liveArtifact = artifact('LiveSportsbook');
+  const hash = await wallet.deployContract({ account: owner, abi: liveArtifact.abi, bytecode: liveArtifact.bytecode.object,
+    args: [hub.address, token.address, publisher, owner] });
+  const deployment = await client.waitForTransactionReceipt({ hash });
+  expect(deployment.status).toBe('success');
+  const live = { address: deployment.contractAddress, abi: liveArtifact.abi };
+  const liveWallet = createWalletClient({ account: publisher, chain, transport: http() });
+  async function send(contract, account, functionName, args) {
+    const tx = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash: tx })).status).toBe('success');
+  }
+
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const id = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  await send(hub, registrar, 'registerFixture', [0, 10800n, kickoff, 42, 77, 'Northbridge', 'South City']);
+  await send(book, registrar, 'publishModeledPrices', [id, [{ selection: 100, price: 2_000_000 }], { home: 1400, away: 1100 }]);
+  await send(token, owner, 'claim', []);
+  await send(token, owner, 'approve', [live.address, 1_000_000_000n]);
+  await send(live, owner, 'depositReserve', [1_000_000_000n]);
+  await send(token, bettor, 'claim', []);
+  await send(token, bettor, 'approve', [live.address, 100_000_000n]);
+  const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [id] });
+  const baseline = await client.readContract({ ...book, functionName: 'goalModel', args: [id] });
+
+  async function update(elapsed, homeGoals, boardGoals = homeGoals) {
+    const observedAt = (await client.getBlock()).timestamp;
+    const match = goals => ({ id: '10800', date: new Date(Number(kickoff) * 1000).toISOString(),
+      competitors: [{ homeAway: 'home', team: { id: '42' }, score: String(goals) }, { homeAway: 'away', team: { id: '77' }, score: '0' }],
+      status: { type: { name: 'STATUS_FIRST_HALF', state: 'in', shortDetail: `${elapsed / 60}'` }, displayClock: `${elapsed / 60}:00` },
+    });
+    const observe = inPlayObservations(async url => url.includes('/summary?')
+      ? Response.json({ header: { id: '10800', league: { slug: 'eng.1', isTournament: false }, competitions: [match(homeGoals)] } })
+      : Response.json({ leagues: [{ slug: 'eng.1' }], events: [{ id: '10800', competitions: [match(boardGoals)] }] }));
+    const observation = await observe(fixture);
+    const state = await client.readContract({ ...live, functionName: 'liveState', args: [id] });
+    return applyInPlayObservation({ client, wallet: liveWallet, contract: live, id, observedAt, state, observation, baseline });
+  }
+
+  const current = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 1810n - current.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  expect(await update(1800, 1)).toBe('published');
+  const odds = await client.readContract({ ...live, functionName: 'price', args: [id, 100] });
+  expect(odds).toBeGreaterThan(1_010_000);
+  await send(live, bettor, 'placeSingles', [[{ fixtureId: id, selection: 100, price: odds }], 10_000_000n, false]);
+
+  await client.request({ method: 'evm_increaseTime', params: [60] });
+  await client.request({ method: 'evm_mine', params: [] });
+  expect(await update(1860, 2, 1)).toBe('suspended');
+  expect(await client.readContract({ ...live, functionName: 'liveOpen', args: [id] })).toBe(false);
+  await client.request({ method: 'evm_increaseTime', params: [30] });
+  await client.request({ method: 'evm_mine', params: [] });
+  expect(await update(1860, 2)).toBe('published');
+  expect(await client.readContract({ ...live, functionName: 'liveOpen', args: [id] })).toBe(true);
+  expect((await client.readContract({ ...live, functionName: 'liveState', args: [id] }))[2]).toBe(2);
+
+  const beforeResult = await client.getBlock();
+  await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 7200n - beforeResult.timestamp)] });
+  await client.request({ method: 'evm_mine', params: [] });
+  const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
+  await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('in-play test score'))]);
+  await send(live, bettor, 'settle', [1n]);
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(990_000_000n + BigInt(odds) * 10n);
 });

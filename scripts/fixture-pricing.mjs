@@ -13,10 +13,10 @@ if (!isAddressEqual(deployment.registry, hub.address)) throw new Error('Sportsbo
 const closedStatuses = new Set(['STATUS_POSTPONED', 'STATUS_CANCELED', 'STATUS_CANCELLED', 'STATUS_ABANDONED']);
 const fullTimeResult = offers => offers[0]?.selection === 100 && offers[1]?.selection === 101 && offers[2]?.selection === 102;
 
-export async function sendFixtureTransaction(wallet, contract, functionName, args) {
-  const { request } = await publicClient.simulateContract({ ...contract, functionName, args, account: wallet.account });
+export async function sendFixtureTransaction(wallet, contract, functionName, args, client = publicClient) {
+  const { request } = await client.simulateContract({ ...contract, functionName, args, account: wallet.account });
   const hash = await wallet.writeContract(request);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, timeout: 20_000, pollingInterval: 900 });
+  const receipt = await client.waitForTransactionReceipt({ hash, timeout: 20_000, pollingInterval: 900 });
   if (receipt.status !== 'success') throw new Error(`${functionName} reverted: ${hash}`);
   console.log(functionName, hash);
 }

@@ -3,6 +3,9 @@ import test from 'node:test';
 import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { priceCheckpointMessages } from '../scripts/settlement-queue.mjs';
+import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
+import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
+import { inPlaySeedSlots } from '../scripts/in-play-queue.mjs';
 
 const raw = {
   provider: { id: '100' },
@@ -72,4 +75,60 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   assert.equal(new Set(recovery.map(message => message.idempotencyKey)).size, 3);
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 350) }], now, true), []);
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 180000) }], now, true), []);
+});
+
+const inPlayFixture = { league: 8, eventId: 17n, kickoff: 1_796_517_000n, homeId: 42, awayId: 77 };
+function inPlaySource() {
+  const match = {
+    id: '17', date: '2026-12-06T00:30Z',
+    competitors: [{ homeAway: 'home', team: { id: '42' }, score: '1' }, { homeAway: 'away', team: { id: '77' }, score: '0' }],
+    status: { type: { state: 'in', name: 'STATUS_FIRST_HALF', shortDetail: "21'" }, displayClock: '21:30' },
+  };
+  return {
+    summary: { header: { id: '17', league: { slug: 'usa.1', isTournament: false }, competitions: [match] } },
+    board: { leagues: [{ slug: 'usa.1' }], events: [{ id: '17', competitions: [structuredClone(match)] }] },
+  };
+}
+
+test('in-play prices use corroborated goals and a regulation clock', () => {
+  const { summary, board } = inPlaySource();
+  const latest = corroborateInPlayScore(summary, board, inPlayFixture);
+  assert.deepEqual(latest, { phase: 'STATUS_FIRST_HALF', elapsed: 1290, homeGoals: 1, awayGoals: 0 });
+  const modeled = modelInPlayPrices({ home: 1400, away: 1100 }, latest);
+  const prices = new Map(modeled.offers.map(({ selection, price }) => [selection, price]));
+  assert.deepEqual(modeled.model, { home: 1065, away: 837 });
+  assert.ok(prices.get(100) > 1_010_000 && !prices.has(201) && !prices.has(211) && !prices.has(400));
+  assert.ok(modeled.offers.length <= 64);
+  board.events[0].competitions[0].competitors[0].score = '2';
+  assert.equal(corroborateInPlayScore(summary, board, inPlayFixture), null);
+  const records = [summary.header.competitions[0], board.events[0].competitions[0]];
+  for (const match of records) {
+    match.status.displayClock = '45:00';
+    match.status.type.shortDetail = "45+2'";
+  }
+  assert.equal(corroborateInPlayScore(summary, board, inPlayFixture), null);
+});
+
+test('live observation finds the registered match on the adjacent date and rejects cached responses', async () => {
+  const { summary, board } = inPlaySource();
+  const requests = [];
+  const fetcher = async input => {
+    requests.push(input);
+    if (input.includes('/summary?')) return Response.json(summary);
+    if (input.includes('20261205')) return Response.json(board);
+    return Response.json({ leagues: board.leagues, events: [] });
+  };
+  const observe = inPlayObservations(fetcher);
+  assert.ok(await observe(inPlayFixture));
+  assert.ok(await observe(inPlayFixture));
+  assert.equal(requests.filter(path => path.includes('/scoreboard?')).length, 2);
+  const cached = inPlayObservations(async input => input.includes('/summary?')
+    ? Response.json(summary, { headers: { age: '25' } }) : fetcher(input));
+  assert.equal(await cached(inPlayFixture), null);
+});
+
+test('in-play scheduling deduplicates overlapping kickoff slots and drops expired fixtures', () => {
+  const now = 1_800_000_000;
+  const fixtures = [1, 18, 44, -7310, -60, 180000].map(seconds => ({ kickoff: BigInt(now + seconds) }));
+  assert.deepEqual(inPlaySeedSlots(fixtures, now), [now, now + 30, now + 60]);
 });

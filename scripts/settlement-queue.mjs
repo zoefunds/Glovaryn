@@ -2,6 +2,7 @@ import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, hub, settlementTargets, settlementWindow } from './automatic-settlement.mjs';
 import { pricingContract } from './fixture-pricing.mjs';
+import { scheduleInPlay } from './in-play-queue.mjs';
 
 export const queue = new QueueClient({ region: 'iad1' });
 export const settlementTopic = 'z-market-fixture-settlement';
@@ -64,10 +65,13 @@ async function recentFixtures(contract) {
 export async function scheduleRecentFixtures() {
   let queued = 0;
   let pricesQueued = 0;
+  let inPlayQueued = 0;
   for (const { contract } of settlementTargets) {
     const fixtures = await recentFixtures(contract);
     for (let i = 0; i < fixtures.length; i += 48) queued += await scheduleFixtures(fixtures.slice(i, i + 48), contract);
-    if (contract.address === hub.address) pricesQueued = await scheduleFixturePrices(fixtures, true);
+    if (contract.address === hub.address) {
+      [pricesQueued, inPlayQueued] = await Promise.all([scheduleFixturePrices(fixtures, true), scheduleInPlay(fixtures)]);
+    }
   }
-  return { queued, pricesQueued };
+  return { queued, pricesQueued, inPlayQueued };
 }

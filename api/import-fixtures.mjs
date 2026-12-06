@@ -1,5 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
+import { scheduleInPlay } from '../scripts/in-play-queue.mjs';
 import { scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures } from '../scripts/settlement-queue.mjs';
 
 export default async function handler(request, response) {
@@ -16,8 +17,10 @@ export default async function handler(request, response) {
     if (group === 'settlement') return response.status(200).json(await scheduleRecentFixtures());
     const fixtures = [];
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });
-    const [queued, pricesQueued] = await Promise.all([scheduleFixtures(fixtures), scheduleFixturePrices(fixtures)]);
-    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200).json({ ...report, queued, pricesQueued });
+    const [queued, pricesQueued, inPlayQueued] = await Promise.all([
+      scheduleFixtures(fixtures), scheduleFixturePrices(fixtures), scheduleInPlay(fixtures),
+    ]);
+    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200).json({ ...report, queued, pricesQueued, inPlayQueued });
   } catch (error) {
     console.error(error.shortMessage ?? error.message);
     return response.status(503).json({ error: 'Fixture import failed. See deployment logs.' });
