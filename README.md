@@ -65,4 +65,6 @@ The in-play worker runs in read-only audit mode. The staged contract uses the sa
 
 See the [public testnet settlement trace](docs/testnet-settlement-trace.md) for the reserve funding, real tickets, and instructions to verify the receipts.
 
+Run `forge build`, then `node scripts/verify-deployments.mjs` to check the Glovaryn contracts against the public testnet deployments. The script checks the LitVM creation transactions, runtime bytecode and contract settings, plus the exact Python source in the finalized Studio Next deployment receipt. It uses no wallet or keys.
+
 See [the architecture notes](docs/architecture.md) for source coverage, payout math and the trusted signer boundary.
