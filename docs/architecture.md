@@ -1,6 +1,6 @@
 # Sportsbook architecture
 
-The product follows the fixture discovery, staking, evidence review, wallet state, and redemption workflow from the functional reference examined at commit `5021e25216866b8115639664561fa49836c469c3`. Its contract, tests, source adapters, frontend routes and keeper helped identify useful boundaries. Z-Market uses separate LitVM custody and Studio Next adjudication, a static football-first frontend, and a scheduled fixture importer.
+The product follows the fixture discovery, staking, evidence review, wallet state, and redemption workflow from the functional reference examined at commit `5021e25216866b8115639664561fa49836c469c3`. Its contract, tests, source adapters, frontend routes and keeper helped identify useful boundaries. Glovaryn uses separate LitVM custody and Studio Next adjudication, a static football-first frontend, and a scheduled fixture importer.
 
 ## Market lifecycle
 
@@ -12,7 +12,9 @@ The product follows the fixture discovery, staking, evidence review, wallet stat
 6. A hosted relay checks the successful finalized Studio receipt, validates the target and calldata, reads finalized state, and certifies the fixture on LitVM. SportsHub authorizes the dedicated signer and checks the rules hash, certification window and replay state. The deployed registry opens at kickoff plus two hours. The source for future deployments opens at 90 minutes, matching the earliest GenLayer adjudication. The worker and frontend read the certification window from the deployed registry. The relay is trusted. Preview resets or downtime can prevent certification. The registrar has a distinct key and no certification rights.
 7. The sportsbook evaluates accepted tickets using the certified score. A Multiple pays only if every non-void fixture group wins. A certified void or a fixture that remains unresolved after seven days uses a multiplier of 1.00. The amount and claim action appear in My bets when the ticket's outcome is available.
 
-Each Vercel deployment publishes its own worker ID in the production build. Before a queued job calls a feed, LitVM or Studio Next, it checks the ID served by the canonical Z-Market URL. A replaced worker sends its job to the current deployment. The receiving queue deduplicates the fixture or time slot, and a pending settlement handoff carries its GenLayer transaction hash. The daily recovery job also seeds pending work. Keep Vercel system environment variables enabled so the same worker ID is available at build time and runtime.
+Each Vercel deployment publishes its own worker ID in the production build. Before a queued job calls a feed, LitVM or Studio Next, it checks the ID served by the canonical Glovaryn URL. A replaced worker sends its job to the current deployment. The receiving queue deduplicates the fixture or time slot, and a pending settlement handoff carries its GenLayer transaction hash. The daily recovery job also seeds pending work. Keep Vercel system environment variables enabled so the same worker ID is available at build time and runtime.
+
+The previous hostname redirects visitors to the canonical site. During the transition it also serves the current worker ID so scheduled jobs created before the rename can find their replacement. The prior queue subscriptions forward those jobs into the Glovaryn queues. Settlement receipts, tickets and existing booking codes continue to use the deployment addresses and fixture identifiers recorded when created.
 
 ## Competition coverage
 
@@ -22,7 +24,7 @@ Cup odds require an available three-way result price. For extra time and penalty
 
 ## Archived pool mechanics
 
-Each selection is a binary pari-mutuel pool. The displayed YES share is the YES staked amount divided by the total zUSDC pool. An empty pool has no implied share. Stakes are escrowed in the hub. There is no house liquidity, resale or guaranteed quote. Winners receive their stake times the pooled total divided by total winning stakes. The final withdrawing winner receives rounding dust, and each wallet may redeem once for each market. Z-Market takes no pool fee. Transactions require testnet zkLTC gas on LitVM and adjudication uses testnet GEN.
+Each selection is a binary pari-mutuel pool. The displayed YES share is the YES staked amount divided by the total zUSDC pool. An empty pool has no implied share. Stakes are escrowed in the hub. There is no house liquidity, resale or guaranteed quote. Winners receive their stake times the pooled total divided by total winning stakes. The final withdrawing winner receives rounding dust, and each wallet may redeem once for each market. Glovaryn takes no pool fee. Transactions require testnet zkLTC gas on LitVM and adjudication uses testnet GEN.
 
 ## Hosting and data
 

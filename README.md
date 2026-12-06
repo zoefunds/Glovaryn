@@ -1,8 +1,8 @@
-# Z-Market
+# Glovaryn
 
-Z-Market is a testnet football sportsbook for fixed-odds Singles, Multiples and System tickets. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
+Glovaryn is a testnet football sportsbook for fixed-odds Singles, Multiples and System tickets. Users stake and redeem zUSDC on LitVM LiteForge. GenLayer Studio Next adjudicates regulation scores. All balances and payouts are testnet tokens.
 
-[Open Z-Market](https://z--market.vercel.app/)
+[Open Glovaryn](https://glovaryn.vercel.app/)
 
 ## Deployed contracts
 
@@ -37,7 +37,7 @@ Tap a price to add a selection. Singles default to one total stake split over al
 
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet. The fixture registry address identifies each booking and saved slip so a fresh deployment starts with a clean slate.
 
-Public pre-match odds supply the listed results and goal totals where available. Z-Market models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
+Public pre-match odds supply the listed results and goal totals where available. Glovaryn models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
 
 My bets offers full and partial pre-match Cashout for eligible Singles and cross-fixture Multiples. Cashout uses the latest posted pre-match price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction. The previous test round's balances, bet history and bookings stay separate from the fresh site. [Previous sportsbook contract](https://explorer.testnet.liteforge.zeeve.net/address/0x604919f0ab7d0dedc74102d36c83bb5078714383)
 

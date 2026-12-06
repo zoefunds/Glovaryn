@@ -30,10 +30,14 @@ async function connectTestWallet(page, account) {
 }
 
 test('the current deployment rejects an earlier booking and starts with an empty slip', async ({ page }) => {
-  await page.addInitScript(() => localStorage.setItem('zmarket-odds-slip-v1', JSON.stringify([{
+  await page.addInitScript(() => localStorage.setItem('glovaryn-odds-slip-v1', JSON.stringify([{
     fixtureId: '1', selection: 100, price: 2000000, label: 'Earlier pick', match: 'Earlier match', kickoff: 1900000000,
   }])));
   await page.goto('/');
+  await expect(page).toHaveTitle('Glovaryn — Football sportsbook');
+  const mark = page.getByRole('link', { name: 'Glovaryn home' }).first().locator('img');
+  await expect(mark).toHaveAttribute('src', '/brand/glovaryn-mark.webp');
+  await expect.poll(() => mark.evaluate(image => image.naturalWidth)).toBeGreaterThan(0);
   await expect(page.getByRole('button', { name: 'Bet slip (0)' })).toBeVisible();
   await page.goto('/#/booking/Z1S-1.100');
   await expect(page.getByRole('heading', { name: 'Invalid booking code' })).toBeVisible();
@@ -294,6 +298,7 @@ test('a booked Multiple opens in a new browser at current odds without a stake',
   await slip.locator('#book-stake').fill('100');
   await slip.getByRole('button', { name: 'Book bet' }).click();
   const link = await slip.getByLabel('Booking link').inputValue();
+  expect(new URL(link).hash).toMatch(/^#\/booking\/G2-/);
   const [, registrar] = await wallet.getAddresses();
   const hash = await wallet.writeContract({ ...book, account: registrar, functionName: 'publishPrices',
     args: [2n, [{ selection: 100, price: 2_100_000 }]],
@@ -313,7 +318,10 @@ test('a booked Multiple opens in a new browser at current odds without a stake',
     await opened.getByText('Load booking', { exact: true }).click();
     await opened.getByLabel('Booking code or link').fill('Z1S-2.100-2.101');
     await opened.getByRole('button', { name: 'Review' }).click();
-    await expect(opened.getByRole('alert')).toContainText('Enter a valid Z-Market booking code or link.');
+    await expect(opened.getByRole('alert')).toContainText('Enter a valid Glovaryn booking code or link.');
+    await recipient.goto(link.replace('/booking/G2-', '/booking/Z2-'));
+    await expect(recipient.getByRole('heading', { name: 'Booked slip' })).toBeVisible();
+    await expect(recipient.getByText('2.10', { exact: true })).toBeVisible();
   } finally {
     await recipient.close();
   }

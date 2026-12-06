@@ -6,7 +6,7 @@ import { activeBook, BOOKING_LIMIT, bookFor, bookingCode, combinationCount, comb
 import { stakeAmount, token } from './network';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
 
-const storeKey = `zmarket-odds-slip-v2-${fixtureNamespace}`;
+const storeKey = `glovaryn-odds-slip-v2-${fixtureNamespace}`;
 type OriginalTicket = { id: bigint; book: BookKind; account: Address; stake: bigint; potentialReturn: bigint };
 type SlipState = {
   picks: Selection[];
@@ -139,11 +139,10 @@ function BookingTools({ code, close }: { code?: string; close: () => void }) {
       <form className="booking-fields" onSubmit={event => {
         event.preventDefault();
         const value = entry.trim();
-        const prefix = `${window.location.origin}/#/booking/`;
-        const input = value.startsWith(prefix) ? value.slice(prefix.length) : value;
+        const input = /^https?:\/\/[^\s/#]+\/#\/booking\/(\S+)$/i.exec(value)?.[1] ?? value;
         const booking = parseBooking(input);
         if (!booking) {
-          setError('Enter a valid Z-Market booking code or link.');
+          setError('Enter a valid Glovaryn booking code or link.');
           return;
         }
         setError('');

@@ -101,7 +101,7 @@ test('only the deployment serving the canonical site runs background jobs', asyn
     else process.env.VERCEL_ENV = previousEnvironment;
   });
   const request = context.mock.method(globalThis, 'fetch', async (url, options) => {
-    assert.equal(url, 'https://z--market.vercel.app/worker-release.json');
+    assert.equal(url, 'https://glovaryn.vercel.app/worker-release.json');
     assert.equal(options.redirect, 'error');
     return Response.json({ deployment: release });
   });

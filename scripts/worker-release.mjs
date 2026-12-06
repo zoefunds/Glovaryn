@@ -3,7 +3,7 @@ import { QueueClient } from '@vercel/queue';
 export const queueRegion = 'iad1';
 export const releaseFile = 'worker-release.json';
 export const deploymentIdFormat = /^dpl_[a-zA-Z0-9]{12,64}$/;
-const releaseUrl = `https://z--market.vercel.app/${releaseFile}`;
+const releaseUrl = `https://glovaryn.vercel.app/${releaseFile}`;
 let cached;
 
 export async function readWorkerRelease(fetcher = fetch) {

@@ -16,7 +16,7 @@ export default async function handler(request, response) {
   const group = request.query.group;
   if (!fixtureGroups.includes(group) && group !== 'settlement') return response.status(400).json({ error: 'Invalid league group.' });
   try {
-    if (await workerDestination()) return response.status(409).json({ error: 'Use the current Z-Market deployment.' });
+    if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
     if (group === 'settlement') return response.status(200).json(await scheduleRecentFixtures());
     const fixtures = [];
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });

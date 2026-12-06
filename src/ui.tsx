@@ -51,7 +51,7 @@ export function WalletGate({ session }: { session: Session }) {
 }
 
 export function BrandMark({ className = "" }: { className?: string }) {
-  return <img className={`brand-mark ${className}`} src="/brand/z-market-mark.png" alt="" aria-hidden="true" />;
+  return <img className={`brand-mark ${className}`} src="/brand/glovaryn-mark.webp" alt="" aria-hidden="true" />;
 }
 
 const localCrests = import.meta.glob<string>('./assets/crests/*.webp', { eager: true, import: 'default', query: '?url&no-inline' });

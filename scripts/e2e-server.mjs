@@ -4,7 +4,7 @@ import { artifact } from './litvm.mjs';
 
 const rpc = 'http://127.0.0.1:18545';
 const chain = defineChain({
-  id: 4441, name: 'Z-Market E2E',
+  id: 4441, name: 'Glovaryn E2E',
   nativeCurrency: { name: 'Test zkLTC', symbol: 'zkLTC', decimals: 18 },
   rpcUrls: { default: { http: [rpc] } },
 });

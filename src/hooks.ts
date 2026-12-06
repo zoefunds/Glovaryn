@@ -29,7 +29,7 @@ export function useWallet() {
     };
   }, [provider]);
   const connect = async () => {
-    if (!provider) return setError('Open Z-Market in a browser with an injected Ethereum wallet.');
+    if (!provider) return setError('Open Glovaryn in a browser with an injected Ethereum wallet.');
     setError('');
     try {
       const accounts = await provider.request({ method: 'eth_requestAccounts' });

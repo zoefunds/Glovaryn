@@ -11,7 +11,7 @@ contract ZUSD is ERC20 {
     error FaucetCoolingDown(uint256 availableAt);
     event FaucetClaimed(address indexed wallet, uint256 amount, uint256 nextClaim);
 
-    constructor() ERC20("Z-Market Test USD", "zUSDC") {}
+    constructor() ERC20("Glovaryn Test USD", "zUSDC") {}
 
     function decimals() public pure override returns (uint8) {
         return 6;

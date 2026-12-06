@@ -42,9 +42,9 @@ async function currentFixtureBook(kind: BookKind) {
   return bookFor(kind);
 }
 
-const bookingPrefix = `Z2-${fixtureNamespace.slice(2)}-`;
-const liveBookingPrefix = inPlaySportsbook ? `Z2L-${fixtureNamespace.slice(2)}-${inPlaySportsbook.address.slice(2).toLowerCase()}-` : undefined;
-const mixedBookingPrefix = liveBookingPrefix?.replace('Z2L-', 'Z3-');
+const bookingPrefix = `G2-${fixtureNamespace.slice(2)}-`;
+const liveBookingPrefix = inPlaySportsbook ? `G2L-${fixtureNamespace.slice(2)}-${inPlaySportsbook.address.slice(2).toLowerCase()}-` : undefined;
+const mixedBookingPrefix = liveBookingPrefix?.replace('G2L-', 'G3-');
 export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
@@ -131,7 +131,7 @@ export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: num
 }
 
 export function parseBooking(code: string) {
-  const lowered = code.toLowerCase();
+  const lowered = code.toLowerCase().replace(/^z(?=[23])/, 'g');
   const namespace = [mixedBookingPrefix, liveBookingPrefix, bookingPrefix].find(candidate => candidate && lowered.startsWith(candidate.toLowerCase()));
   if (!namespace || code.length > BOOKING_LIMIT) return null;
   const body = code.slice(namespace.length);

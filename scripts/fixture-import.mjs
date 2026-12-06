@@ -10,7 +10,7 @@ import { pricingContract, publishFixturePrices, sendFixtureTransaction } from '.
 
 const hub = { address: sports.market.address, abi: registrarAbi };
 const espn = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
-const headers = { Accept: 'application/json', 'User-Agent': 'curl/8.5.0 (Z-Market registrar)' };
+const headers = { Accept: 'application/json', 'User-Agent': 'curl/8.5.0 (Glovaryn registrar)' };
 const utcDay = seconds => new Date(Number(seconds) * 1000).toISOString().slice(0, 10).replaceAll('-', '');
 const fixtureKey = (league, eventId) => keccak256(encodeAbiParameters([{ type: 'uint8' }, { type: 'uint64' }], [league, eventId]));
 

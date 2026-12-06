@@ -33,8 +33,7 @@ small { font: inherit; color: var(--mute); font-size: .72em; }
 .topbar { border-bottom: 1px solid var(--line); background: #0e1519; }
 .top-inner, .shell, .footer { width: min(100% - 80px, 1300px); margin-inline: auto; }
 .top-inner { min-height: 76px; display: flex; align-items: center; gap: 42px; }
-.brand { display: inline-flex; align-items: center; gap: 11px; font-size: 18px; font-weight: 700; letter-spacing: -.05em; white-space: nowrap; }
-.brand-dash { color: var(--signal); }
+.brand { display: inline-flex; align-items: center; gap: 9px; font-size: 18px; font-weight: 700; letter-spacing: .055em; text-transform: uppercase; white-space: nowrap; }
 nav { display: flex; align-items: center; gap: 28px; align-self: stretch; }
 nav a { position: relative; display: grid; place-items: center; color: var(--mute); padding-inline: 2px; font-size: 14px; font-weight: 500; }
 nav a:hover, nav a[aria-current] { color: var(--text); }

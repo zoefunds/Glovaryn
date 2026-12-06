@@ -19,7 +19,7 @@ TOURNAMENTS = (
     "caf.nations", "caf.champions", "uefa.nations",
 )
 ENDPOINT = "https://site.api.espn.com/apis/site/v2/sports/soccer/"
-HEADERS = {"Accept": "application/json", "User-Agent": "curl/8.5.0 (Z-Market validator)"}
+HEADERS = {"Accept": "application/json", "User-Agent": "curl/8.5.0 (Glovaryn validator)"}
 VOID_STATUSES = ("STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_ABANDONED")
 REGULATION = "STATUS_FULL_TIME"
 EXTRA_TIME = "STATUS_FINAL_AET"

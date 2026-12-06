@@ -7,8 +7,8 @@ import { activeInPlayAddress } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
 
 export const queue = new QueueClient({ region: queueRegion });
-export const settlementTopic = 'z-market-fixture-settlement';
-export const pricingTopic = 'z-market-fixture-prices';
+export const settlementTopic = 'glovaryn-fixture-settlement';
+export const pricingTopic = 'glovaryn-fixture-prices';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
 const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
 

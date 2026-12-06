@@ -205,7 +205,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
                 key={selection} onClick={() => slip.toggle(pick)}><span>{pick.label}</span><strong>{decimalOdds(price)}</strong></button>;
             })}</div>
           </div>)}
-          {!inPlay && families.has(2) && <p className="muted">Z-Market models derivative markets and same-match Multiples from the listed odds.</p>}
+          {!inPlay && families.has(2) && <p className="muted">Glovaryn models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
         <MatchPitch fixture={fixture} now={session.now} standalone />
         <Settlement fixture={fixture} session={session} />

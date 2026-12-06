@@ -17,7 +17,7 @@ import './style.css';
 type Tx = { label: string; phase: 'signature' | 'pending' | 'confirmed' | 'error'; hash?: Hash; message?: string };
 
 function Brand() {
-  return <a className="brand" href="#/" aria-label="Z-Market home"><BrandMark /><span>Z<span className="brand-dash">–</span>MARKET</span></a>;
+  return <a className="brand" href="#/" aria-label="Glovaryn home"><BrandMark /><span>Glovaryn</span></a>;
 }
 
 function App() {

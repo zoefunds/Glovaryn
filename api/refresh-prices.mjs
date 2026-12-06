@@ -1,15 +1,15 @@
 import { refreshFixturePrices } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, queue } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, pricingTopic, queue } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
-export default queue.handleNodeCallback(async job => {
+export default queue.handleNodeCallback(async (job, metadata) => {
   if (!job || typeof job.id !== 'string' || !/^[1-9]\d{0,19}$/.test(job.id) ||
       (job.checkpoint !== undefined && (typeof job.checkpoint !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(job.checkpoint)))) {
     throw new Error('Invalid football price job.');
   }
   try {
     const destination = await workerDestination();
-    if (destination) return await handOffPriceCheck(job, destination);
+    if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? queue);
     console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id)));
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
