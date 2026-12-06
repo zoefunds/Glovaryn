@@ -1,14 +1,13 @@
-import { isAddress, type Address, type ContractFunctionReturnType } from 'viem';
+import { isAddress, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
-import previousDeployment from '../deployments/sportsbook-previous.json';
-import preReserveDeployment from '../deployments/sportsbook-pre-reserve.json';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
 if (!isAddress(address)) throw new Error('Invalid sportsbook address.');
 export const sportsbook = { address: address as Address, abi: SportsbookAbi } as const;
-export const MAX_PAYOUT = 500_000_000n;
+export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || deployment.registry).toLowerCase();
+const bookingPrefix = `Z2-${fixtureNamespace.slice(2)}-`;
 export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
 export const MAX_LEGS = 50;
@@ -16,8 +15,9 @@ export const MAX_SINGLES = 50;
 export const MAX_SYSTEM_LEGS = 15;
 export const MAX_GROUP_PICKS = 8;
 export const ONE = 1_000_000n;
+export const TICKET_UNITS = 10_000;
 export const MAX_FIXTURE_ID = 2n ** 64n - 1n;
-export const BOOKING_LIMIT = 5 + MAX_LEGS * 25;
+export const BOOKING_LIMIT = bookingPrefix.length + 5 + MAX_LEGS * 25;
 export type SlipMode = 'singles' | 'multiple' | 'system';
 
 export type Selection = {
@@ -54,16 +54,18 @@ export function groupByFixture<T extends PickId>(picks: readonly T[]) {
 
 export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: number) {
   const prefix = mode === 'system' ? `Y${size}` : mode === 'multiple' ? 'M' : 'S';
-  return `Z1${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
+  return `${bookingPrefix}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}`).join('-')}`;
 }
 
 export function parseBooking(code: string) {
-  if (code.length > BOOKING_LIMIT || !/^Z1(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(code)) return null;
-  const [prefix, ...selections] = code.split('-');
+  if (code.length > BOOKING_LIMIT || !code.toLowerCase().startsWith(bookingPrefix.toLowerCase())) return null;
+  const body = code.slice(bookingPrefix.length);
+  if (!/^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i.test(body)) return null;
+  const [prefix, ...selections] = body.split('-');
   if (selections.length > MAX_LEGS) return null;
-  const kind = prefix[2].toUpperCase();
+  const kind = prefix[0].toUpperCase();
   const mode: SlipMode = kind === 'Y' ? 'system' : kind === 'M' ? 'multiple' : 'singles';
-  const size = mode === 'system' ? Number(prefix.slice(3)) : undefined;
+  const size = mode === 'system' ? Number(prefix.slice(1)) : undefined;
   const picks = selections.map(item => {
     const [fixtureId, selection] = item.split('.');
     return { fixtureId, selection: Number(selection) };
@@ -87,10 +89,7 @@ export function combinedOdds(legs: readonly Pick<Selection, 'price'>[]) {
 }
 
 export function exactReturn(stake: bigint, legs: readonly Pick<Selection, 'price'>[]) {
-  return legs.reduce((returnSoFar, leg) => {
-    const next = returnSoFar * BigInt(leg.price) / ONE;
-    return next < MAX_PAYOUT ? next : MAX_PAYOUT;
-  }, stake);
+  return legs.reduce((returnSoFar, leg) => returnSoFar * BigInt(leg.price) / ONE, stake);
 }
 
 export function combinationCount(length: number, size: number) {
@@ -110,12 +109,12 @@ export function systemReturn(stake: bigint, legs: readonly Pick<Selection, 'pric
       if (remainder > 0n) --remainder;
       return;
     }
-    for (let i = start; i <= prices.length - remaining && payout < MAX_PAYOUT; ++i) {
+    for (let i = start; i <= prices.length - remaining; ++i) {
       addCombinations(i + 1, remaining - 1, low * prices[i] / ONE, high * prices[i] / ONE);
     }
   }
   addCombinations(0, size, stake / count, stake / count + 1n);
-  return payout < MAX_PAYOUT ? payout : MAX_PAYOUT;
+  return payout;
 }
 
 export function legFrom(selection: Selection): Leg {
@@ -144,44 +143,24 @@ export async function verifySlip(selections: readonly Selection[], grouped: bool
   return { prices, reserve, quotes };
 }
 
-type TicketRead = {
-  id: bigint;
-  ticket: ContractFunctionReturnType<typeof SportsbookAbi, 'view', 'myBets'>[2][number];
-  source: typeof sportsbook;
-  receipts: boolean;
-  legacy: boolean;
-};
+export function readCashoutQuote(id: bigint, fraction: number) {
+  return rpcClient.readContract({ ...sportsbook, functionName: 'cashoutQuote', args: [id, fraction] });
+}
 
 export async function readMyTickets(account?: Address, page = 0) {
   if (!account) return { count: 0n, tickets: [] };
-  const sources = [{ source: sportsbook, receipts: true, legacy: false }];
-  if (!import.meta.env.VITE_SPORTSBOOK) {
-    sources.push({ source: { ...sportsbook, address: preReserveDeployment.address as Address }, receipts: true, legacy: true });
-    sources.push({ source: { ...sportsbook, address: previousDeployment.address as Address }, receipts: false, legacy: true });
-  }
-  const legsToRead: TicketRead[] = [];
-  let offset = BigInt(page * 8);
-  let count = 0n;
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
-  for (const source of sources) {
-    const [total, ids, tickets] = await rpcClient.readContract({
-      ...source.source, functionName: 'myBets', args: [account, offset, BigInt(8 - legsToRead.length)], blockNumber,
-    });
-    count += total;
-    offset = offset > total ? offset - total : 0n;
-    legsToRead.push(...ids.map((id, index) => ({ id, ticket: tickets[index], ...source })));
-  }
-  const rows = await Promise.all(legsToRead.map(async ({ id, ticket, source, receipts, legacy }) => {
-    const [[legs, size, groups], grade] = await Promise.all([
-      receipts ? rpcClient.readContract({ ...source, functionName: 'ticketDetails', args: [id], blockNumber })
-        : rpcClient.readContract({ ...source, functionName: 'ticketLegs', args: [id], blockNumber }).then(legs => [legs, 0, []] as const),
-      ticket.grade
-        ? Promise.resolve([ticket.grade, ticket.payout] as const)
-        : rpcClient.readContract({ ...source, functionName: 'currentGrade', args: [id], blockNumber }),
+  const [count, ids, tickets] = await rpcClient.readContract({
+    ...sportsbook, functionName: 'myBets', args: [account, BigInt(page * 8), 8n], blockNumber,
+  });
+  const rows = await Promise.all(ids.map(async (id, index) => {
+    const [[legs, size, groups], [result, amount, cashout]] = await Promise.all([
+      rpcClient.readContract({ ...sportsbook, functionName: 'ticketDetails', args: [id], blockNumber }),
+      rpcClient.readContract({ ...sportsbook, functionName: 'ticketOutcome', args: [id], blockNumber }),
     ]);
-    return { id, ...ticket, legs, size, groups, contract: source.address, legacy, result: grade[0], amount: grade[1] };
+    return { id, ...tickets[index], legs, size, groups, result, amount, cashout };
   }));
   return { count, tickets: rows };
 }
 
-export const gradeNames = ['Open', 'Won', 'Lost', 'Void'] as const;
+export const gradeNames = ['Open', 'Won', 'Lost', 'Void', 'Cashed out'] as const;

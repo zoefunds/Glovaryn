@@ -1,6 +1,7 @@
 import { parseAbiItem, type Address } from 'viem';
 import { readFixture, readOffer, sportsGenesis, sportsHub, legLabel } from './sports-data';
-import { legacyToken, rpcClient, token } from './network';
+import { ZUSDAbi } from './abi';
+import { rpcClient, token } from './network';
 import { sportsbook } from './book-data';
 
 export const studioExplorer = 'https://explorer-studio-dev.genlayer.com';
@@ -17,10 +18,11 @@ export async function readBalance(account?: Address) {
   return { balance, available, bookAllowance, gas };
 }
 
-export async function readLegacyFunds(account: Address, spender: Address) {
+export async function readTokenFunds(account: Address, spender: Address, address: Address = token.address) {
+  const currency = { address, abi: ZUSDAbi } as const;
   const [balance, allowance] = await Promise.all([
-    rpcClient.readContract({ ...legacyToken, functionName: 'balanceOf', args: [account] }),
-    rpcClient.readContract({ ...legacyToken, functionName: 'allowance', args: [account, spender] }),
+    rpcClient.readContract({ ...currency, functionName: 'balanceOf', args: [account] }),
+    rpcClient.readContract({ ...currency, functionName: 'allowance', args: [account, spender] }),
   ]);
   return { balance, allowance };
 }

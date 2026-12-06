@@ -215,13 +215,136 @@ contract SportsbookTest {
 
     function testReserveRequiredAndSplitMinimumEnforced() public {
         book.withdrawReserve(1000e6);
-        vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 80e6, 10e6));
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 20e6, 10e6));
         Sportsbook.Leg[] memory selected = _multiple();
         vm.prank(PLAYER);
         book.placeMultiple(selected, 10e6);
         vm.expectRevert(Sportsbook.StakeOutOfRange.selector);
         vm.prank(PLAYER);
         book.placeSingles(selected, 2_999_999, true);
+    }
+
+    function testSinglePaysItsFullLockedReturnAboveFiveHundred() public {
+        _prices(1, 7e6);
+        Sportsbook.Leg[] memory legs = new Sportsbook.Leg[](1);
+        legs[0] = Sportsbook.Leg(1, 100, 7e6);
+        vm.prank(PLAYER);
+        book.placeSingles(legs, 100e6, true);
+        require(book.reserved() == 700e6);
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 2, 0);
+        book.settle(1);
+        require(token.balanceOf(PLAYER) == 1600e6 && book.reserved() == 0);
+    }
+
+    function testUnbackedMultipleRevertsBeforeTakingStake() public {
+        Sportsbook.Leg[] memory legs = _multiple();
+        for (uint64 id = 1; id <= 3; ++id) {
+            _prices(id, 100e6);
+            legs[id - 1].price = 100e6;
+        }
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.InsufficientReserve.selector, 100_000e6, 1010e6));
+        vm.prank(PLAYER);
+        book.placeMultiple(legs, 10e6);
+        require(token.balanceOf(PLAYER) == 1000e6 && book.betCount() == 0 && book.reserved() == 0);
+    }
+
+    function testSystemPaysAllWinningCombinationsAboveFiveHundred() public {
+        Sportsbook.Leg[] memory legs = _multiple();
+        for (uint64 id = 1; id <= 3; ++id) {
+            _prices(id, 5e6);
+            legs[id - 1].price = 5e6;
+        }
+        vm.prank(PLAYER);
+        uint256 ticket = book.placeSystem(legs, 2, 30e6);
+        require(book.reserved() == 750e6);
+        vm.warp(KICKOFF + 2 hours);
+        for (uint64 id = 1; id <= 3; ++id) _score(id, SportsHub.Result.Complete, 2, 0);
+        book.settle(ticket);
+        require(token.balanceOf(PLAYER) == 1720e6 && book.reserved() == 0);
+    }
+
+    function testFullCashoutUsesCurrentPriceAndReleasesReserveOnce() public {
+        _single(10e6);
+        (uint256 quote, uint16 units) = book.cashoutQuote(1, 10_000);
+        require(quote == 9_700_000 && units == 10_000);
+        uint64 deadline = uint64(block.timestamp + 120);
+        vm.expectRevert(Sportsbook.Unauthorized.selector);
+        book.cashout(1, 10_000, units, quote, deadline);
+        _prices(1, 4e6);
+        vm.expectRevert(Sportsbook.CashoutQuoteChanged.selector);
+        vm.prank(PLAYER);
+        book.cashout(1, 10_000, units, quote, deadline);
+        (quote, units) = book.cashoutQuote(1, 10_000);
+        require(quote == 4_850_000);
+        vm.prank(PLAYER);
+        book.cashout(1, 10_000, units, quote, deadline);
+        (Sportsbook.Grade grade, uint256 payout, Sportsbook.CashoutState memory state) = book.ticketOutcome(1);
+        require(grade == Sportsbook.Grade.CashedOut && payout == quote && state.retired == 10_000);
+        require(token.balanceOf(PLAYER) == 994_850_000 && book.reserved() == 0);
+        vm.expectRevert(Sportsbook.AlreadySettled.selector);
+        book.settle(1);
+    }
+
+    function testPartialCashoutLeavesOnlyTheRemainingWinningShare() public {
+        _single(10e6);
+        (uint256 quote, uint16 units) = book.cashoutQuote(1, 2500);
+        require(quote == 2_425_000 && units == 2500);
+        uint64 deadline = uint64(block.timestamp + 120);
+        vm.prank(PLAYER);
+        book.cashout(1, 2500, units, quote, deadline);
+        require(book.reserved() == 15e6);
+        (quote, units) = book.cashoutQuote(1, 5000);
+        require(quote == 3_637_500 && units == 3750);
+        vm.prank(PLAYER);
+        book.cashout(1, 5000, units, quote, deadline);
+        require(book.reserved() == 7_500_000);
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 1, 0);
+        book.settle(1);
+        require(token.balanceOf(PLAYER) == 1_003_562_500 && book.reserved() == 0);
+    }
+
+    function testCashoutStopsAtMarketCutoffAndExpires() public {
+        _single(10e6);
+        (uint256 quote, uint16 units) = book.cashoutQuote(1, 10_000);
+        vm.expectRevert(Sportsbook.CashoutExpired.selector);
+        vm.prank(PLAYER);
+        book.cashout(1, 10_000, units, quote, uint64(block.timestamp - 1));
+        vm.warp(KICKOFF - 5 minutes);
+        (quote, units) = book.cashoutQuote(1, 10_000);
+        require(quote == 0 && units == 0);
+        vm.expectRevert(Sportsbook.CashoutUnavailable.selector);
+        vm.prank(PLAYER);
+        book.cashout(1, 10_000, 10_000, 1, uint64(block.timestamp + 120));
+        require(book.reserved() == 20e6 && token.balanceOf(PLAYER) == 990e6);
+    }
+
+    function testEditBetAtomicallyAppliesCreditAndLocksReplacementAtCurrentOdds() public {
+        _single(10e6);
+        (uint256 credit, uint16 units) = book.cashoutQuote(1, 10_000);
+        Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
+        selection[0] = Sportsbook.Leg(2, 100, 2e6);
+        _prices(2, 3e6);
+        uint64 deadline = uint64(block.timestamp + 120);
+        vm.expectRevert(abi.encodeWithSelector(Sportsbook.PriceChanged.selector, uint64(2), uint16(100)));
+        vm.prank(PLAYER);
+        book.editBet(1, selection, 20e6, units, credit, deadline);
+        require(book.reserved() == 20e6 && token.balanceOf(PLAYER) == 990e6 && book.betCount() == 1);
+        selection[0].price = 3e6;
+        vm.prank(PLAYER);
+        uint256 newId = book.editBet(1, selection, 20e6, units, credit, deadline);
+        (Sportsbook.Grade grade, uint256 payout) = book.currentGrade(1);
+        require(newId == 2 && grade == Sportsbook.Grade.CashedOut && payout == credit);
+        require(book.reserved() == 60e6 && token.balanceOf(PLAYER) == 979_700_000);
+        require(book.ticketLegs(newId)[0].price == 3e6);
+    }
+
+    function _single(uint128 stake) private {
+        Sportsbook.Leg[] memory selection = new Sportsbook.Leg[](1);
+        selection[0] = Sportsbook.Leg(1, 100, 2e6);
+        vm.prank(PLAYER);
+        book.placeSingles(selection, stake, true);
     }
 
     function _prices(uint64 id, uint32 home) private {

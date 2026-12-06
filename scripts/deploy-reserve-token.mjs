@@ -1,11 +1,11 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { getAddress, isAddressEqual, parseUnits } from 'viem';
+import { existsSync, writeFileSync } from 'node:fs';
+import { getAddress, isAddressEqual, parseUnits, zeroAddress } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
 const output = new URL('../deployments/reserve-token.json', import.meta.url);
 if (existsSync(output)) throw new Error('Reserve token deployment already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
-const previous = JSON.parse(readFileSync(new URL('../deployments/litvm.json', import.meta.url))).token.address;
+const previous = getAddress(process.env.LEGACY_ZUSD_ADDRESS || zeroAddress);
 const treasury = getAddress(process.env.TREASURY_ADDRESS ?? '');
 const wallet = walletFor('DEPLOY_KEY');
 if (isAddressEqual(treasury, wallet.account.address)) throw new Error('Use a dedicated reserve treasury.');

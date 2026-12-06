@@ -27,6 +27,16 @@ async function connectTestWallet(page, account) {
   });
 }
 
+test('the current deployment rejects an earlier booking and starts with an empty slip', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('zmarket-odds-slip-v1', JSON.stringify([{
+    fixtureId: '1', selection: 100, price: 2000000, label: 'Earlier pick', match: 'Earlier match', kickoff: 1900000000,
+  }])));
+  await page.goto('/');
+  await expect(page.getByRole('button', { name: 'Bet slip (0)' })).toBeVisible();
+  await page.goto('/#/booking/Z1S-1.100');
+  await expect(page.getByRole('heading', { name: 'Invalid booking code' })).toBeVisible();
+});
+
 test('a wallet can convert earlier zUSDC to the reserve-backed token at face value', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[5];
   await connectTestWallet(page, bettor);
@@ -107,18 +117,20 @@ test('total stake is split into three priced Singles and GenLayer-certified resu
   expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(940_999_999n);
 });
 
-test('mobile slip remembers picks across fixtures and shows a 4.00 Multiple', async ({ page }) => {
+test('mobile slip remembers picks across fixtures and quotes an uncapped Multiple', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('/#/sports/2');
   await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
   await page.goto('/#/sports/3');
   await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
-  await page.getByRole('button', { name: 'Bet slip (2)' }).click();
+  await page.goto('/#/sports/4');
+  await page.getByRole('button', { name: 'Eastgate to win 2.00' }).click();
+  await page.getByRole('button', { name: 'Bet slip (3)' }).click();
   const slip = page.getByRole('complementary', { name: 'Bet slip' });
   await slip.getByRole('button', { name: 'Multiple' }).click();
   await slip.locator('#book-stake').fill('100');
-  await expect(slip.getByText('4.00', { exact: true })).toBeVisible();
-  await expect(slip.getByText('400 zUSDC')).toBeVisible();
+  await expect(slip.getByText('8.00', { exact: true })).toBeVisible();
+  await expect(slip.getByText('800 zUSDC')).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBeTruthy();
   await expect(page.locator('header .brand-mark')).toBeVisible();
 });
@@ -161,6 +173,45 @@ test('System and compatible same-match Multiple selections can be placed on-chai
   expect(groups).toEqual([[100, 213]]);
   const [, systemSize] = await client.readContract({ ...book, functionName: 'ticketDetails', args: [ids[1]] });
   expect(systemSize).toBe(2);
+});
+
+test('a bettor can partially cash out, edit the remaining ticket, and cash out the replacement', async ({ page }) => {
+  const bettor = (await wallet.getAddresses())[6];
+  await connectTestWallet(page, bettor);
+  await page.goto('/#/faucet');
+  await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+  await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
+  await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+  await page.goto('/#/sports/2');
+  await page.getByRole('button', { name: 'Westport to win 2.00' }).click();
+  const slip = page.getByRole('complementary', { name: 'Bet slip' });
+  await slip.locator('#book-stake').fill('10');
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await slip.getByRole('button', { name: 'Place bet' }).click();
+  await expect(slip).toContainText('Your bet is booked.');
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'My bets' }).click();
+
+  const ticket = page.locator('.book-history-entry').filter({ hasText: 'Westport to win' });
+  await ticket.getByRole('button', { name: 'Cashout', exact: true }).click();
+  await ticket.getByLabel('Share to cash out').selectOption('5000');
+  await expect(ticket.getByText('4.85 zUSDC', { exact: true })).toBeVisible();
+  await ticket.getByRole('button', { name: 'Confirm cashout' }).click();
+  await expect(ticket).toContainText('Already cashed out');
+  await ticket.getByRole('button', { name: 'Edit bet' }).click();
+  await expect(slip).toContainText('Edit ticket');
+  await page.goto('/#/sports/3');
+  await page.getByRole('button', { name: 'Milltown to win 2.00' }).click();
+  await expect(slip).toContainText('Cashout credit');
+  await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+  await slip.getByRole('button', { name: 'Confirm edit' }).click();
+
+  await expect(page.getByText(/Edited · #/)).toBeVisible();
+  const replacement = page.locator('.history-group').filter({ hasText: 'Multiple · 2 matches' });
+  await replacement.getByRole('button', { name: 'Cashout', exact: true }).click();
+  await expect(replacement.getByText('9.7 zUSDC', { exact: true })).toBeVisible();
+  await replacement.getByRole('button', { name: 'Confirm cashout' }).click();
+  await expect(replacement).toContainText('Cashed out');
+  expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(999_400_000n);
 });
 
 test('a booked Multiple opens in a new browser at current odds without a stake', async ({ page, browser }) => {

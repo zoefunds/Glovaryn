@@ -1,0 +1,11 @@
+{
+  "chainId": 4441,
+  "registry": "0xd9ed7d01fefc1740cb5244c713c15c518a1c198d",
+  "publisher": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
+  "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
+  "currency": "0xb7f2a951dc4f153ed09cc6133b32517a5d89be14",
+  "address": "0x604919f0ab7d0dedc74102d36c83bb5078714383",
+  "tx": "0x00f41e644eec4cc90c7a37f6998bdbd72129c4a38e5f697379dd731e0457b68d",
+  "block": "78296577",
+  "models": true
+}

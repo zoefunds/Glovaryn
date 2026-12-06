@@ -1,10 +1,9 @@
 import {
   createPublicClient, createWalletClient, custom, defineChain,
-  isAddress, parseUnits, formatUnits, type Address, type EIP1193Provider,
+  isAddress, isAddressEqual, parseUnits, formatUnits, zeroAddress, type Address, type EIP1193Provider,
 } from 'viem';
 import { ReserveZUSDAbi, ZUSDAbi } from './abi';
 import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
-import deployment from '../deployments/litvm.json';
 import reserveDeployment from '../deployments/reserve-token.json';
 import type { Market } from './sports-data';
 
@@ -17,11 +16,11 @@ export const chain = defineChain({
   blockExplorers: { default: { name: 'LiteForge Explorer', url: explorer } },
 });
 const tokenAddress = import.meta.env.VITE_ZUSD || reserveDeployment.address;
-const legacyAddress = import.meta.env.VITE_LEGACY_ZUSD || import.meta.env.VITE_ZUSD || deployment.token.address;
+const legacyAddress = import.meta.env.VITE_LEGACY_ZUSD || (import.meta.env.VITE_ZUSD ? zeroAddress : reserveDeployment.legacy);
 if (!isAddress(tokenAddress) || !isAddress(legacyAddress)) throw new Error('Invalid token deployment address.');
 export const token = { address: tokenAddress as Address, abi: ReserveZUSDAbi } as const;
 export const legacyToken = { address: legacyAddress as Address, abi: ZUSDAbi } as const;
-export const conversionAvailable = tokenAddress.toLowerCase() !== legacyAddress.toLowerCase();
+export const conversionAvailable = legacyToken.address !== zeroAddress && !isAddressEqual(token.address, legacyToken.address);
 export const rpcClient = createPublicClient({ chain, transport: rpcHttp(rpc, liteForgePolicy) });
 
 export type Provider = EIP1193Provider;
@@ -80,6 +79,10 @@ export function errorMessage(error: unknown) {
     NothingToRedeem: 'This wallet has no remaining payout for that market.',
     ERC20InsufficientAllowance: 'Approve zUSDC before staking.',
     ERC20InsufficientBalance: 'Your zUSDC balance is too low for this stake.',
+    InsufficientReserve: 'The sportsbook does not have enough unreserved zUSDC for the full payout.',
+    CashoutUnavailable: 'Cashout is unavailable for this ticket at the current odds.',
+    CashoutQuoteChanged: 'The Cashout quote changed. Review the current offer and try again.',
+    CashoutExpired: 'The Cashout request expired. Review the current offer and try again.',
   };
   return messages[reason ?? ''] || details.shortMessage || (details.message ?? String(error)).slice(0, 250);
 }

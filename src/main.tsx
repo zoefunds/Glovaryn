@@ -4,7 +4,7 @@ import { ArrowRight, CircleAlert, CircleCheck, Droplets, ExternalLink, LoaderCir
 import { encodeFunctionData, formatUnits, type Hash } from 'viem';
 import { useChainTime, useQuery, useWallet } from './hooks';
 import * as net from './network';
-import { readBalance, readLegacyFunds, readPortfolio, studioExplorer } from './data';
+import { readBalance, readTokenFunds, readPortfolio, studioExplorer } from './data';
 import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session, type Send } from './ui';
 import { offerPhase, sportsHub, sportsResolver } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
@@ -136,7 +136,7 @@ function Faucet({ session }: { session: Session }) {
 }
 
 function LegacyExchange({ session }: { session: Session }) {
-  const query = useQuery(`conversion-${session.account}`, () => session.account ? readLegacyFunds(session.account, net.token.address) : Promise.resolve(undefined), session.refresh);
+  const query = useQuery(`conversion-${session.account}`, () => session.account ? readTokenFunds(session.account, net.token.address, net.legacyToken.address) : Promise.resolve(undefined), session.refresh);
   const [input, setInput] = useState('');
   const funds = query.data;
   if (!funds?.balance) return null;

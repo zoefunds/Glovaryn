@@ -25,7 +25,7 @@ const payment = await publicClient.readContract({ address, abi, functionName: 't
 if (!isAddressEqual(payment, currency)) throw new Error('Wrong sportsbook payment token.');
 const data = {
   chainId: chain.id, registry: parent.market.address, publisher: parent.registrar,
-  treasury, currency, address, tx: hash, block: String(blockNumber), models: true,
+  treasury, currency, address, tx: hash, block: String(blockNumber), models: true, cashout: true,
 };
 writeFileSync(output, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
 console.log(data);

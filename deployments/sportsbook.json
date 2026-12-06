@@ -1,11 +1,12 @@
 {
   "chainId": 4441,
-  "registry": "0xd9ed7d01fefc1740cb5244c713c15c518a1c198d",
+  "registry": "0x228f7432092937b5df560bf919bed525a5ea7918",
   "publisher": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
   "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
-  "currency": "0xb7f2a951dc4f153ed09cc6133b32517a5d89be14",
-  "address": "0x604919f0ab7d0dedc74102d36c83bb5078714383",
-  "tx": "0x00f41e644eec4cc90c7a37f6998bdbd72129c4a38e5f697379dd731e0457b68d",
-  "block": "78296577",
-  "models": true
+  "currency": "0xb37cf7424962442fb90cfd98f3f1be15be2fb7a7",
+  "address": "0x7a99d36e3f1b305d29813f465da493e483f92241",
+  "tx": "0xf4e89d952d5ad919b9f4495cdb1c12a6d7127eefb11a624b4841211f093c89f4",
+  "block": "78300776",
+  "models": true,
+  "cashout": true
 }

@@ -7,7 +7,7 @@ import { rpcClient } from './network';
 import { legLabel, readFixture, sportsHub } from './sports-data';
 import { Empty, ErrorBox, Loading, type Session } from './ui';
 
-async function loadBooking(picks: PickId[]) {
+export async function readBookedSelections(picks: PickId[]) {
   const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount' });
   const ids = [...new Set(picks.map(pick => pick.fixtureId))].filter(id => BigInt(id) <= count);
   const fixtures = new Map<string, { fixture: Awaited<ReturnType<typeof readFixture>>; offers: Awaited<ReturnType<typeof readOffers>> }>();
@@ -32,7 +32,7 @@ export function BookingPage({ code, session }: { code: string; session: Session 
   const slip = useSlip();
   const draft = parseBooking(code);
   const [retry, setRetry] = useState(0);
-  const booking = useQuery(`booking-${code}`, () => draft ? loadBooking(draft.picks) : Promise.resolve([]), retry);
+  const booking = useQuery(`booking-${code}`, () => draft ? readBookedSelections(draft.picks) : Promise.resolve([]), retry);
   const picks = booking.data?.filter(pick => session.now < pick.kickoff - 300) ?? [];
   const unavailable = (draft?.picks.length ?? 0) - picks.length;
   const size = draft?.size;

@@ -2,8 +2,8 @@ import { useState } from 'react';
 import { ArrowDownRight, ArrowRight, ArrowUpRight, Layers3, ShieldCheck } from 'lucide-react';
 import { encodeFunctionData, formatUnits } from 'viem';
 import { useQuery } from './hooks';
-import { readLegacyFunds, readPosition } from './data';
-import { legacyToken, stakeAmount, total } from './network';
+import { readTokenFunds, readPosition } from './data';
+import { stakeAmount, token, total } from './network';
 import { offerPhase, sportsHub, type Fixture, type Market } from './sports-data';
 import { Amount, BrandMark, ErrorBox, PoolBar, State, WalletGate, type Session } from './ui';
 
@@ -17,7 +17,7 @@ export function BetTicket({ market, fixture, session, title }: {
   const position = query.data;
   const status = offerPhase(market, fixture, session.now);
   const funds = useQuery(`pool-funds-${session.account}-${status}`, () => session.account && status === 'Open'
-    ? readLegacyFunds(session.account, sportsHub.address) : Promise.resolve(undefined), session.refresh);
+    ? readTokenFunds(session.account, sportsHub.address) : Promise.resolve(undefined), session.refresh);
   const amount = stakeAmount(input);
   const available = funds.data?.balance;
   const sufficient = available !== undefined && amount <= available;
@@ -30,9 +30,9 @@ export function BetTicket({ market, fixture, session, title }: {
   const edit = (value: string) => { setInput(value); setReview(false); };
   const act = async () => {
     const worked = await session.send(approvalNeeded ? 'Approve zUSDC' : `Place ${label} bet`,
-      approvalNeeded ? legacyToken.address : sportsHub.address,
+      approvalNeeded ? token.address : sportsHub.address,
       approvalNeeded
-        ? encodeFunctionData({ abi: legacyToken.abi, functionName: 'approve', args: [sportsHub.address, amount] })
+        ? encodeFunctionData({ abi: token.abi, functionName: 'approve', args: [sportsHub.address, amount] })
         : encodeFunctionData({ abi: sportsHub.abi, functionName: 'stake', args: [market.id, yes, amount] }));
     if (worked) {
       setReview(false);

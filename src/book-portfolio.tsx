@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import { ArrowUpRight } from 'lucide-react';
-import { encodeFunctionData, type Address } from 'viem';
-import { decimalOdds, gradeNames, readMyTickets, sportsbook } from './book-data';
+import { encodeFunctionData } from 'viem';
+import { decimalOdds, gradeNames, readMyTickets, sportsbook, TICKET_UNITS } from './book-data';
+import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixture, legLabel } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
@@ -9,6 +10,7 @@ import { dateLabel, errorMessage } from './network';
 
 export function BookPortfolio({ session }: { session: Session }) {
   const [page, setPage] = useState(0);
+  const [cashoutId, setCashoutId] = useState<bigint>();
   const query = useQuery(`fixed-tickets-${session.account}-${page}`, async () => {
     const result = await readMyTickets(session.account, page);
     const ids = [...new Set(result.tickets.flatMap(ticket => ticket.legs.map(leg => leg.fixtureId)))];
@@ -19,24 +21,20 @@ export function BookPortfolio({ session }: { session: Session }) {
     }
     return { ...result, fixtures };
   }, session.refresh, 30000);
-  const settle = (id: bigint, contract: Address) => session.send('Settle ticket', contract,
+  const settle = (id: bigint) => session.send('Settle ticket', sportsbook.address,
     encodeFunctionData({ abi: sportsbook.abi, functionName: 'settle', args: [id] }));
   const data = query.data;
   const groups = new Map<string, NonNullable<typeof data>['tickets']>();
   for (const ticket of data?.tickets ?? []) {
-    const key = ticket.legs.length === 1 && !ticket.groups.some(group => group.length > 1) ? `fixture-${ticket.legs[0].fixtureId}` : `${ticket.contract}-${ticket.id}`;
+    const key = ticket.legs.length === 1 && !ticket.groups.some(group => group.length > 1) ? `fixture-${ticket.legs[0].fixtureId}` : `ticket-${ticket.id}`;
     const existing = groups.get(key);
     if (existing) existing.push(ticket);
     else groups.set(key, [ticket]);
   }
-  const claimable = (data?.tickets ?? []).reduce((amounts, bet) => {
-    if (!bet.grade) amounts[bet.legacy ? 1 : 0] += bet.amount;
-    return amounts;
-  }, [0n, 0n]);
+  const claimable = (data?.tickets ?? []).reduce((total, bet) => total + (bet.grade ? 0n : bet.amount), 0n);
 
   return <section className="book-history"><div className="section-heading"><h2>Bet history</h2>
-    {claimable[0] > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable[0]} /></strong></span>}
-    {claimable[1] > 0n && <span className="claimable-total">Earlier token claimable <strong><Amount value={claimable[1]} /></strong></span>}
+    {claimable > 0n && <span className="claimable-total">Claimable on this page <strong><Amount value={claimable} /></strong></span>}
   </div>
     {query.error ? <ErrorBox>{errorMessage(query.error)}</ErrorBox> : null}
     {!query.data && !query.error ? <Loading count={1} /> : null}
@@ -51,21 +49,29 @@ export function BookPortfolio({ session }: { session: Session }) {
         </div>}<div><h3>{fixture ? <a href={`#/sports/${fixture.id}`}>{fixture.home} vs {fixture.away}</a> : first.size ? `System · ${first.size} of ${first.legs.length}` : singleMatchGroup ? 'Multiple · Same match' : `Multiple · ${first.legs.length} matches`}</h3>
           <span>{fixture ? `${dateLabel(fixture.kickoff)} · ${tickets.length} ${tickets.length === 1 ? 'Single' : 'Singles'}` : `Ticket #${first.id}`}</span></div>
         </header>
-        {tickets.map(ticket => <div className="book-history-entry" key={`${ticket.contract}-${ticket.id}`}>
+        {tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
           <div className="history-legs">{ticket.legs.map((leg, index) => {
             const match = data?.fixtures.get(leg.fixtureId);
             const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
             return <div className="history-leg" key={String(leg.fixtureId)}><div>
               <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
-              {fixture ? <small>#{String(ticket.id)}{ticket.legacy ? ' · Earlier zUSDC' : ''}</small> : <a className="text-link" href={`#/sports/${leg.fixtureId}`}>{match ? `${match.home} vs ${match.away}` : 'Match markets'}</a>}
+              {fixture ? <small>#{String(ticket.id)}</small> : <a className="text-link" href={`#/sports/${leg.fixtureId}`}>{match ? `${match.home} vs ${match.away}` : 'Match markets'}</a>}
             </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
           })}</div>
           <dl className="history-amounts"><div><dt>Stake</dt><dd><Amount value={ticket.stake} /></dd></div>
-            <div><dt>{ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt><dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn} /></dd></div></dl>
-          <div className="history-status"><State status={gradeNames[ticket.result]} />
-            {ticket.amount > 0n && !ticket.grade && <button className="primary" onClick={() => settle(ticket.id, ticket.contract)} disabled={!session.ready || session.busy}>
+            <div><dt>{ticket.cashout.replacement ? 'Applied to edit' : ticket.grade ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
+              <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
+            {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
+          </dl>
+          <div className="history-status"><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
+            {ticket.amount > 0n && !ticket.grade && <button className="primary" onClick={() => settle(ticket.id)} disabled={!session.ready || session.busy}>
               Receive payout <ArrowUpRight size={15} /></button>}
+            {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
+              onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
           </div>
+          {cashoutId === ticket.id && !ticket.result && <CashoutPanel
+            key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
+            retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} />}
         </div>)}
       </article>;
     })}

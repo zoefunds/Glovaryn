@@ -2018,19 +2018,6 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
-    "name": "MAX_PAYOUT",
-    "inputs": [],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
     "name": "MAX_PRICE",
     "inputs": [],
     "outputs": [
@@ -2161,13 +2148,109 @@ export const SportsbookAbi = [
       },
       {
         "name": "potentialReturn",
-        "type": "uint128",
-        "internalType": "uint128"
+        "type": "uint256",
+        "internalType": "uint256"
       },
       {
         "name": "payout",
-        "type": "uint128",
-        "internalType": "uint128"
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cashout",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "fraction",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "expectedUnits",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "minimum",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "cashoutQuote",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "fraction",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "amount",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "units",
+        "type": "uint16",
+        "internalType": "uint16"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "cashouts",
+    "inputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "credited",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "retired",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "partials",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "replacement",
+        "type": "uint256",
+        "internalType": "uint256"
       }
     ],
     "stateMutability": "view"
@@ -2207,6 +2290,67 @@ export const SportsbookAbi = [
       }
     ],
     "outputs": [],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
+    "name": "editBet",
+    "inputs": [
+      {
+        "name": "original",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Leg[]",
+        "components": [
+          {
+            "name": "fixtureId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "stake",
+        "type": "uint128",
+        "internalType": "uint128"
+      },
+      {
+        "name": "expectedUnits",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "minimum",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "deadline",
+        "type": "uint64",
+        "internalType": "uint64"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "replacement",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
     "stateMutability": "nonpayable"
   },
   {
@@ -2385,13 +2529,13 @@ export const SportsbookAbi = [
           },
           {
             "name": "potentialReturn",
-            "type": "uint128",
-            "internalType": "uint128"
+            "type": "uint256",
+            "internalType": "uint256"
           },
           {
             "name": "payout",
-            "type": "uint128",
-            "internalType": "uint128"
+            "type": "uint256",
+            "internalType": "uint256"
           }
         ]
       }
@@ -2834,6 +2978,57 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "ticketOutcome",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "grade",
+        "type": "uint8",
+        "internalType": "enum Sportsbook.Grade"
+      },
+      {
+        "name": "payout",
+        "type": "uint256",
+        "internalType": "uint256"
+      },
+      {
+        "name": "cashoutState",
+        "type": "tuple",
+        "internalType": "struct Sportsbook.CashoutState",
+        "components": [
+          {
+            "name": "credited",
+            "type": "uint256",
+            "internalType": "uint256"
+          },
+          {
+            "name": "retired",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "partials",
+            "type": "uint8",
+            "internalType": "uint8"
+          },
+          {
+            "name": "replacement",
+            "type": "uint256",
+            "internalType": "uint256"
+          }
+        ]
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "token",
     "inputs": [],
     "outputs": [
@@ -2870,6 +3065,62 @@ export const SportsbookAbi = [
     ],
     "outputs": [],
     "stateMutability": "nonpayable"
+  },
+  {
+    "type": "event",
+    "name": "BetCashedOut",
+    "inputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "amount",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      },
+      {
+        "name": "retired",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      },
+      {
+        "name": "remaining",
+        "type": "uint16",
+        "indexed": false,
+        "internalType": "uint16"
+      }
+    ],
+    "anonymous": false
+  },
+  {
+    "type": "event",
+    "name": "BetEdited",
+    "inputs": [
+      {
+        "name": "original",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "replacement",
+        "type": "uint256",
+        "indexed": true,
+        "internalType": "uint256"
+      },
+      {
+        "name": "credit",
+        "type": "uint256",
+        "indexed": false,
+        "internalType": "uint256"
+      }
+    ],
+    "anonymous": false
   },
   {
     "type": "event",
@@ -2998,6 +3249,21 @@ export const SportsbookAbi = [
   {
     "type": "error",
     "name": "AwaitingResults",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "CashoutExpired",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "CashoutQuoteChanged",
+    "inputs": []
+  },
+  {
+    "type": "error",
+    "name": "CashoutUnavailable",
     "inputs": []
   },
   {

@@ -1,0 +1,8 @@
+{
+  "chainId": 61997,
+  "resolver": {
+    "address": "0x43B93e1Ff46EbA71e1007D5A36773C49D38F8658",
+    "tx": "0x160b6ef668205838c376c391eec5830162a92aa89e8eaa4b03f933ad0573f699",
+    "sourceSha256": "54a046e248364bff870c46d620ac90a0186c9503175d3c4d4f3eafd712f66aea"
+  }
+}

@@ -16,13 +16,14 @@ contract ReserveZUSD is ZUSD {
     event LegacyConverted(address indexed wallet, uint256 amount);
 
     constructor(IERC20Metadata legacy, address treasury) {
-        if (address(legacy).code.length == 0 || legacy.decimals() != 6 || treasury == address(0)) revert InvalidMigration();
+        if (treasury == address(0)) revert InvalidMigration();
+        if (address(legacy) != address(0) && (address(legacy).code.length == 0 || legacy.decimals() != 6)) revert InvalidMigration();
         legacyToken = legacy;
         _mint(treasury, INITIAL_RESERVE);
     }
 
     function convertLegacy(uint256 amount) external {
-        if (amount == 0) revert InvalidMigration();
+        if (amount == 0 || address(legacyToken) == address(0)) revert InvalidMigration();
         legacyToken.safeTransferFrom(msg.sender, address(this), amount);
         _mint(msg.sender, amount);
         emit LegacyConverted(msg.sender, amount);
