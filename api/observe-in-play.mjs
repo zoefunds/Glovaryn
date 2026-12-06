@@ -7,5 +7,5 @@ export default inPlayQueue.handleNodeCallback(async (job, metadata) => {
   const destination = await workerDestination();
   if (destination || metadata.topicName !== inPlayTopic) return handOffInPlaySlot(job.slot, destination ?? inPlayQueue);
   if (!inPlayEnabled()) return;
-  if (await processInPlaySlot()) await scheduleNextInPlaySlot(job.slot);
+  await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot));
 }, { retry: (_, metadata) => metadata.deliveryCount >= 3 ? { acknowledge: true } : { afterSeconds: 10 } });

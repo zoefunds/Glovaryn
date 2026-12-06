@@ -78,12 +78,13 @@ export async function applyInPlayObservation({ client, wallet, contract, id, obs
   return 'published';
 }
 
-export async function processInPlaySlot() {
+export async function processInPlaySlot(continueMonitoring) {
   const deadline = Date.now() + 25_000;
   const [block, chainId] = await Promise.all([publicClient.getBlock(), publicClient.getChainId()]);
   if (chainId !== chain.id) throw new Error('Wrong LitVM chain for in-play prices.');
   const fixtures = await recentInPlayFixtures(publicClient, block);
-  if (!fixtures.length) return false;
+  if (!fixtures.length) return;
+  await continueMonitoring();
   const operator = await liveOperator();
   const observe = inPlayObservations();
   const active = fixtures.filter(fixture => fixture.kickoff <= block.timestamp);
@@ -92,37 +93,37 @@ export async function processInPlaySlot() {
   for (let i = 0; i < ordered.length; i += 8) {
     if (Date.now() >= deadline) break;
     const batch = ordered.slice(i, i + 8);
-    const observations = await Promise.allSettled(batch.map(async fixture => {
-      const [observation, baseline] = await Promise.all([
-        observe(fixture).catch(() => null),
-        publicClient.readContract({ ...pricingContract, functionName: 'goalModel', args: [fixture.id], blockNumber: block.number }),
-      ]);
-      return { fixture, observation, baseline };
-    }));
-    for (const outcome of observations) {
-      if (outcome.status === 'rejected') {
-        console.error('In-play read failed', outcome.reason.shortMessage ?? outcome.reason.message);
+    const calls = batch.map(fixture => ({ ...pricingContract, functionName: 'goalModel', args: [fixture.id] }));
+    if (operator) calls.push(...batch.map(fixture => ({ ...operator.contract, functionName: 'liveState', args: [fixture.id] })));
+    const [observations, values] = await Promise.all([
+      Promise.all(batch.map(fixture => observe(fixture).catch(() => null))),
+      publicClient.multicall({ deployless: true, contracts: calls, blockNumber: block.number }),
+    ]);
+    const head = operator && await publicClient.getBlock();
+    if (head && head.timestamp - block.timestamp >= BigInt(quoteSeconds - 10)) break;
+    for (let index = 0; index < batch.length && Date.now() < deadline; ++index) {
+      const fixture = batch[index];
+      const observation = observations[index];
+      const baseline = values[index];
+      const state = operator && values[index + batch.length];
+      if (baseline.status !== 'success' || state && state.status !== 'success') {
+        console.error('In-play read failed', String(fixture.id), (baseline.error ?? state?.error)?.shortMessage);
         continue;
       }
-      const { fixture, observation, baseline } = outcome.value;
       if (!operator) {
         if (observation) console.log('In-play audit', String(fixture.id), observation.elapsed, observation.homeGoals, observation.awayGoals,
-          modelInPlayPrices(baseline, observation)?.offers.length ?? 0);
+          modelInPlayPrices(baseline.result, observation)?.offers.length ?? 0);
         else console.log('In-play audit', String(fixture.id), 'waiting for a corroborated score');
         continue;
       }
-      const head = await publicClient.getBlock();
-      if (Date.now() >= deadline || head.timestamp - block.timestamp >= BigInt(quoteSeconds - 10)) return true;
       if (observation && BigInt(observation.elapsed) > block.timestamp - fixture.kickoff + 30n) continue;
       try {
-        const state = await publicClient.readContract({ ...operator.contract, functionName: 'liveState', args: [fixture.id] });
         const result = await applyInPlayObservation({ ...operator, client: publicClient, id: fixture.id,
-          observedAt: block.timestamp, state, observation, baseline });
+          observedAt: block.timestamp, state: state.result, observation, baseline: baseline.result });
         console.log('In-play price check', String(fixture.id), result);
       } catch (error) {
         console.error('In-play write failed', String(fixture.id), error.shortMessage ?? error.message);
       }
     }
   }
-  return true;
 }
