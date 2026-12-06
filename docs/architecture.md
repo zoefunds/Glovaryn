@@ -14,7 +14,7 @@ The product follows the fixture discovery, staking, evidence review, wallet stat
 
 Each Vercel deployment publishes its own worker ID in the production build. Before a queued job calls a feed, LitVM or Studio Next, it checks the ID served by the canonical Glovaryn URL. A replaced worker sends its job to the current deployment. The receiving queue deduplicates the fixture or time slot, and a pending settlement handoff carries its GenLayer transaction hash. The daily recovery job also seeds pending work. Keep Vercel system environment variables enabled so the same worker ID is available at build time and runtime.
 
-The previous hostname redirects visitors to the canonical site. During the transition it also serves the current worker ID so scheduled jobs created before the rename can find their replacement. The prior queue subscriptions forward those jobs into the Glovaryn queues. Settlement receipts, tickets and existing booking codes continue to use the deployment addresses and fixture identifiers recorded when created.
+Glovaryn's recovery job recreates pending settlement and price jobs from the fixture registries. Settlement receipts and tickets refer to the contracts and fixture identifiers recorded when created.
 
 ## Competition coverage
 

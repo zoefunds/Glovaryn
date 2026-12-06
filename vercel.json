@@ -3,10 +3,6 @@
   "framework": "vite",
   "buildCommand": "npm run build && node scripts/write-worker-release.mjs",
   "outputDirectory": "dist",
-  "redirects": [
-    { "source": "/", "has": [{ "type": "host", "value": "z--market.vercel.app" }], "destination": "https://glovaryn.vercel.app/", "permanent": true },
-    { "source": "/index.html", "has": [{ "type": "host", "value": "z--market.vercel.app" }], "destination": "https://glovaryn.vercel.app/", "permanent": true }
-  ],
   "headers": [
     { "source": "/worker-release.json", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ],
@@ -23,18 +19,6 @@
     "api/settle-fixture.mjs": {
       "maxDuration": 120,
       "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "glovaryn-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
-    },
-    "api/forward-live-job.mjs": {
-      "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "z-market-in-play", "retryAfterSeconds": 10, "maxConcurrency": 1 }]
-    },
-    "api/forward-price-job.mjs": {
-      "maxDuration": 60,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "z-market-fixture-prices", "retryAfterSeconds": 30, "maxConcurrency": 1 }]
-    },
-    "api/forward-settlement-job.mjs": {
-      "maxDuration": 120,
-      "experimentalTriggers": [{ "type": "queue/v2beta", "topic": "z-market-fixture-settlement", "retryAfterSeconds": 60, "maxConcurrency": 1 }]
     }
   },
   "crons": [
