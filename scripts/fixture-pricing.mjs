@@ -2,6 +2,7 @@ import { isAddressEqual } from 'viem';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
+import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
@@ -55,8 +56,7 @@ export async function syncPrematchPrices(id, { contract, wallet, client = public
 
 export function summaryPriceUpdate(data, fixture) {
   const header = data?.header;
-  const slug = leagues[fixture.league]?.slug;
-  if (!slug || header?.league?.slug !== slug || header.league.isTournament !== false ||
+  if (!competitionHeaderMatches(fixture.league, header?.league) ||
       String(header.id) !== String(fixture.eventId) || header.competitions?.length !== 1) return null;
   const [match] = header.competitions;
   if (String(match.id) !== String(fixture.eventId) || match.competitors?.length !== 2) return null;
@@ -71,7 +71,7 @@ export function summaryPriceUpdate(data, fixture) {
   }
   if (status.name !== 'STATUS_SCHEDULED' || status.state !== 'pre' || !Array.isArray(data.pickcenter)) return null;
   for (const provider of data.pickcenter) {
-    const offers = readListedOdds([provider], { currentOnly: true });
+    const offers = readListedOdds([provider], { currentOnly: true, requireThreeWay: true });
     if (fullTimeResult(offers)) return { offers, suspend: false };
   }
   return null;

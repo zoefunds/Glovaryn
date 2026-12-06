@@ -1,0 +1,10 @@
+{
+  "chainId": 61997,
+  "competitionCount": 40,
+  "regulationPeriods": true,
+  "resolver": {
+    "address": "0xF329dAD5643cc5A56CCafFB810Ab426c5F849794",
+    "tx": "0x440ba4c0f16a6fe0de984e486ee17b38997cd9a75fa84de5c3a70de996f2e16b",
+    "sourceSha256": "46334b376b0900c7788251ca01148c68f61f8cc8adebf41d7b5219cf83817a91"
+  }
+}

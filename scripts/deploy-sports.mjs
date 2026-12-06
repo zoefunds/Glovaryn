@@ -1,8 +1,9 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { getAddress, isAddressEqual } from 'viem';
+import catalog from '../shared/leagues.json' with { type: 'json' };
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = new URL('../deployments/sports.json', import.meta.url);
+const output = process.env.SPORTS_DEPLOYMENT_RECORD || new URL('../deployments/sports.json', import.meta.url);
 if (existsSync(output)) throw new Error('Sports deployment record already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LitVM chain.');
 const currency = JSON.parse(readFileSync(new URL('../deployments/reserve-token.json', import.meta.url))).address;
@@ -19,16 +20,19 @@ console.log('SportsHub submitted', hash);
 const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 2 });
 if (receipt.status !== 'success' || !receipt.contractAddress) throw new Error('SportsHub deployment failed.');
 const { contractAddress: address, blockNumber } = receipt;
-const [actualRegistrar, actualSigner, actualToken] = await Promise.all([
+const [actualRegistrar, actualSigner, actualToken, competitionCount] = await Promise.all([
   publicClient.readContract({ address, abi, functionName: 'fixtureRegistrar' }),
   publicClient.readContract({ address, abi, functionName: 'settlementSigner' }),
   publicClient.readContract({ address, abi, functionName: 'token' }),
+  publicClient.readContract({ address, abi, functionName: 'COMPETITION_COUNT' }),
 ]);
-if (!isAddressEqual(registrar, actualRegistrar) || !isAddressEqual(settlementSigner, actualSigner) || !isAddressEqual(currency, actualToken)) {
+if (!isAddressEqual(registrar, actualRegistrar) || !isAddressEqual(settlementSigner, actualSigner) ||
+    !isAddressEqual(currency, actualToken) || competitionCount !== catalog.length) {
   throw new Error('Unexpected fixture registry configuration.');
 }
 const data = {
   chainId: chain.id,
+  competitionCount,
   registrar,
   settlementSigner,
   currency,

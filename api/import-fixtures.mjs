@@ -3,6 +3,7 @@ import { importFixtures } from '../scripts/fixture-import.mjs';
 import { scheduleInPlay } from '../scripts/in-play-queue.mjs';
 import { scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
+import { fixtureGroups } from '../shared/football-competitions.mjs';
 
 export default async function handler(request, response) {
   const expected = process.env.CRON_SECRET;
@@ -13,7 +14,7 @@ export default async function handler(request, response) {
     return response.status(401).end();
   }
   const group = request.query.group;
-  if (group !== 'a' && group !== 'b' && group !== 'settlement') return response.status(400).json({ error: 'Invalid league group.' });
+  if (!fixtureGroups.includes(group) && group !== 'settlement') return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Z-Market deployment.' });
     if (group === 'settlement') return response.status(200).json(await scheduleRecentFixtures());

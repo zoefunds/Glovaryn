@@ -1,7 +1,9 @@
 import { createHash } from 'node:crypto';
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { isSuccessful } from 'genlayer-js';
+import { TransactionHashVariant } from 'genlayer-js/types';
 import { getAddress } from 'viem';
+import catalog from '../shared/leagues.json' with { type: 'json' };
 import { studio } from './studio.mjs';
 
 const output = process.env.STUDIO_DEPLOYMENT_RECORD || new URL('../deployments/football-studio.json', import.meta.url);
@@ -11,7 +13,7 @@ if (!resumeHash && !process.env.DEPLOY_KEY) throw new Error('Set DEPLOY_KEY to d
 const client = await studio(process.env.DEPLOY_KEY);
 const code = new Uint8Array(readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url)));
 const schema = await client.getContractSchemaForCode(code);
-if (!schema.methods.resolve || !schema.methods.decision) throw new Error('Unexpected resolver schema.');
+if (!schema.methods.resolve || !schema.methods.decision || !schema.methods.competition_count) throw new Error('Unexpected resolver schema.');
 
 let hash = resumeHash;
 if (!hash) {
@@ -26,7 +28,12 @@ const receipt = await client.waitForFinalization({ hash, interval: 3000, retries
 if (!isSuccessful(receipt)) throw new Error(`Studio deployment failed: ${receipt.statusName} / ${receipt.txExecutionResultName}`);
 const address = getAddress(receipt.txDataDecoded?.contractAddress ?? receipt.data?.contract_address ?? receipt.recipient);
 const live = await client.getContractSchema(address);
-if (!live.methods.resolve || !live.methods.decision) throw new Error('Deployed schema does not match.');
-const data = { chainId: 61997, resolver: { address, tx: hash, sourceSha256: createHash('sha256').update(code).digest('hex') } };
+if (!live.methods.resolve || !live.methods.decision || !live.methods.competition_count) throw new Error('Deployed schema does not match.');
+const competitionCount = Number(await client.readContract({
+  address, functionName: 'competition_count', args: [], transactionHashVariant: TransactionHashVariant.LATEST_FINAL,
+}));
+if (competitionCount !== catalog.length) throw new Error('Deployed resolver has an unexpected competition count.');
+const data = { chainId: 61997, competitionCount, regulationPeriods: true,
+  resolver: { address, tx: hash, sourceSha256: createHash('sha256').update(code).digest('hex') } };
 writeFileSync(output, JSON.stringify(data, null, 2) + '\n', { flag: 'wx' });
 console.log(data);

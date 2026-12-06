@@ -1,8 +1,8 @@
 import { encodeAbiParameters, isAddress, keccak256, type Address } from 'viem';
 import { SportsHubAbi } from './abi';
-import sports from '../deployments/sports.json';
-import adjudication from '../deployments/football-studio.json';
-import leagues from '../shared/leagues.json';
+import sports from '../deployments/sports.json' with { type: 'json' };
+import adjudication from '../deployments/football-studio.json' with { type: 'json' };
+import leagues from '../shared/leagues.json' with { type: 'json' };
 import { rpcClient } from './network';
 import { readStudioScore } from './studio-client';
 

@@ -107,6 +107,19 @@ contract SportsHubTest {
         sports.certifyFixture(fixtureId, rules, SportsHub.Result.Complete, 3, 1, SOURCE_TX);
     }
 
+    function testCatalogAllowsNewCompetitionIdsAndRejectsUnknownOnes() public {
+        uint8 count = sports.COMPETITION_COUNT();
+        vm.prank(REGISTRAR);
+        uint256 euroCup = sports.registerFixture(10, 9344, KICKOFF, 42, 77, "Home FC", "Away FC");
+        require(sports.fixture(euroCup).league == 10);
+        vm.prank(REGISTRAR);
+        uint256 last = sports.registerFixture(count - 1, 9344, KICKOFF, 42, 77, "Home FC", "Away FC");
+        require(sports.fixtureHash(last) != sports.fixtureHash(euroCup));
+        vm.expectRevert(SportsHub.InvalidFixture.selector);
+        vm.prank(REGISTRAR);
+        sports.registerFixture(count, 9344, KICKOFF, 42, 77, "Home FC", "Away FC");
+    }
+
     function testRejectedContradictionAndDuplicate() public {
         uint16[] memory legs = new uint16[](2);
         legs[0] = 211; // Under 0.5 goals

@@ -1,4 +1,5 @@
 import leagues from '../shared/leagues.json' with { type: 'json' };
+import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 
 export const regulationSeconds = 90 * 60;
 export const quoteSeconds = 45;
@@ -37,7 +38,7 @@ function matchObservation(record, fixture) {
 export function corroborateInPlayScore(summary, scoreboard, fixture) {
   const slug = leagues[fixture.league]?.slug;
   const header = summary?.header;
-  if (!slug || header?.league?.slug !== slug || header.league.isTournament !== false ||
+  if (!competitionHeaderMatches(fixture.league, header?.league) ||
       String(header.id) !== String(fixture.eventId) || header.competitions?.length !== 1 ||
       !scoreboard?.leagues?.some(league => league.slug === slug)) return null;
   const events = scoreboard.events?.filter(event => String(event.id) === String(fixture.eventId));

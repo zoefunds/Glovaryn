@@ -1,15 +1,21 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
 import prematch from '../deployments/sportsbook.json' with { type: 'json' };
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = new URL('../deployments/sportsbook-in-play.json', import.meta.url);
+const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook-in-play.json', import.meta.url);
 if (existsSync(output)) throw new Error('In-play deployment record already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
 
 const wallet = walletFor('DEPLOY_KEY');
 const publisher = walletFor('IN_PLAY_PRICE_KEY').account.address;
-const { registry, currency, treasury } = prematch;
+const { currency, treasury } = prematch;
+const selectedRegistry = process.env.SPORTS_DEPLOYMENT_RECORD;
+const registryRecord = selectedRegistry ? JSON.parse(readFileSync(selectedRegistry)) : undefined;
+if (registryRecord && (registryRecord.chainId !== chain.id || !isAddressEqual(registryRecord.currency, currency))) {
+  throw new Error('The selected registry must use the current LiteForge zUSDC.');
+}
+const registry = registryRecord?.market.address ?? prematch.registry;
 if ([prematch.publisher, treasury, wallet.account.address].some(address => isAddressEqual(address, publisher))) {
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }

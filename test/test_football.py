@@ -1,6 +1,7 @@
 """Exercise the same pure normalization and rule evaluation the deployed resolver uses."""
 import ast
 import copy
+import json
 from datetime import datetime, timezone
 from pathlib import Path
 import re
@@ -54,6 +55,37 @@ class ResolverEvidenceTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             self.normalize(fixture)
         fixture["competitors"][0]["homeAway"] = "home"
+        with self.assertRaises(ValueError):
+            self.normalize(fixture)
+
+    def test_league_ids_match_the_importer_and_litvm(self):
+        root = Path(__file__).resolve().parents[1]
+        catalog = json.loads((root / "shared" / "leagues.json").read_text())
+        self.assertEqual(RULES["LEAGUES"], tuple(league["slug"] for league in catalog))
+        self.assertEqual(set(RULES["TOURNAMENTS"]), {league["slug"] for league in catalog if league.get("tournament")})
+        source = (root / "contracts" / "SportsHub.sol").read_text()
+        self.assertEqual(len(catalog), int(re.search(r"COMPETITION_COUNT = (\d+);", source)[1]))
+
+    def test_knockout_regulation_score_excludes_extra_time_and_shootout(self):
+        fixture = copy.deepcopy(MATCH)
+        fixture["status"]["type"]["name"] = "STATUS_FINAL_PEN"
+        away, home = fixture["competitors"]
+        home["score"], away["score"] = "3", "3"
+        home["shootoutScore"], away["shootoutScore"] = 4.0, 2.0
+        home["linescores"] = [{"displayValue": str(n)} for n in (2, 0, 0, 1, 4)]
+        away["linescores"] = [{"displayValue": str(n)} for n in (0, 2, 0, 1, 2)]
+        board = copy.deepcopy(fixture)
+        for team in board["competitors"]:
+            del team["linescores"]
+        self.assertEqual(self.normalize(fixture), (KICKOFF, 1, 2, 2))
+        signature = RULES["read_match"]
+        self.assertEqual(signature(fixture, KICKOFF, 337, 382)[0], signature(board, KICKOFF, 337, 382)[0])
+        board["competitors"][1]["shootoutScore"] = 5
+        self.assertNotEqual(signature(fixture, KICKOFF, 337, 382)[0], signature(board, KICKOFF, 337, 382)[0])
+        board["competitors"][1]["shootoutScore"] = 4.5
+        with self.assertRaises(ValueError):
+            signature(board, KICKOFF, 337, 382)
+        home["linescores"][-1]["displayValue"] = "5"
         with self.assertRaises(ValueError):
             self.normalize(fixture)
 

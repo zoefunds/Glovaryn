@@ -9,6 +9,7 @@ import { decimalOdds, fixturePrices, inPlaySportsbook, readMarketOffers, selecti
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
+import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 
 function Team({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
   return <span className="team"><ClubCrest key={id} name={name} id={id} away={away} /><strong>{name}</strong></span>;
@@ -72,6 +73,7 @@ export function SportsBoard({ session }: { session: Session }) {
   });
   if (filter === 'Final') matches.reverse();
   const days = [...new Set([...ordered.map(row => row.day), ...(day ? [day] : [])])].sort();
+  const visibleLeagues = new Set(ordered.map(({ fixture }) => fixture.league));
   const pageCount = Math.max(1, Math.ceil(matches.length / boardPageSize));
   const page = Math.min(pageIndex, pageCount - 1);
   const visible = matches.slice(page * boardPageSize, (page + 1) * boardPageSize);
@@ -97,7 +99,8 @@ export function SportsBoard({ session }: { session: Session }) {
         <div className="filter-tabs" role="group" aria-label="Fixture status">{fixtureFilters.map(item => <button type="button" key={item} className={filter === item ? 'selected' : ''} onClick={() => { setFilter(item); setPage(0); }} aria-pressed={filter === item}>{item}</button>)}</div>
         <div className="filter-inputs">
           <label className="search"><Search size={15} /><input type="search" value={search} onChange={event => { setSearch(event.target.value); setPage(0); }} placeholder="Find a team" aria-label="Find a team" /></label>
-          <select aria-label="League" value={league} onChange={event => { setLeague(event.target.value); setPage(0); }}><option value="">All leagues</option>{leagues.map((item, index) => <option key={item.slug} value={index}>{item.name}</option>)}</select>
+          <select aria-label="League" value={league} onChange={event => { setLeague(event.target.value); setPage(0); }}><option value="">All leagues</option>{leagues.map((item, index) =>
+            (index < activeCompetitionCount || visibleLeagues.has(index)) && <option key={item.slug} value={index}>{item.name}</option>)}</select>
           <select aria-label="Kickoff date (UTC)" value={day} onChange={event => { setDay(event.target.value); setPage(0); }}><option value="">All dates</option>
             {days.map(date => <option key={date} value={date}>{boardDate.format(new Date(date))}</option>)}
           </select>

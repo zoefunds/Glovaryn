@@ -22,8 +22,12 @@
     }
   },
   "crons": [
+    { "path": "/api/import-fixtures?group=c", "schedule": "0 0 * * *" },
     { "path": "/api/import-fixtures?group=a", "schedule": "0 1 * * *" },
+    { "path": "/api/import-fixtures?group=d", "schedule": "0 2 * * *" },
     { "path": "/api/import-fixtures?group=b", "schedule": "0 3 * * *" },
-    { "path": "/api/import-fixtures?group=settlement", "schedule": "0 5 * * *" }
+    { "path": "/api/import-fixtures?group=e", "schedule": "0 4 * * *" },
+    { "path": "/api/import-fixtures?group=settlement", "schedule": "0 5 * * *" },
+    { "path": "/api/import-fixtures?group=f", "schedule": "0 6 * * *" }
   ]
 }

@@ -81,7 +81,9 @@ export async function processSettlement(id, job) {
   const delay = scoreCheckInterval(elapsed);
   const args = fixtureArgs(contract.address, id, fixture);
   let { hash, address } = job;
-  if (!hash && !await confirmedFootballResult(fixture)) return { delay, hub: contract.address };
+  if (!hash && !await confirmedFootballResult(fixture, fetch, { includeExtraTime: resolverDeployment.regulationPeriods === true })) {
+    return { delay, hub: contract.address };
+  }
   if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Studio operator is missing.');
   const client = await studio(process.env.STUDIO_OPERATOR_KEY);
   if (!hash) {

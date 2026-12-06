@@ -915,6 +915,19 @@ export const SportsHubAbi = [
   },
   {
     "type": "function",
+    "name": "COMPETITION_COUNT",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint8",
+        "internalType": "uint8"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "EARLIEST_RESULT",
     "inputs": [],
     "outputs": [

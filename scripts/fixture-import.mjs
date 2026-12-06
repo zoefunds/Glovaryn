@@ -3,6 +3,7 @@ import { privateKeyToAccount } from 'viem/accounts';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
+import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 import { readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, transport } from './litvm.mjs';
 import { pricingContract, publishFixturePrices, sendFixtureTransaction } from './fixture-pricing.mjs';
@@ -26,10 +27,16 @@ function extractFixture(league, event) {
   if (!/^\d{1,9}$/.test(home.id) || !/^\d{1,9}$/.test(away.id) || home.id === away.id) return null;
   const names = [home, away].map(team => (team.shortDisplayName ?? team.displayName ?? '').trim());
   if (names.some(name => !name || new TextEncoder().encode(name).length > 64)) return null;
-  return { league, eventId: BigInt(event.id), kickoff: BigInt(kickoff), homeId: Number(home.id), awayId: Number(away.id), names, offers: readListedOdds(match.odds) };
+  const offers = readListedOdds(match.odds, { requireThreeWay: Boolean(leagues[league].tournament) });
+  return { league, eventId: BigInt(event.id), kickoff: BigInt(kickoff), homeId: Number(home.id), awayId: Number(away.id), names, offers };
 }
 
 export async function importFixtures({ privateKey, group = 'all', dryRun = false, max = 60, deadline = Date.now() + 270_000, onFixture }) {
+  const supported = leagues.slice(0, dryRun ? leagues.length : activeCompetitionCount)
+    .map((league, id) => ({ ...league, id })).filter(league => group === 'all' || league.group === group);
+  const errors = [];
+  const report = { discovered: 0, published: 0, pricesUpdated: 0, unpriced: 0, completed: 0, checked: 0, deferred: 0, errors };
+  if (!supported.length) return report;
   const chainId = await publicClient.getChainId();
   if (chainId !== chain.id || sports.chainId !== chain.id) throw new Error('Expected LiteForge chain 4441.');
   let wallet;
@@ -45,11 +52,10 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
   const end = start + 172800n;
   // A fixture within the UTC window can appear on an adjacent local-date scoreboard.
   const days = [start - 86400n, start, start + 86400n, end, end + 86400n].map(utcDay);
-  const supported = leagues.map((league, id) => ({ ...league, id })).filter(league => group === 'all' || (group === 'a' ? league.id < 5 : league.id >= 5));
   const found = new Map();
-  const errors = [];
-  for (const day of days) {
-    const results = await Promise.allSettled(supported.map(async ({ id, slug }) => {
+  const jobs = days.flatMap(day => supported.map(league => ({ day, ...league })));
+  for (let offset = 0; offset < jobs.length; offset += 4) {
+    const results = await Promise.allSettled(jobs.slice(offset, offset + 4).map(async ({ id, slug, day }) => {
       const response = await fetch(`${espn}${slug}/scoreboard?dates=${day}`, { headers, signal: AbortSignal.timeout(8500) });
       if (!response.ok) throw new Error(`${slug} ${day}: HTTP ${response.status}`);
       const data = await response.json();
@@ -65,7 +71,7 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
     for (const result of results) if (result.status === 'rejected') errors.push(String(result.reason));
   }
   const fixtures = [...found.entries()].sort((a, b) => a[1].kickoff < b[1].kickoff ? -1 : a[1].kickoff > b[1].kickoff ? 1 : 0);
-  const report = { discovered: fixtures.length, published: 0, pricesUpdated: 0, unpriced: 0, completed: 0, checked: 0, deferred: 0, errors };
+  report.discovered = fixtures.length;
   if (dryRun) return { ...report, fixtures: fixtures.slice(0, max).map(([, f]) => ({
     ...f, eventId: String(f.eventId), kickoff: new Date(Number(f.kickoff) * 1000).toISOString(),
   })) };

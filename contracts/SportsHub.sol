@@ -24,6 +24,7 @@ contract SportsHub is PoolLedger {
 
     uint256 public constant EARLIEST_RESULT = 90 minutes;
     uint64 public constant KICKOFF_BUFFER = 5 minutes;
+    uint8 public constant COMPETITION_COUNT = 40;
     address public immutable fixtureRegistrar;
     uint256 public fixtureCount;
     mapping(uint256 => Fixture) private fixtures;
@@ -45,7 +46,7 @@ contract SportsHub is PoolLedger {
 
     function registerFixture(uint8 league, uint64 eventId, uint64 kickoff, uint32 homeId, uint32 awayId, string calldata home, string calldata away) external returns (uint256 id) {
         if (msg.sender != fixtureRegistrar) revert Unauthorized();
-        if (league > 9 || eventId == 0 || homeId == 0 || awayId == 0 || homeId == awayId) revert InvalidFixture();
+        if (league >= COMPETITION_COUNT || eventId == 0 || homeId == 0 || awayId == 0 || homeId == awayId) revert InvalidFixture();
         if (kickoff < block.timestamp + 10 minutes + KICKOFF_BUFFER || kickoff > block.timestamp + 30 days) revert InvalidRules();
         if (bytes(home).length == 0 || bytes(home).length > 64 || bytes(away).length == 0 || bytes(away).length > 64) revert InvalidFixture();
         bytes32 key = keccak256(abi.encode(league, eventId));

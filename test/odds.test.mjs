@@ -32,6 +32,11 @@ test('does not publish odds from incomplete or inconsistent sources', () => {
   delete incomplete.moneyline.draw;
   incomplete.total.under.close.line = 'u3.5';
   assert.deepEqual(readListedOdds([incomplete]), []);
+  const twoWay = structuredClone(raw);
+  delete twoWay.moneyline.draw;
+  assert.ok(readListedOdds([twoWay]).length > 0);
+  assert.deepEqual(readListedOdds([twoWay], { requireThreeWay: true }), []);
+  assert.ok(readListedOdds([twoWay, raw], { requireThreeWay: true }).some(offer => offer.selection === 101));
   for (const input of [undefined, 'OFF', '2.5', '-20', '+20000']) assert.equal(decimalPrice(input), 0);
   assert.equal(decimalPrice('EVEN'), 2_000_000);
 });
@@ -174,6 +179,31 @@ test('the full-time worker waits for a matching regulation score on both feed vi
   assert.equal(scoreCheckInterval(100 * 60), 30);
   assert.equal(scoreCheckInterval(125 * 60), 60);
   assert.equal(scoreCheckInterval(4 * 3600), 900);
+});
+
+test('cup results corroborate the official final and grade the first two periods', async () => {
+  const { summary, board } = inPlaySource();
+  const fixture = { ...inPlayFixture, league: 10 };
+  summary.header.league = { slug: 'uefa.champions', isTournament: true };
+  board.leagues[0].slug = 'uefa.champions';
+  const first = summary.header.competitions[0];
+  const second = board.events[0].competitions[0];
+  first.status.type = { name: 'STATUS_FINAL_AET', state: 'post', completed: true };
+  second.status.type = structuredClone(first.status.type);
+  first.competitors[0].score = second.competitors[0].score = '4';
+  first.competitors[1].score = second.competitors[1].score = '3';
+  first.competitors[0].linescores = [2, 1, 1, 0].map(goal => ({ displayValue: String(goal) }));
+  first.competitors[1].linescores = [0, 3, 0, 0].map(goal => ({ displayValue: String(goal) }));
+  const fetchFeed = async url => Response.json(url.includes('/summary?') ? summary : board);
+  assert.deepEqual(await confirmedFootballResult(fixture, fetchFeed), {
+    kickoff: Number(fixture.kickoff), kind: 'full-time', home: 3, away: 3,
+  });
+  assert.equal(await confirmedFootballResult(fixture, fetchFeed, { includeExtraTime: false }), null);
+  second.competitors[0].score = '3';
+  assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
+  second.competitors[0].score = '4';
+  first.competitors[0].linescores[2].displayValue = '0';
+  assert.equal(await confirmedFootballResult(fixture, fetchFeed), null);
 });
 
 test('in-play prices use corroborated goals and a regulation clock', () => {

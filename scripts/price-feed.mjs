@@ -137,7 +137,7 @@ export function addModeledMarkets(listedOffers, model) {
   return [...offers].sort(([first], [next]) => first - next).map(([selection, price]) => ({ selection, price }));
 }
 
-export function readListedOdds(items, { currentOnly = false } = {}) {
+export function readListedOdds(items, { currentOnly = false, requireThreeWay = false } = {}) {
   if (!Array.isArray(items)) return [];
   const latest = side => side?.close ?? (currentOnly ? undefined : side?.open);
   const moneylinePrice = side => decimalPrice(side?.close?.odds ?? (currentOnly ? undefined : side?.open?.odds));
@@ -147,6 +147,7 @@ export function readListedOdds(items, { currentOnly = false } = {}) {
     const home = moneylinePrice(odds.moneyline?.home);
     const draw = moneylinePrice(odds.moneyline?.draw) || moneylinePrice(odds.drawOdds);
     const away = moneylinePrice(odds.moneyline?.away);
+    if (requireThreeWay && !(home && draw && away)) continue;
     if (home && draw && away) {
       offered.set(100, home);
       offered.set(101, draw);

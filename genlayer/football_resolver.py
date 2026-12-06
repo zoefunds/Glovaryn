@@ -6,10 +6,24 @@ from datetime import datetime, timezone
 from genlayer import *
 
 
-LEAGUES = ("eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "eng.2", "ned.1", "por.1", "usa.1", "bra.1")
+LEAGUES = (
+    "eng.1", "esp.1", "ger.1", "ita.1", "fra.1", "eng.2", "ned.1", "por.1", "usa.1", "bra.1",
+    "uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.fa", "eng.league_cup", "ger.dfb_pokal",
+    "esp.copa_del_rey", "ita.coppa_italia", "sco.1", "ger.2", "esp.2", "ita.2", "fra.2", "ned.2",
+    "mex.1", "arg.1", "tur.1", "bel.1", "aus.1", "eng.w.1", "usa.nwsl", "fifa.world", "uefa.euro",
+    "conmebol.libertadores", "rsa.1", "nga.1", "caf.nations", "caf.champions", "ksa.1", "uefa.nations",
+)
+TOURNAMENTS = (
+    "uefa.champions", "uefa.europa", "uefa.europa.conf", "eng.fa", "eng.league_cup", "ger.dfb_pokal",
+    "esp.copa_del_rey", "ita.coppa_italia", "fifa.world", "uefa.euro", "conmebol.libertadores",
+    "caf.nations", "caf.champions", "uefa.nations",
+)
 ENDPOINT = "https://site.api.espn.com/apis/site/v2/sports/soccer/"
 HEADERS = {"Accept": "application/json", "User-Agent": "curl/8.5.0 (Z-Market validator)"}
 VOID_STATUSES = ("STATUS_POSTPONED", "STATUS_CANCELED", "STATUS_CANCELLED", "STATUS_ABANDONED")
+REGULATION = "STATUS_FULL_TIME"
+EXTRA_TIME = "STATUS_FINAL_AET"
+PENALTIES = "STATUS_FINAL_PEN"
 
 
 def number(value: object, limit: int) -> int:
@@ -17,6 +31,12 @@ def number(value: object, limit: int) -> int:
     if not re.fullmatch(r"[0-9]{1,20}", text) or int(text) > limit:
         raise ValueError("Invalid integer in evidence")
     return int(text)
+
+
+def score_number(value: object) -> int:
+    if isinstance(value, float) and value.is_integer():
+        value = int(value)
+    return number(value, 99)
 
 
 def match_competition(data: dict, event: int) -> dict:
@@ -43,7 +63,7 @@ def scoreboard_event(board: dict, slug: str, event: int) -> dict | None:
     return match_competition(matches[0], event) if matches else None
 
 
-def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
+def read_match(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
     dt = datetime.fromisoformat(comp["date"].replace("Z", "+00:00"))
     if dt.tzinfo is None:
         raise ValueError("Missing UTC offset")
@@ -58,12 +78,44 @@ def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
     state = comp["status"]["type"]
     label = state["name"]
     if label in VOID_STATUSES or observed_kickoff != kickoff:
-        return observed_kickoff, 2, 0, 0
-    if label != "STATUS_FULL_TIME" or state["state"] != "post" or state["completed"] is not True:
-        return observed_kickoff, 0, 0, 0
-    if home.get("shootoutScore") is not None or away.get("shootoutScore") is not None:
-        return observed_kickoff, 0, 0, 0
-    return observed_kickoff, 1, number(home["score"], 99), number(away["score"], 99)
+        return (observed_kickoff, "VOID", 0, 0, None, None), home, away
+    if label not in (REGULATION, EXTRA_TIME, PENALTIES) or state["state"] != "post" or state["completed"] is not True:
+        return (observed_kickoff, "PENDING", 0, 0, None, None), home, away
+    home_pens, away_pens = home.get("shootoutScore"), away.get("shootoutScore")
+    if label == PENALTIES:
+        home_pens, away_pens = score_number(home_pens), score_number(away_pens)
+        if home_pens == away_pens:
+            raise ValueError("Incomplete shootout")
+    elif home_pens is not None or away_pens is not None:
+        return (observed_kickoff, "PENDING", 0, 0, None, None), home, away
+    signature = (observed_kickoff, label, score_number(home["score"]), score_number(away["score"]), home_pens, away_pens)
+    return signature, home, away
+
+
+def regulation_goals(team: dict, final: int, phase: str, shootout: int | None) -> int:
+    if phase == REGULATION:
+        return final
+    periods = team.get("linescores")
+    expected = (4,) if phase == EXTRA_TIME else (3, 5)
+    if not isinstance(periods, list) or len(periods) not in expected:
+        raise ValueError("Regulation periods unavailable")
+    goals = [score_number(period["displayValue"]) for period in periods]
+    if phase == PENALTIES and goals.pop() != shootout:
+        raise ValueError("Shootout count does not match the reported total")
+    if sum(goals) != final:
+        raise ValueError("Period counts do not match the reported total")
+    return goals[0] + goals[1]
+
+
+def normalize(comp: dict, kickoff: int, home_id: int, away_id: int) -> tuple:
+    signature, home, away = read_match(comp, kickoff, home_id, away_id)
+    observed, phase, home_final, away_final, home_pens, away_pens = signature
+    if phase == "VOID":
+        return observed, 2, 0, 0
+    if phase == "PENDING":
+        return observed, 0, 0, 0
+    return (observed, 1, regulation_goals(home, home_final, phase, home_pens),
+            regulation_goals(away, away_final, phase, away_pens))
 
 
 def outcomes(legs: list, home: int, away: int) -> bool:
@@ -104,6 +156,10 @@ class FootballResolver(gl.Contract):
         pass
 
     @gl.public.view
+    def competition_count(self) -> u8:
+        return u8(len(LEAGUES))
+
+    @gl.public.view
     def score(self, hub: str, fixture_id: u256, league: u8, event: u64, kickoff: u64, home_id: u32, away_id: u32) -> str:
         return self.scores.get(fixture_key(hub, fixture_id, league, event, kickoff, home_id, away_id), "")
 
@@ -137,12 +193,14 @@ class FootballResolver(gl.Contract):
                 if summary.status != 200 or not summary.body or len(summary.body) > 2_000_000:
                     return ""
                 header = json.loads(summary.body)["header"]
-                if header["league"]["slug"] != slug or header["league"]["isTournament"] is not False:
+                if header["league"]["slug"] != slug or header["league"]["isTournament"] is not (slug in TOURNAMENTS):
                     return ""
-                initial = normalize(match_competition(header, event), kickoff, home_id, away_id)
+                match = match_competition(header, event)
+                initial = normalize(match, kickoff, home_id, away_id)
                 observed_kickoff, status, home, away = initial
                 if status == 0:
                     return ""
+                signature, _, _ = read_match(match, kickoff, home_id, away_id)
                 for date in scoreboard_dates(observed_kickoff):
                     scoreboard = gl.nondet.web.get(f"{ENDPOINT}{slug}/scoreboard?dates={date}", headers=HEADERS)
                     if scoreboard.status != 200 or not scoreboard.body or len(scoreboard.body) > 2_000_000:
@@ -150,7 +208,7 @@ class FootballResolver(gl.Contract):
                     comp = scoreboard_event(json.loads(scoreboard.body), slug, event)
                     if comp is None:
                         continue
-                    if normalize(comp, kickoff, home_id, away_id) != initial:
+                    if read_match(comp, kickoff, home_id, away_id)[0] != signature:
                         return ""
                     return f"{observed_kickoff}|{status}|{home}|{away}"
                 return ""

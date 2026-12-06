@@ -14,6 +14,12 @@ The product follows the fixture discovery, staking, evidence review, wallet stat
 
 Each Vercel deployment publishes its own worker ID in the production build. Before a queued job calls a feed, LitVM or Studio Next, it checks the ID served by the canonical Z-Market URL. A replaced worker sends its job to the current deployment. The receiving queue deduplicates the fixture or time slot, and a pending settlement handoff carries its GenLayer transaction hash. The daily recovery job also seeds pending work. Keep Vercel system environment variables enabled so the same worker ID is available at build time and runtime.
 
+## Competition coverage
+
+The catalog keeps the original ten competition IDs and appends new IDs. The fixture importer takes the lower of the deployed registry and resolver competition counts. A separate daily cron handles each group, and each group reads at most four scoreboard requests concurrently. `node scripts/import-fixtures.mjs --dry-run c` previews the planned group without registering fixtures. The public deployment uses ten competitions until the expanded registry, resolver and sportsbook are activated together.
+
+Cup odds require an available three-way result price. For extra time and penalty shootouts, the expanded resolver checks that both feed views agree on the official final and shootout totals. It also reconciles the summary's period scores with the official totals and uses the first two periods for settlement. Missing or inconsistent period data leaves the result pending.
+
 ## Archived pool mechanics
 
 Each selection is a binary pari-mutuel pool. The displayed YES share is the YES staked amount divided by the total zUSDC pool. An empty pool has no implied share. Stakes are escrowed in the hub. There is no house liquidity, resale or guaranteed quote. Winners receive their stake times the pooled total divided by total winning stakes. The final withdrawing winner receives rounding dust, and each wallet may redeem once for each market. Z-Market takes no pool fee. Transactions require testnet zkLTC gas on LitVM and adjudication uses testnet GEN.
@@ -59,3 +65,5 @@ Set `IN_PLAY_AUDIT=1` to log corroborated observations and modeled offers withou
 Verify both price phases on the staged contract and fund its reserve before setting `VITE_IN_PLAY_SPORTSBOOK`. That config routes new pre-match and in-play selections to one slip and one contract. Older tickets remain available under Earlier tickets in My bets and settle against the shared registry. Pre-match picks already in a saved slip or booking load against the current contract's odds. In-play picks must have a fresh quote.
 
 Run `forge build` and `node --env-file=.env scripts/deploy-in-play.mjs` to stage the in-play contract using the active registry, currency and treasury. Set `DEPLOY_KEY` and `IN_PLAY_PRICE_KEY` in the operator environment. The script records the verified deployment in `deployments/sportsbook-in-play.json`. To check a submission after a timeout, pass its transaction hash to the same command. The staged contract starts with zero zUSDC and no published live odds.
+
+To stage an expanded stack, set `SPORTS_DEPLOYMENT_RECORD` and `STUDIO_DEPLOYMENT_RECORD` to new output paths when deploying the registry and resolver. Then point `SPORTS_DEPLOYMENT_RECORD` at the staged registry record and set `IN_PLAY_DEPLOYMENT_RECORD` to a new output path before deploying the sportsbook. The staged sportsbook uses the same test token and treasury.
