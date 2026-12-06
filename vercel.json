@@ -4,14 +4,10 @@
   "buildCommand": "npm run build && node scripts/write-worker-release.mjs",
   "outputDirectory": "dist",
   "headers": [
-    { "source": "/worker-release.json", "headers": [{ "key": "Cache-Control", "value": "no-store" }] },
-    { "source": "/match-feed/:league([a-z0-9.]{3,32})/:eventId([0-9]{1,20})", "headers": [
-      { "key": "x-vercel-enable-rewrite-caching", "value": "1" },
-      { "key": "CDN-Cache-Control", "value": "max-age=20" }
-    ] }
+    { "source": "/worker-release.json", "headers": [{ "key": "Cache-Control", "value": "no-store" }] }
   ],
   "rewrites": [
-    { "source": "/match-feed/:league([a-z0-9.]{3,32})/:eventId([0-9]{1,20})", "destination": "https://site.api.espn.com/apis/site/v2/sports/soccer/:league/summary?event=:eventId" },
+    { "source": "/match-feed/:league([a-z0-9.]{3,32})/:eventId([0-9]{1,20})", "destination": "/api/match-feed?league=:league&event=:eventId" },
     { "source": "/faucet", "destination": "/index.html" },
     { "source": "/portfolio/:path*", "destination": "/index.html" },
     { "source": "/sports/:path*", "destination": "/index.html" },
