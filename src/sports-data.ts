@@ -101,11 +101,13 @@ export const offerGroups = [
 export function legLabel(leg: number, fixture: Pick<Fixture, 'home' | 'away'>) {
   const family = Math.floor(leg / 100);
   const value = leg % 100;
+  if (family === 8) return [`${fixture.home} to lead at half time`, 'Draw at half time', `${fixture.away} to lead at half time`][value];
   if (family === 1) return [`${fixture.home} to win`, 'Draw', `${fixture.away} to win`][value];
   if (family === 3) return value === 0 ? 'Both teams to score' : 'At least one team to stay scoreless';
   if (family === 4) return `Correct score · ${Math.floor(value / 10)}–${value % 10}`;
   if (family === 5) return [`Draw or ${fixture.away}`, `${fixture.home} or ${fixture.away}`, `${fixture.home} or draw`][value];
   const line = value % 10 - .5;
+  if (family === 9) return `${value < 10 ? 'Over' : 'Under'} ${line} first-half goals`;
   const team = family === 6 ? ` · ${fixture.home}` : family === 7 ? ` · ${fixture.away}` : '';
   return `${value < 10 ? 'Over' : 'Under'} ${line} goals${team}`;
 }

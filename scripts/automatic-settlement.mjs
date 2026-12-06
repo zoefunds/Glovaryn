@@ -1,11 +1,14 @@
 import { isSuccessful } from 'genlayer-js';
 import { TransactionHashVariant } from 'genlayer-js/types';
-import { isAddressEqual } from 'viem';
+import { isAddressEqual, parseAbi, zeroHash } from 'viem';
 import fixtureDeployment from '../deployments/sports.json' with { type: 'json' };
 import resolverDeployment from '../deployments/football-studio.json' with { type: 'json' };
+import halfTimeDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
+import halfTimeResultsDeployment from '../deployments/half-time-results.json' with { type: 'json' };
 import abi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
-import { fixtureArgs, matchesResolution, submitResolution, submitVoidObservation, verifiedScore } from './settlement-core.mjs';
+import { halfTimeMethod, verifiedHalfTimeScore } from './football-half-time.mjs';
+import { fixtureArgs, matchesResolution, submitFixtureCall, submitResolution, submitVoidObservation, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 import { footballResultHint } from './final-score-feed.mjs';
 
@@ -17,6 +20,10 @@ export const hub = { address: fixtureDeployment.market.address, abi };
 export const activeResolver = resolverDeployment.resolver.address;
 const terminalStatuses = new Set(['FINALIZED', 'CANCELED', 'CANCELLED']);
 const validHash = /^0x[a-f0-9]{64}$/i;
+const halfTimeResults = { address: halfTimeResultsDeployment.address, abi: parseAbi([
+  'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
+  'function certify(uint256 id, bytes32 rules, uint8 homeHalf, uint8 awayHalf, uint8 homeFinal, uint8 awayFinal, bytes32 resolutionTx)',
+]) };
 
 export function scoreCheckInterval(elapsed) {
   if (elapsed < 100 * 60) return 60;
@@ -41,9 +48,9 @@ async function discoverResolution(client, address, args, method = 'resolve', pen
     matchesResolution(tx.data?.calldata, args, method));
 }
 
-async function writeSettlement(contract, functionName, args) {
+async function writeSettlement(contract, functionName, args, authority = contract) {
   const signer = walletFor('SETTLEMENT_KEY');
-  const authorized = await publicClient.readContract({ ...contract, functionName: 'settlementSigner' });
+  const authorized = await publicClient.readContract({ ...authority, functionName: 'settlementSigner' });
   if (!isAddressEqual(signer.account.address, authorized)) throw new Error('Wrong LitVM certification wallet.');
   const { request } = await publicClient.simulateContract({ ...contract, account: signer.account, functionName, args });
   const hash = await signer.writeContract(request);
@@ -137,4 +144,43 @@ export async function processSettlement(id, job) {
     block: String(certification.blockNumber) }));
   await applyFundedLegacyPools(contract, id);
   return { certified: result, hub: contract.address };
+}
+
+export async function processHalfTimeSettlement(id, job) {
+  if (job.hub?.toLowerCase() !== hub.address.toLowerCase()) return;
+  if (!isAddressEqual(halfTimeResultsDeployment.registry, hub.address) || await publicClient.getChainId() !== chain.id ||
+      halfTimeResultsDeployment.chainId !== chain.id || halfTimeDeployment.chainId !== 61997) throw new Error('Wrong half-time settlement network.');
+  const [block, fixture] = await Promise.all([publicClient.getBlock(), publicClient.readContract({ ...hub, functionName: 'fixture', args: [id] })]);
+  const state = { hub: hub.address };
+  const elapsed = Number(block.timestamp - fixture.kickoff);
+  if (elapsed >= settlementWindow || fixture.result === 2) return;
+  if (fixture.result !== 1) return { ...state, delay: Math.max(60, scoreCheckInterval(elapsed)) };
+
+  const [recorded] = await publicClient.readContract({ ...halfTimeResults, functionName: 'scores', args: [id] });
+  if (recorded !== zeroHash) return { ...state, certified: 1 };
+  const resolver = halfTimeDeployment.resolver.address;
+  const args = fixtureArgs(hub.address, id, fixture);
+  let { hash, address } = job;
+  if (hash && (!validHash.test(hash) || address !== resolver)) throw new Error('Invalid Studio half-time job identity.');
+  if (!process.env.STUDIO_OPERATOR_KEY) throw new Error('Studio operator is missing.');
+  const client = await studio(process.env.STUDIO_OPERATOR_KEY);
+  if (!hash) {
+    hash = (await discoverResolution(client, resolver, args, halfTimeMethod))?.hash;
+    if (!hash) {
+      hash = await submitFixtureCall(client, resolver, args, halfTimeMethod);
+      console.log('Studio half-time resolution submitted', String(id), hash);
+      return { ...state, delay: 60, address: resolver, hash };
+    }
+  }
+  const receipt = await client.getTransaction({ hash });
+  if (!terminalStatuses.has(receipt.statusName)) return { ...state, delay: 60, address: resolver, hash };
+  if (receipt.statusName !== 'FINALIZED' || !isSuccessful(receipt)) return { ...state, delay: 1800 };
+  const { halfTime, regulation } = await verifiedHalfTimeScore(client, resolver, args, receipt);
+  if (regulation[0] !== fixture.homeGoals || regulation[1] !== fixture.awayGoals) {
+    throw new Error('Half-time evidence disagrees with the certified regulation result.');
+  }
+  const rules = await publicClient.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
+  const certification = await writeSettlement(halfTimeResults, 'certify', [id, rules, ...halfTime, ...regulation, hash], hub);
+  console.log('Confirmed LitVM half-time certification', String(id), hash, certification.transactionHash);
+  return { ...state, certified: 1 };
 }

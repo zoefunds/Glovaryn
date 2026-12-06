@@ -2,9 +2,9 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import { abi } from 'genlayer-js';
 import { NonceTooLowError } from 'viem';
-import { addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
+import { addFirstHalfMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
@@ -99,13 +99,43 @@ test('pre-match checks require the registered game and a current full-time resul
     }] },
     pickcenter: [structuredClone(raw)],
   };
-  assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: readListedOdds([raw]), suspend: false });
+  assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: readListedOdds([raw]), suspend: false, firstHalfCoverage: false });
+  summary.header.competitions[0].commentaryAvailable = true;
+  summary.header.competitions[0].playByPlaySource = 'full';
+  assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: readListedOdds([raw]), suspend: false, firstHalfCoverage: true });
   assert.equal(summaryPriceUpdate(summary, { ...fixture, homeId: 99 }), null);
   summary.pickcenter[0].moneyline.home = { open: { odds: '+135' } };
   assert.equal(summaryPriceUpdate(summary, fixture), null);
   summary.header.competitions[0].status.type = { name: 'STATUS_FIRST_HALF', state: 'in' };
   assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: [], suspend: true });
   assert.deepEqual(summaryPriceUpdate({ ...summary, pickcenter: [] }, fixture), { offers: [], suspend: true });
+});
+
+test('first-half markets include result and goal lines within the publication limit', () => {
+  const listed = readListedOdds([raw]);
+  const base = addModeledMarkets(listed, { home: 1400, away: 1100 });
+  const published = addFirstHalfMarkets(base, { home: 1400, away: 1100 });
+  assert.ok(published.length <= 64);
+  assert.deepEqual(published.filter(offer => offer.selection < 400), base.filter(offer => offer.selection < 400));
+  assert.ok([800, 801, 802, 901, 911].every(selection => published.some(offer => offer.selection === selection)));
+  assert.equal(new Set(published.map(offer => offer.selection)).size, published.length);
+});
+
+test('first-half settlement has a distinct queue identity and survives worker handoff', async () => {
+  const messages = [];
+  const destination = { send: async (...args) => { messages.push(args); } };
+  const kickoff = BigInt(Math.floor(Date.now() / 1000) + 3600);
+  await scheduleFirstHalf('23', kickoff, destination);
+  const [topic, job, settings] = messages[0];
+  assert.equal(topic, settlementTopic);
+  assert.deepEqual(job, { id: '23', hub: hub.address, firstHalf: true, step: 0 });
+  assert.equal(settings.idempotencyKey, `fixture-${hub.address}-23-half-time`);
+  assert.ok(settings.delaySeconds >= 8999 && settings.delaySeconds <= 9000);
+  const hash = '0x' + 'a'.repeat(64);
+  const address = '0x' + 'b'.repeat(40);
+  await handOffSettlement({ ...job, step: 2, hash, address }, destination);
+  assert.deepEqual(messages[1][1], { ...job, hash, address });
+  assert.equal(messages[1][2].idempotencyKey, settings.idempotencyKey);
 });
 
 test('price checkpoints queue at one hour and fifteen minutes and expire at the betting cutoff', () => {

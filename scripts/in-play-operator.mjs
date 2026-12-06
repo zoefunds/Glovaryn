@@ -1,5 +1,6 @@
 import { isAddress, isAddressEqual, parseAbi } from 'viem';
 import prematch from '../deployments/sportsbook.json' with { type: 'json' };
+import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { publicClient, walletFor } from './litvm.mjs';
 
@@ -30,5 +31,5 @@ export async function liveOperator() {
       !isAddressEqual(registry, prematch.registry) || !isAddressEqual(token, prematch.currency)) {
     throw new Error('The in-play sportsbook must use the active fixture registry, zUSDC and its dedicated publisher.');
   }
-  return { contract, wallet };
+  return { contract, wallet, periods: isAddressEqual(address, periodBook.address) };
 }

@@ -5,7 +5,7 @@ import leagues from '../shared/leagues.json' with { type: 'json' };
 import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
-import { addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
+import { addFirstHalfMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { liveOperator } from './in-play-operator.mjs';
 
@@ -54,16 +54,19 @@ export async function publishFixturePrices(wallet, id, offers, suspend = false) 
   return suspend ? 'suspended' : 'updated';
 }
 
-export async function syncPrematchPrices(id, { contract, wallet, client = publicClient, source = pricingContract }) {
+export async function syncPrematchPrices(id, { contract, wallet, client = publicClient, source = pricingContract, periods = false }, firstHalfCoverage, queueFirstHalf) {
   const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
   const read = (target, functionName) => client.readContract({ ...target, functionName, args: [id], blockNumber });
   const [offers, model, current, currentModel] = await Promise.all([
     read(source, 'offersFor'), read(source, 'goalModel'), read(contract, 'offersFor'), read(contract, 'goalModel'),
   ]);
-  if (sameOffers(offers, current) && model.home === currentModel.home && model.away === currentModel.away) return 'unchanged';
-  if (model.home) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, offers, model], client);
-  else await sendFixtureTransaction(wallet, contract, 'publishPrices', [id, offers], client);
-  return offers.length ? 'updated' : 'suspended';
+  const useFirstHalf = periods && offers.length && model.home && (firstHalfCoverage ?? current.some(offer => offer.selection >= 800));
+  const selected = useFirstHalf ? addFirstHalfMarkets(offers, model) : offers;
+  if (queueFirstHalf && useFirstHalf && selected.some(offer => offer.selection >= 800)) await queueFirstHalf();
+  if (sameOffers(selected, current) && model.home === currentModel.home && model.away === currentModel.away) return 'unchanged';
+  if (model.home) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, selected, model], client);
+  else await sendFixtureTransaction(wallet, contract, 'publishPrices', [id, selected], client);
+  return selected.length ? 'updated' : 'suspended';
 }
 
 export function summaryPriceUpdate(data, fixture) {
@@ -84,12 +87,12 @@ export function summaryPriceUpdate(data, fixture) {
   if (status.name !== 'STATUS_SCHEDULED' || status.state !== 'pre' || !Array.isArray(data.pickcenter)) return null;
   for (const provider of data.pickcenter) {
     const offers = readListedOdds([provider], { currentOnly: true, requireThreeWay: true });
-    if (fullTimeResult(offers)) return { offers, suspend: false };
+    if (fullTimeResult(offers)) return { offers, suspend: false, firstHalfCoverage: match.commentaryAvailable === true && match.playByPlaySource === 'full' };
   }
   return null;
 }
 
-export async function refreshFixturePrices(id) {
+export async function refreshFixturePrices(id, scheduleFirstHalf) {
   const [fixture, block, chainId] = await Promise.all([
     publicClient.readContract({ ...hub, functionName: 'fixture', args: [id] }),
     publicClient.getBlock(), publicClient.getChainId(),
@@ -114,7 +117,10 @@ export async function refreshFixturePrices(id) {
     result = await publishFixturePrices(wallet, id, update.offers, update.suspend);
   }
   const operator = await liveOperator();
-  if (operator) console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator));
+  if (operator) {
+    const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff));
+    console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator, update?.firstHalfCoverage, queueFirstHalf));
+  }
   if (feedError) throw feedError;
   return result;
 }

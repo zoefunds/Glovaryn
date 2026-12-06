@@ -1,7 +1,8 @@
-import { decodeFunctionData, isAddress, isAddressEqual, parseAbi, parseAbiItem, type Address } from 'viem';
+import { decodeFunctionData, isAddress, isAddressEqual, parseAbi, parseAbiItem, zeroHash, type Address } from 'viem';
 import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
+import periodDeployment from '../deployments/sportsbook-period.json';
 import winClaimsDeployment from '../deployments/win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { rpcClient } from './network';
@@ -14,6 +15,20 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
+const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
+  (inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, periodDeployment.address as Address) ? periodDeployment.halfTimeResults : undefined);
+if (halfTimeAddress && !isAddress(halfTimeAddress)) throw new Error('Invalid half-time results address.');
+const halfTimeResults = halfTimeAddress ? { address: halfTimeAddress as Address, abi: parseAbi([
+  'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
+]) } as const : undefined;
+export const firstHalfMarketsAvailable = Boolean(halfTimeResults);
+
+export async function readHalfTimeResult(id: bigint) {
+  if (!halfTimeResults) return;
+  const [transaction, home, away] = await rpcClient.readContract({ ...halfTimeResults, functionName: 'scores', args: [id] });
+  if (transaction !== zeroHash) return { transaction, home, away };
+}
+
 const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK;
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
@@ -96,7 +111,7 @@ export function selectionKey(selection: PickId) {
 
 export function selectionMarket(selection: PickId) {
   const family = Math.floor(selection.selection / 100);
-  const group = family === 2 || family === 6 || family === 7 ? family * 100 + selection.selection % 10 : family * 100;
+  const group = [2, 6, 7, 9].includes(family) ? family * 100 + selection.selection % 10 : family * 100;
   return `${selection.fixtureId}/${group}`;
 }
 
@@ -124,11 +139,22 @@ function winsAtScore(code: number, home: number, away: number) {
 
 export function findScoreConflict(picks: readonly Selection[]) {
   function canWinTogether(group: readonly Selection[]) {
+    const fullTime = group.filter(pick => pick.selection < 800);
+    const firstHalf = group.filter(pick => pick.selection >= 800);
+    const halfScores: [number, number][] = [];
+    if (firstHalf.length) {
+      for (let home = 0; home <= 8; home++) {
+        for (let away = 0; away <= 8; away++) {
+          if (firstHalf.every(pick => winsAtScore(pick.selection - 700, home, away))) halfScores.push([home, away]);
+        }
+      }
+    }
     // Seven exceeds every fixed score and goal line in FootballRules. Eight also
     // allows a winning margin when both sides exceed those thresholds.
     for (let home = 0; home <= 8; home++) {
       for (let away = 0; away <= 8; away++) {
-        if (group.every(pick => winsAtScore(pick.selection, home, away))) return true;
+        if (fullTime.every(pick => winsAtScore(pick.selection, home, away)) &&
+            (!firstHalf.length || halfScores.some(([firstHome, firstAway]) => firstHome <= home && firstAway <= away))) return true;
       }
     }
     return false;
@@ -329,8 +355,8 @@ export type PriceCursor = { block: bigint; logIndex?: number };
 
 export async function readPriceHistory(id: bigint, kind: BookKind, before?: PriceCursor) {
   const book = await currentFixtureBook(kind);
-  const record = kind === 'live' ? liveDeployment : deployment;
-  const first = isAddressEqual(book.address, record.address as Address) ? BigInt(record.block) : 0n;
+  const record = [deployment, liveDeployment, periodDeployment].find(candidate => isAddressEqual(book.address, candidate.address as Address));
+  const first = record ? BigInt(record.block) : 0n;
   const end = before?.block ?? await rpcClient.getBlockNumber();
   const start = end - first >= priceHistoryWindow ? end - priceHistoryWindow + 1n : first;
   const ranges = [];

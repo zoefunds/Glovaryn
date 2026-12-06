@@ -2,6 +2,7 @@ import { isAddressEqual, parseAbi, parseEventLogs } from 'viem';
 import deployed from '../deployments/loss-settlement.json' with { type: 'json' };
 import current from '../deployments/sportsbook.json' with { type: 'json' };
 import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
+import period from '../deployments/sportsbook-period.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 
 const bookAbi = parseAbi([
@@ -14,7 +15,7 @@ const releaseContract = { address: deployed.address, abi: parseAbi([
   'function release(address sportsbook,uint256[] ids)',
 ]) };
 const pageSize = 8n;
-export const reserveBooks = [current, live];
+export const reserveBooks = [current, live, period];
 
 export async function releaseLosses({ address, through }, client = publicClient, signer) {
   if (deployed.chainId !== chain.id || await client.getChainId() !== chain.id) throw new Error('Wrong LitVM reserve network.');

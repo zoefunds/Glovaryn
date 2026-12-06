@@ -14,7 +14,7 @@ export const pricingTopic = 'glovaryn-fresh-fixture-prices';
 export const reserveTopic = 'glovaryn-fresh-reserve-sweep';
 export const highlightsTopic = 'glovaryn-fresh-match-highlights';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
-const settlementKey = (id, hub) => `fixture-${hub}-${id}-settlement`;
+export const settlementKey = (id, hub, firstHalf = false) => `fixture-${hub}-${id}-${firstHalf ? 'half-time' : 'settlement'}`;
 const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
 
 export async function scheduleHighlights(id, registry, destination = queue) {
@@ -66,8 +66,16 @@ export async function handOffSettlement(job, destination) {
   const registry = hub.address;
   await destination.send(settlementTopic, {
     id: job.id, hub: registry, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
-    ...(job.observation ? { observation: job.observation } : {}),
-  }, { idempotencyKey: settlementKey(job.id, registry), retentionSeconds: settlementWindow });
+    ...(job.observation ? { observation: job.observation } : {}), ...(job.firstHalf ? { firstHalf: true } : {}),
+  }, { idempotencyKey: settlementKey(job.id, registry, job.firstHalf), retentionSeconds: settlementWindow });
+}
+
+export async function scheduleFirstHalf(id, kickoff, destination = queue) {
+  await destination.send(settlementTopic, { id, hub: hub.address, step: 0, firstHalf: true }, {
+    idempotencyKey: settlementKey(id, hub.address, true),
+    delaySeconds: Math.max(0, Number(kickoff) + adjudicationDelay - Math.floor(Date.now() / 1000)),
+    retentionSeconds: settlementWindow,
+  });
 }
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {

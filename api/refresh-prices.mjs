@@ -1,5 +1,5 @@
 import { refreshFixturePrices } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, pricingTopic, queue } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, pricingTopic, queue, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
 export default queue.handleNodeCallback(async (job, metadata) => {
@@ -10,7 +10,7 @@ export default queue.handleNodeCallback(async (job, metadata) => {
   try {
     const destination = await workerDestination();
     if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? queue);
-    console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id)));
+    console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id), scheduleFirstHalf));
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
     throw new Error('Pre-match price check will retry.');

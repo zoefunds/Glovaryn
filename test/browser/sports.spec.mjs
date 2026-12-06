@@ -972,3 +972,79 @@ test('fixtures show the verified crests when ESPN has no image', async ({ page }
     await expect(crest).toHaveCSS('object-fit', 'contain');
   }
 });
+
+test('first-half markets book and settle a mixed-period Multiple through the normal slip', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, registrar, signer, , , , , , publisher, bettor] = await wallet.getAddresses();
+  const results = { address: getContractAddress({ from: owner, nonce: 8n }), abi: artifact('HalfTimeResults').abi };
+  const period = { address: getContractAddress({ from: owner, nonce: 10n }), abi: artifact('PeriodSportsbook').abi };
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const id = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  const before = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
+  async function send(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+  try {
+    await send(hub, registrar, 'registerFixture', [0, 16401n, kickoff, 42, 77, 'Orchard FC', 'Seaside']);
+    await send(book, registrar, 'publishModeledPrices', [id, [{ selection: 100, price: 2e6 }, { selection: 211, price: 7e6 }], { home: 1400, away: 1100 }]);
+    const operator = { contract: period, wallet: createWalletClient({ account: publisher, chain, transport: http() }), client, source: book, periods: true };
+    expect(await syncPrematchPrices(id, operator, false)).toBe('updated');
+    expect((await client.readContract({ ...period, functionName: 'offersFor', args: [id] })).every(offer => offer.selection < 800)).toBe(true);
+    const failedQueue = async () => { throw new Error('First-half queue unavailable'); };
+    await expect(syncPrematchPrices(id, operator, true, failedQueue)).rejects.toThrow('First-half queue unavailable');
+    expect(await client.readContract({ ...period, functionName: 'price', args: [id, 800] })).toBe(0);
+    let scheduled = 0;
+    expect(await syncPrematchPrices(id, operator, true, async () => { ++scheduled; })).toBe('updated');
+    expect(scheduled).toBe(1);
+    expect(await syncPrematchPrices(id, operator)).toBe('unchanged');
+    if (!before) await send(token, bettor, 'claim', []);
+    await send(token, bettor, 'approve', [period.address, 110e6]);
+    await send(period, bettor, 'depositReserve', [100e6]);
+    await connectTestWallet(page, bettor);
+    const staged = 'http://127.0.0.1:15176';
+    await page.goto(`${staged}/sports/${id}`);
+    await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+    const tabs = page.getByRole('group', { name: 'Market type' });
+    await tabs.getByRole('button', { name: 'First half', exact: true }).click();
+    await page.getByRole('button', { name: /^Draw at half time / }).click();
+    await page.getByRole('button', { name: /^Orchard FC to lead at half time / }).click();
+    const slip = page.getByRole('complementary', { name: 'Bet slip' });
+    await expect(slip.getByRole('button', { name: 'Remove Draw at half time' })).toHaveCount(0);
+    await tabs.getByRole('button', { name: 'Popular', exact: true }).click();
+    await page.getByRole('button', { name: /^Under 0.5 goals / }).click();
+    await slip.getByRole('button', { name: 'Multiple', exact: true }).click();
+    await expect(slip).toContainText('These picks can’t all win together.');
+    await slip.getByRole('button', { name: 'Remove Under 0.5 goals' }).click();
+    await page.getByRole('button', { name: /^Orchard FC to win / }).click();
+    await slip.getByRole('button', { name: 'Multiple', exact: true }).click();
+    await slip.getByRole('button', { name: 'Book bet' }).click();
+    await page.goto(await slip.getByLabel('Booking link').inputValue());
+    await expect(page.locator('.booking-pick')).toHaveCount(2);
+    await expect(page.locator('.booking-pick').filter({ hasText: 'Orchard FC to lead at half time' })).toBeVisible();
+    await page.getByRole('button', { name: 'Replace current slip' }).click();
+    await slip.locator('#book-stake').fill('10');
+    await slip.getByRole('button', { name: 'Place bet' }).click();
+    await expect(slip).toContainText('Your bet is booked.');
+
+    const now = await client.getBlock();
+    await client.request({ method: 'evm_increaseTime', params: [Number(kickoff + 5400n - now.timestamp)] });
+    await client.request({ method: 'evm_mine', params: [] });
+    const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
+    await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('period browser regulation'))]);
+    expect(await client.readContract({ ...period, functionName: 'currentGrade', args: [1n] })).toEqual([0, 0n]);
+    const halfTimeHash = keccak256(stringToHex('period browser half time'));
+    await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
+    await page.goto(`${staged}/sports/${id}`);
+    const evidence = page.getByRole('region', { name: 'Settlement' }).getByRole('link', { name: '1–0 certified' });
+    await expect(evidence).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
+    await page.goto(`${staged}/portfolio`);
+    await page.getByRole('button', { name: 'Claimable', exact: true }).click();
+    await page.getByRole('button', { name: 'Claim all wins' }).click();
+    await page.getByRole('button', { name: 'Settled', exact: true }).click();
+    await expect(page.locator('.book-history-entry').first()).toContainText('Paid');
+    expect(await client.readContract({ ...period, functionName: 'reserved' })).toBe(0n);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});

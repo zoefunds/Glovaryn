@@ -5,7 +5,7 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { decimalOdds, fixturePrices, inPlaySportsbook, liveFixturePrices, readMarketOffers, selectionKey, type Selection } from './book-data';
+import { decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, type Selection } from './book-data';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
@@ -35,6 +35,7 @@ const inPlayWindow = (fixture: Fixture, now: number) => Boolean(inPlaySportsbook
   now >= Number(fixture.kickoff) && now < Number(fixture.kickoff) + 7200);
 const fixtureTabs = [
   { label: 'Popular', families: [1, 2, 3, 5] },
+  { label: 'First half', families: [8, 9] },
   { label: 'Team goals', families: [6, 7] },
   { label: 'Correct score', families: [4] },
 ];
@@ -181,13 +182,13 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
   (offers.data?.offers ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
-    const line = family === 2 || family === 6 || family === 7 ? offer.selection % 10 - 0.5 : undefined;
+    const line = [2, 6, 7, 9].includes(family) ? offer.selection % 10 - 0.5 : undefined;
     const key = family * 100 + (line === undefined ? 0 : line + 0.5);
     const group = groups.get(key) ?? { family, line, prices: [] };
     group.prices.push(offer);
     groups.set(key, group);
   });
-  const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals' };
+  const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals', 8: 'Half-time result', 9: 'First-half goals' };
   const families = new Set([...groups.values()].map(group => group.family));
   const availableTabs = fixtureTabs.filter(tab => tab.families.some(family => families.has(family)));
   const activeTab = availableTabs.find(tab => tab.label === marketTab) ?? availableTabs[0];
@@ -204,7 +205,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
     <div className={legacy.data ? 'detail-grid has-ticket' : 'fixed-odds-layout'}>
       <div className="detail-main">
         <section className="panel football-markets">
-          <div className="section-heading"><div><div className="section-label">{inPlay ? 'In-play · Full time' : 'Full time'}</div><h2>Betting markets</h2></div>{canBet && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
+          <div className="section-heading"><div><div className="section-label">{inPlay ? 'In-play · Full time' : 'Pre-match'}</div><h2>Betting markets</h2></div>{canBet && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
           {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
           {!earlierEdit && !offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
           {offers.data && inPlay && !canBet && <p className="muted">Trading is paused until fresh in-play odds arrive.</p>}
@@ -241,6 +242,9 @@ function Settlement({ fixture, tracker, session }: {
   const providerFinal = phase === 'post' || phase === 'void';
   const checking = ready && !fixture.result && (providerFinal || !tracker.watching || tracker.delayed && !phase);
   const decision = useQuery(`football-score-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
+  const checkHalfTime = firstHalfMarketsAvailable && fixture.result === 1;
+  const halfTime = useQuery(`half-time-${fixture.id}-${checkHalfTime}`, () => checkHalfTime ? readHalfTimeResult(fixture.id) : Promise.resolve(undefined),
+    session.refresh, checkHalfTime && session.now < Number(fixture.kickoff) + 604800 ? 60000 : 0);
   const awaitingCertification = Boolean(decision.data && !fixture.result);
   const delay = useQuery(`certification-delay-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay() : Promise.resolve(undefined), session.refresh);
   const opens = delay.data === undefined ? undefined : fixture.kickoff + delay.data;
@@ -252,10 +256,12 @@ function Settlement({ fixture, tracker, session }: {
       : phase === 'void' ? 'Checking reported interruption' : phase === 'post' ? 'Checking full-time result'
         : tracker.delayed && !phase ? 'Waiting for match feed' : 'Awaiting full time';
   return <section className="panel evidence-panel" aria-label="Settlement"><div className="section-label"><ShieldCheck size={16} /> Adjudication</div><h2>Settlement</h2>
-    <p>Bets use the full-time score after regulation and stoppage time. GenLayer compares the match summary and league scoreboard. Interruption reports are rechecked before a void is certified. An unresolved match becomes refundable after seven days.</p>
+    <p>Full-time bets use the regulation score including stoppage time. GenLayer compares the match summary and league scoreboard. Interruption reports are rechecked before a void is certified. An unresolved match becomes refundable after seven days.</p>
     <dl className="data-list"><div><dt>Fixture source</dt><dd><a className="text-link" href={sportSourceLink(fixture)} target="_blank" rel="noreferrer">ESPN match record <ExternalLink size={13} /></a></dd></div>
       <div><dt>GenLayer</dt><dd>{decision.error && !fixture.result ? 'Unable to refresh score' : result}</dd></div>
-      <div><dt>LitVM</dt><dd>{litvm}</dd></div></dl>
+      <div><dt>LitVM</dt><dd>{litvm}</dd></div>
+      {halfTime.data && <div><dt>Half-time score</dt><dd><a className="text-link" href={`${studioExplorer}/tx/${halfTime.data.transaction}`} target="_blank" rel="noreferrer">
+        {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}</dl>
     {fixture.result !== 0 && <><p><a className="text-link" href="/portfolio">View payouts in My bets <ArrowRight size={13} /></a></p>
       <a className="text-link" href={`${studioExplorer}/tx/${fixture.resolutionTx}`} target="_blank" rel="noreferrer">View GenLayer transaction <ExternalLink size={13} /></a></>}
   </section>;
