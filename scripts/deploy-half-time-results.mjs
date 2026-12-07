@@ -1,8 +1,8 @@
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
-import registry from '../deployments/sports.json' with { type: 'json' };
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
+const registry = JSON.parse(readFileSync(process.env.SPORTS_DEPLOYMENT_RECORD || new URL('../deployments/sports.json', import.meta.url)));
 const output = process.env.HALF_TIME_DEPLOYMENT_RECORD || new URL('../deployments/half-time-results.json', import.meta.url);
 if (existsSync(output)) throw new Error('HalfTimeResults is already recorded.');
 const [resumeHash, extra] = process.argv.slice(2);

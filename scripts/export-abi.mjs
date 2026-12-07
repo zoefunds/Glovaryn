@@ -12,7 +12,7 @@ const registrarMethods = new Set(['fixtureRegistrar', 'existingFixture', 'fixtur
 const registrarAbi = artifact('SportsHub').abi.filter(item => item.type === 'function' && registrarMethods.has(item.name));
 writeFileSync(new URL('../shared/registrar-abi.json', import.meta.url), JSON.stringify(registrarAbi, null, 2) + '\n');
 
-const priceMethods = new Set(['publisher', 'offersFor', 'publishPrices', 'publishModeledPrices', 'goalModel']);
+const priceMethods = new Set(['sports', 'publisher', 'offersFor', 'publishPrices', 'publishModeledPrices', 'goalModel']);
 const priceAbi = artifact('Sportsbook').abi.filter(item => item.type === 'function' && priceMethods.has(item.name));
 writeFileSync(new URL('../shared/price-abi.json', import.meta.url), JSON.stringify(priceAbi, null, 2) + '\n');
 

@@ -150,5 +150,18 @@
       }
     ],
     "stateMutability": "view"
+  },
+  {
+    "type": "function",
+    "name": "sports",
+    "inputs": [],
+    "outputs": [
+      {
+        "name": "",
+        "type": "address",
+        "internalType": "contract SportsHub"
+      }
+    ],
+    "stateMutability": "view"
   }
 ]

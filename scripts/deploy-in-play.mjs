@@ -25,7 +25,7 @@ if ([prematch.publisher, treasury, wallet.account.address].some(address => isAdd
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }
 const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/both-halves-prices.json', import.meta.url))) : undefined;
-const results = periods ? JSON.parse(readFileSync(new URL('../deployments/half-time-results.json', import.meta.url))) : undefined;
+const results = periods ? JSON.parse(readFileSync(process.env.HALF_TIME_DEPLOYMENT_RECORD || new URL('../deployments/half-time-results.json', import.meta.url))) : undefined;
 if (periods && (publication.chainId !== chain.id || publication.periods !== 2 || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {
   throw new Error('Expected deployed period contracts for this fixture registry.');
 }

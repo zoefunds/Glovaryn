@@ -16,6 +16,10 @@ import periodPrices from '../deployments/period-prices.json' with { type: 'json'
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesPrices from '../deployments/both-halves-prices.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
+import footballRegistry from '../deployments/football-registry.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import footballHalfTime from '../deployments/football-half-time-results.json' with { type: 'json' };
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import resolver from '../deployments/football-studio.json' with { type: 'json' };
 import halfTimeResolver from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
@@ -57,7 +61,8 @@ async function verifyLitVM(name, { address, tx, block, verifiedBuild }, construc
 const litvmChainId = await publicClient.getChainId();
 assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId,
   winClaims.chainId, multiBookWinClaims.chainId, halfTimeResults.chainId, periodPrices.chainId, periodBook.chainId,
-  bothHalvesPrices.chainId, bothHalvesBook.chainId].every(id => id === litvmChainId));
+  bothHalvesPrices.chainId, bothHalvesBook.chainId, footballRegistry.chainId, footballPricing.chainId,
+  footballHalfTime.chainId, footballBook.chainId].every(id => id === litvmChainId));
 assert.ok([registry.currency, sportsbook.currency, live.currency].every(address => isAddressEqual(address, token.address)));
 assert.ok([sportsbook.registry, live.registry].every(address => isAddressEqual(address, registry.market.address)));
 const litvm = [
@@ -94,6 +99,27 @@ litvm.push(await verifyLitVM('PeriodSportsbook', bothHalvesBook,
   [bothHalvesBook.registry, bothHalvesBook.currency, bothHalvesBook.publisher, bothHalvesBook.treasury, bothHalvesBook.halfTimeResults, bothHalvesBook.periodPrices], {
     sports: bothHalvesBook.registry, token: bothHalvesBook.currency, publisher: bothHalvesBook.publisher, treasury: bothHalvesBook.treasury,
     halfTimeResults: bothHalvesBook.halfTimeResults, periodPrices: bothHalvesBook.periodPrices, BRAND: 'Glovaryn', PERIODS: 2,
+  }));
+
+assert.ok([footballPricing.registry, footballHalfTime.registry, footballBook.registry]
+  .every(address => isAddressEqual(address, footballRegistry.market.address)));
+assert.ok([footballRegistry.currency, footballPricing.currency, footballBook.currency]
+  .every(address => isAddressEqual(address, token.address)));
+assert.ok(isAddressEqual(footballBook.halfTimeResults, footballHalfTime.address) && isAddressEqual(footballBook.periodPrices, bothHalvesPrices.address));
+litvm.push(await verifyLitVM('FootballRegistry', footballRegistry.market, [footballRegistry.settlementSigner, footballRegistry.registrar], {
+  fixtureRegistrar: footballRegistry.registrar, settlementSigner: footballRegistry.settlementSigner,
+  BRAND: 'Glovaryn', COMPETITION_COUNT: leagues.length, KICKOFF_BUFFER: 300n, EARLIEST_RESULT: 5400n, GRACE: 604800n,
+}));
+litvm.push(await verifyLitVM('Sportsbook', footballPricing,
+  [footballPricing.registry, footballPricing.currency, footballPricing.publisher, footballPricing.treasury], {
+    sports: footballPricing.registry, token: footballPricing.currency, publisher: footballPricing.publisher,
+    treasury: footballPricing.treasury, BRAND: 'Glovaryn',
+  }));
+litvm.push(await verifyLitVM('HalfTimeResults', footballHalfTime, [footballHalfTime.registry], { sports: footballHalfTime.registry }));
+litvm.push(await verifyLitVM('PeriodSportsbook', footballBook,
+  [footballBook.registry, footballBook.currency, footballBook.publisher, footballBook.treasury, footballBook.halfTimeResults, footballBook.periodPrices], {
+    sports: footballBook.registry, token: footballBook.currency, publisher: footballBook.publisher, treasury: footballBook.treasury,
+    halfTimeResults: footballBook.halfTimeResults, periodPrices: footballBook.periodPrices, BRAND: 'Glovaryn', PERIODS: 2,
   }));
 
 const client = await studio();

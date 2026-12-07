@@ -1,14 +1,15 @@
 import { createWalletClient, encodeAbiParameters, isAddressEqual, keccak256 } from 'viem';
 import { privateKeyToAccount } from 'viem/accounts';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
+import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import sports from '../deployments/sports.json' with { type: 'json' };
+import pricing from '../deployments/sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 import { readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, transport } from './litvm.mjs';
-import { pricingContract, publishFixturePrices, sendFixtureTransaction } from './fixture-pricing.mjs';
+import { publishFixturePrices, sendFixtureTransaction } from './fixture-pricing.mjs';
 
-const hub = { address: sports.market.address, abi: registrarAbi };
 const espn = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
 const headers = { Accept: 'application/json', 'User-Agent': 'curl/8.5.0 (Glovaryn registrar)' };
 const utcDay = seconds => new Date(Number(seconds) * 1000).toISOString().slice(0, 10).replaceAll('-', '');
@@ -31,20 +32,29 @@ function extractFixture(league, event) {
   return { league, eventId: BigInt(event.id), kickoff: BigInt(kickoff), homeId: Number(home.id), awayId: Number(away.id), names, offers };
 }
 
-export async function importFixtures({ privateKey, group = 'all', dryRun = false, max = 60, deadline = Date.now() + 270_000, onFixture }) {
+export async function importFixtures({ privateKey, group = 'all', dryRun = false, max = 60, eventId,
+  deadline = Date.now() + 270_000, onFixture, registry = sports, priceBook = pricing }) {
   const supported = leagues.slice(0, dryRun ? leagues.length : activeCompetitionCount)
     .map((league, id) => ({ ...league, id })).filter(league => group === 'all' || league.group === group);
   const errors = [];
   const report = { discovered: 0, published: 0, pricesUpdated: 0, unpriced: 0, completed: 0, checked: 0, deferred: 0, errors };
   if (!supported.length) return report;
-  const chainId = await publicClient.getChainId();
-  if (chainId !== chain.id || sports.chainId !== chain.id) throw new Error('Expected LiteForge chain 4441.');
+  if (await publicClient.getChainId() !== chain.id || registry.chainId !== chain.id || priceBook.chainId !== chain.id) {
+    throw new Error('Expected LiteForge chain 4441.');
+  }
+  const hub = { address: registry.market.address, abi: registrarAbi };
+  if (!isAddressEqual(priceBook.registry, hub.address)) throw new Error('The pricing sportsbook must use the fixture registry.');
   let wallet;
   if (!dryRun) {
     if (!privateKey) throw new Error('Set REGISTRAR_KEY to the dedicated registrar key.');
     const account = privateKeyToAccount(privateKey);
-    const current = await publicClient.readContract({ ...hub, functionName: 'fixtureRegistrar' });
-    const publisher = await publicClient.readContract({ ...pricingContract, functionName: 'publisher' });
+    const priceTarget = { address: priceBook.address, abi: priceAbi };
+    const [current, publisher, pricingRegistry] = await Promise.all([
+      publicClient.readContract({ ...hub, functionName: 'fixtureRegistrar' }),
+      publicClient.readContract({ ...priceTarget, functionName: 'publisher' }),
+      publicClient.readContract({ ...priceTarget, functionName: 'sports' }),
+    ]);
+    if (!isAddressEqual(pricingRegistry, hub.address)) throw new Error('The deployed pricing sportsbook uses a different fixture registry.');
     if (!isAddressEqual(account.address, current) || !isAddressEqual(account.address, publisher)) throw new Error('Wrong registrar account.');
     wallet = createWalletClient({ account, chain, transport });
   }
@@ -64,7 +74,7 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
       }
       for (const event of data.events) {
         const fixture = extractFixture(id, event);
-        if (!fixture || fixture.kickoff < start + 1200n || fixture.kickoff > end) continue;
+        if (!fixture || (eventId !== undefined && fixture.eventId !== eventId) || fixture.kickoff < start + 1200n || fixture.kickoff > end) continue;
         found.set(fixtureKey(id, fixture.eventId), fixture);
       }
     }));
@@ -92,9 +102,9 @@ export async function importFixtures({ privateKey, group = 'all', dryRun = false
         continue;
       }
       onFixture?.({ id, kickoff: saved.kickoff });
-      const pricing = await publishFixturePrices(wallet, id, f.offers);
-      if (pricing === 'unavailable') ++report.unpriced;
-      if (pricing === 'updated') ++report.pricesUpdated;
+      const priceStatus = await publishFixturePrices(wallet, id, f.offers, false, priceBook);
+      if (priceStatus === 'unavailable') ++report.unpriced;
+      if (priceStatus === 'updated') ++report.pricesUpdated;
       ++report.completed;
     } catch (cause) {
       const details = cause.walk?.(error => Number.isInteger(error.status))?.status;

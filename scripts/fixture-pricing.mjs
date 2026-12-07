@@ -39,20 +39,21 @@ export async function sendFixtureTransaction(wallet, contract, functionName, arg
   console.log(functionName, hash);
 }
 
-export async function publishFixturePrices(wallet, id, offers, suspend = false) {
+export async function publishFixturePrices(wallet, id, offers, suspend = false, book = deployment) {
   if (!offers.length && !suspend) return 'unavailable';
-  const model = deployment.models ? inferGoalModel(offers) : null;
+  const contract = { address: book.address, abi: priceAbi };
+  const model = book.models ? inferGoalModel(offers) : null;
   const listed = model ? addModeledMarkets(offers, model) : offers;
   const [existing, currentModel] = await Promise.all([
-    publicClient.readContract({ ...pricingContract, functionName: 'offersFor', args: [id] }),
-    deployment.models ? publicClient.readContract({ ...pricingContract, functionName: 'goalModel', args: [id] }) : undefined,
+    publicClient.readContract({ ...contract, functionName: 'offersFor', args: [id] }),
+    book.models ? publicClient.readContract({ ...contract, functionName: 'goalModel', args: [id] }) : undefined,
   ]);
   if (!suspend && ((currentModel?.home && !model) || (fullTimeResult(existing) && !fullTimeResult(listed)))) return 'unavailable';
   const updated = !sameOffers(listed, existing) ||
     Boolean(currentModel && (currentModel.home !== (model?.home ?? 0) || currentModel.away !== (model?.away ?? 0)));
   if (!updated) return 'unchanged';
-  if (model) await sendFixtureTransaction(wallet, pricingContract, 'publishModeledPrices', [id, listed, model]);
-  else await sendFixtureTransaction(wallet, pricingContract, 'publishPrices', [id, listed]);
+  if (model) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, listed, model]);
+  else await sendFixtureTransaction(wallet, contract, 'publishPrices', [id, listed]);
   return suspend ? 'suspended' : 'updated';
 }
 
