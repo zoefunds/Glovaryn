@@ -1,10 +1,12 @@
 import { expect, test } from '@playwright/test';
-import { bytesToHex, createPublicClient, createWalletClient, defineChain, getContractAddress, http, keccak256, parseEventLogs, stringToHex, toFunctionSelector } from 'viem';
+import { bytesToHex, createPublicClient, createWalletClient, custom, defineChain, getContractAddress, http, keccak256, parseEventLogs, stringToHex, toFunctionSelector } from 'viem';
+import { mnemonicToAccount } from 'viem/accounts';
 import { abi as studioAbi } from 'genlayer-js';
 import { studioDevnet } from 'genlayer-js/chains';
 import { artifact } from '../../scripts/litvm.mjs';
 import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 import { syncPrematchPrices } from '../../scripts/fixture-pricing.mjs';
+import { relaySettlementTransaction } from '../../scripts/settlement-core.mjs';
 
 const rpc = 'http://127.0.0.1:18545';
 const chain = defineChain({ id: 4441, name: 'Local', rpcUrls: { default: { http: [rpc] } } });
@@ -1134,7 +1136,19 @@ test('both halves book and settle a mixed-period Multiple through the normal sli
     const evidence = page.getByRole('region', { name: 'Settlement' });
     await expect(evidence.getByText('Waiting for period certification', { exact: true })).toBeVisible();
     const halfTimeHash = keccak256(stringToHex('period browser half time'));
-    const firstHalfCertification = await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
+    const account = mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 2 });
+    expect(account.address).toBe(signer);
+    const submitted = [];
+    const relay = createWalletClient({ account, chain, transport: custom({ async request(input) {
+      const result = await client.request(input, { retryCount: 0 });
+      if (input.method !== 'eth_sendRawTransaction') return result;
+      submitted.push(result);
+      await client.request({ method: 'evm_mine' });
+      throw new Error('LiteForge accepted the transaction but the request timed out');
+    } }, { retryCount: 0 }) });
+    const { request } = await client.simulateContract({ ...results, account, functionName: 'certify', args: [id, rules, 1, 0, 2, 1, halfTimeHash] });
+    const { transactionHash: firstHalfCertification } = await relaySettlementTransaction(client, relay, request);
+    expect(submitted).toEqual([firstHalfCertification]);
     await page.reload();
     await expect(evidence.getByRole('link', { name: '1–0 certified' })).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
     await expect(evidence.getByText('Waiting for period certification', { exact: true })).toHaveCount(0);

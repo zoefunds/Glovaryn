@@ -16,7 +16,7 @@ import { handOffInPlaySlot, inPlaySeedSlots, pricingTopic, validInPlaySlot } fro
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
 import { hub, scoreCheckInterval, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
 import { halfTimeMethod, halfTimeView, verifiedHalfTimeScore } from '../scripts/football-half-time.mjs';
-import { verifiedScore } from '../scripts/settlement-core.mjs';
+import { discoverResolution, submitHostedResolution, verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
 
 const raw = {
@@ -282,6 +282,36 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
 
 test('Vercel background entry points load their deployed imports', async () => {
   await import('../scripts/check-worker-entrypoints.mjs');
+});
+
+test('Studio recovery picks the exact finalized resolution after a submission timeout', async context => {
+  const resolver = `0x${'a'.repeat(40)}`;
+  const args = [hub.address, 1n, 6, 401875524n, 1796555700n, 42, 77];
+  const encoded = (method, values) => ({ calldata: { raw: [...abi.calldata.encode(new Map([['', method], ['args', values]]))] } });
+  const success = { to_address: resolver, data: encoded('resolve', args), status: 'FINALIZED', txExecutionResultName: 'FINISHED_WITH_RETURN' };
+  const history = [
+    { ...success, hash: `0x${'1'.repeat(64)}`, data: encoded('resolve', [...args.slice(0, -1), 78]) },
+    { ...success, hash: `0x${'2'.repeat(64)}`, data: encoded('observe_void', args) },
+    { ...success, hash: `0x${'3'.repeat(64)}`, status: 'PENDING', txExecutionResultName: undefined },
+    { ...success, hash: `0x${'4'.repeat(64)}`, txExecutionResultName: 'FINISHED_WITH_ERROR' },
+    { ...success, hash: `0x${'5'.repeat(64)}` },
+  ];
+  const request = context.mock.fn(async ({ method, params }) => {
+    assert.equal(method, 'sim_getTransactionsForAddress');
+    assert.deepEqual(params, [resolver]);
+    return history;
+  });
+  const client = {
+    request,
+    estimateTransactionFeesForWrite: async () => ({ distribution: {}, feeValue: 1n }),
+    writeContract: context.mock.fn(async () => { throw new Error('Studio submission timed out'); }),
+  };
+  assert.equal(await submitHostedResolution(client, resolver, args), history[4].hash);
+  assert.equal(client.writeContract.mock.callCount(), 1);
+  assert.equal(request.mock.callCount(), 1);
+  assert.equal(await discoverResolution(client, resolver, args, 'resolve', true), history[2]);
+  assert.equal(await discoverResolution(client, resolver, args, 'observe_void', true), undefined);
+  await assert.rejects(submitHostedResolution(client, resolver, [...args.slice(0, -1), 79]), /submission timed out/);
 });
 
 test('certification accepts only a successful finalized Studio receipt for the exact fixture', async context => {

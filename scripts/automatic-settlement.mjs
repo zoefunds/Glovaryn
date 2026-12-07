@@ -8,7 +8,7 @@ import halfTimeResultsDeployment from '../deployments/half-time-results.json' wi
 import abi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { halfTimeMethod, verifiedHalfTimeScore } from './football-half-time.mjs';
-import { fixtureArgs, matchesResolution, submitFixtureCall, submitResolution, submitVoidObservation, verifiedScore } from './settlement-core.mjs';
+import { discoverResolution, fixtureArgs, relaySettlementTransaction, submitHostedResolution, terminalStatuses, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
 import { footballResultHint } from './final-score-feed.mjs';
 
@@ -18,7 +18,6 @@ const voidGrace = 24 * 60 * 60;
 const stableVoid = 15 * 60;
 export const hub = { address: fixtureDeployment.market.address, abi };
 export const activeResolver = resolverDeployment.resolver.address;
-const terminalStatuses = new Set(['FINALIZED', 'CANCELED', 'CANCELLED']);
 const validHash = /^0x[a-f0-9]{64}$/i;
 const halfTimeResults = { address: halfTimeResultsDeployment.address, abi: parseAbi([
   'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
@@ -39,25 +38,12 @@ export function timeUntilVoidCanResolve(result, now, recorded) {
   return Math.max(0, Number(timestamp) + stableVoid - now);
 }
 
-async function discoverResolution(client, address, args, method = 'resolve', pendingOnly = false) {
-  // Studio Next currently accepts exactly one address argument.
-  const history = await client.request({ method: 'sim_getTransactionsForAddress', params: [address] });
-  if (!Array.isArray(history)) throw new Error('Unexpected Studio transaction history.');
-  return history.find(tx => validHash.test(tx.hash) && tx.to_address && isAddressEqual(tx.to_address, address) &&
-    (!terminalStatuses.has(tx.status) || !pendingOnly && tx.status === 'FINALIZED' && tx.txExecutionResultName === 'FINISHED_WITH_RETURN') &&
-    matchesResolution(tx.data?.calldata, args, method));
-}
-
 async function writeSettlement(contract, functionName, args, authority = contract) {
   const signer = walletFor('SETTLEMENT_KEY');
   const authorized = await publicClient.readContract({ ...authority, functionName: 'settlementSigner' });
   if (!isAddressEqual(signer.account.address, authorized)) throw new Error('Wrong LitVM certification wallet.');
   const { request } = await publicClient.simulateContract({ ...contract, account: signer.account, functionName, args });
-  const hash = await signer.writeContract(request);
-  console.log(functionName, hash);
-  const receipt = await publicClient.waitForTransactionReceipt({ hash, confirmations: 2, timeout: 20_000 });
-  if (receipt.status !== 'success') throw new Error('LitVM certification transaction reverted.');
-  return receipt;
+  return await relaySettlementTransaction(publicClient, signer, request);
 }
 
 async function applyFundedLegacyPools(contract, id) {
@@ -109,7 +95,7 @@ export async function processSettlement(id, job) {
         // Read finalized state again on the next delivery once it has caught up with the receipt.
         return { delay: isSuccessful(receipt) ? 60 : Math.max(300, delay), hub: contract.address };
       }
-      const observation = await submitVoidObservation(client, activeResolver, args);
+      const observation = await submitHostedResolution(client, activeResolver, args, 'observe_void');
       console.log('Studio interruption observation submitted', String(id), observation);
       return { delay: 120, hub: contract.address, observation };
     }
@@ -124,7 +110,7 @@ export async function processSettlement(id, job) {
   }
   if (!hash) {
     address = activeResolver;
-    hash = await submitResolution(client, address, args);
+    hash = await submitHostedResolution(client, address, args);
     console.log('Studio resolution submitted', String(id), hash);
     return { delay: 30, address, hash, hub: contract.address };
   }
@@ -167,7 +153,7 @@ export async function processHalfTimeSettlement(id, job) {
   if (!hash) {
     hash = (await discoverResolution(client, resolver, args, halfTimeMethod))?.hash;
     if (!hash) {
-      hash = await submitFixtureCall(client, resolver, args, halfTimeMethod);
+      hash = await submitHostedResolution(client, resolver, args, halfTimeMethod);
       console.log('Studio half-time resolution submitted', String(id), hash);
       return { ...state, delay: 60, address: resolver, hash };
     }

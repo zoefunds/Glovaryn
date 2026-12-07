@@ -68,6 +68,8 @@ The browser and LitVM operator share the same request policy. LiteForge requests
 
 Temporary rate limits, timeouts and server outages receive bounded retries with backoff. The queue honors reasonable `Retry-After` delays and expires old work. Contract reverts and invalid RPC parameters return immediately. Submission calls run once to avoid accidentally repeating a bet after an ambiguous response. Browser polling slows after failures and stops while the tab is hidden. Successful reads are compared with the canonical live networks in addition to the simulated failure tests.
 
+If a certification reply is lost, the LitVM relay checks the receipt using the exact hash computed from the signed transaction. After a Studio timeout, the worker searches for the same resolver method and registered fixture arguments. It prefers a successful finalized resolution when the history also contains pending attempts. [Settlement recovery](../scripts/settlement-core.mjs)
+
 ## Fixed-odds sportsbook
 
 The Sportsbook uses a persistent slip for Singles, Multiples and Systems. Singles can share one total stake across tickets. A Multiple pays only when every fixture group wins, with void fixture groups contributing a multiplier of 1.00. A System splits the total stake across combinations of a selected size and totals the winning or refunded combinations. LitVM allocates indivisible micro-zUSDC to the first combinations in fixture order.
