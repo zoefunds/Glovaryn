@@ -1,0 +1,40 @@
+{
+  "fixture": "Venezia vs Sassuolo",
+  "market": "second-half-result",
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "fixtureId": "1",
+  "eventId": "401875011",
+  "kickoff": "1796664600",
+  "registry": "0xd77849cd78ad4249a591d980a9b406854e831a4a",
+  "sportsbook": "0x3de7e471fc5c8b365cba5de55d5b5e876569e28f",
+  "sportsbookDeployment": "0x1ad9194e8c9688d68febe3b36c983c6a58681601ead8f406d9fea033079a7bdc",
+  "token": "0x5b15a8b6c7bd8c3fb104332a61da2a5912290794",
+  "resolver": "0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a",
+  "bettor": "0x75217f287e622dA6dE69a8f4569802787f000c8A",
+  "reserveFunding": "0xc12f7b99b87fa60025b8d20b5d8e43df5b7562a653f7f237abff30e9f0363e41",
+  "freeReserveAtFunding": "30000000",
+  "pricePublication": "0x94aed8e4979c6a01d9ffe1e9d4a8dad1f92cf013a12c9c21deced8734a95697d",
+  "faucetClaim": "0xe8b009360d961d0f90a3ba955553186694fc0179ef44ef4de23e868532117c76",
+  "stakeApproval": "0xafc5468789ece20d7097a256326067bc08d212e41f225a1b464ae41df4077d5d",
+  "placements": [
+    {
+      "id": "1",
+      "selection": 1500,
+      "price": 2580655,
+      "transaction": "0x1ba318e47b85639565c1872b42e81d7c9bda7306b537720ec2255b98cdd0d573"
+    },
+    {
+      "id": "2",
+      "selection": 1501,
+      "price": 2510668,
+      "transaction": "0xbc6486290dd8896c5fa6095a11d99e4113554b229b19462630b66424ac37de12"
+    },
+    {
+      "id": "3",
+      "selection": 1502,
+      "price": 3386590,
+      "transaction": "0x96ecd2bf049391f26157463851f067c9ec210d26d7002fac62407d3131cffa65"
+    }
+  ]
+}
