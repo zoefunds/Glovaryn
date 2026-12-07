@@ -5,7 +5,6 @@ import {
 import { ReserveZUSDAbi, ZUSDAbi } from './abi';
 import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
 import reserveDeployment from '../deployments/reserve-token.json';
-import type { Market } from './sports-data';
 
 const rpc = import.meta.env.VITE_LITVM_RPC || 'https://rpc.testnet.liteforge.zeeve.net/';
 export const explorer = 'https://explorer.testnet.liteforge.zeeve.net';
@@ -41,10 +40,6 @@ export async function switchNetwork(provider: Provider) {
     await wallet.addChain({ chain });
     await wallet.switchChain({ id: chain.id });
   }
-}
-export const total = (m: Pick<Market, 'yes' | 'no'>) => m.yes + m.no;
-export function poolShare(m: Pick<Market, 'yes' | 'no'>, yes = true) {
-  return total(m) ? Number((yes ? m.yes : m.no) * 10000n / total(m)) / 100 : null;
 }
 export function displayAmount(value: bigint) {
   const [whole, fractional] = formatUnits(value, 6).split('.');

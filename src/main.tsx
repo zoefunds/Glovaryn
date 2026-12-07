@@ -4,9 +4,9 @@ import { ArrowRight, CircleAlert, CircleCheck, Droplets, ExternalLink, LoaderCir
 import { encodeFunctionData, formatUnits } from 'viem';
 import { useChainTime, useQuery, useWallet } from './hooks';
 import * as net from './network';
-import { readBalance, readTokenFunds, readPortfolio, studioExplorer } from './data';
-import { Amount, BrandMark, Empty, ErrorBox, Loading, State, WalletGate, type Session } from './ui';
-import { offerPhase, sportsHub, sportsResolver, matchRoute } from './sports-data';
+import { readBalance, readTokenFunds, studioExplorer } from './data';
+import { Amount, BrandMark, Empty, ErrorBox, WalletGate, type Session } from './ui';
+import { sportsResolver, matchRoute } from './sports-data';
 import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
@@ -72,7 +72,7 @@ function App() {
         : portfolioBook ? <Portfolio session={session} initialBook={portfolioBook} />
         : route === '/faucet' ? <Faucet session={session} />
         : booking !== undefined ? <BookingPage code={booking} session={session} />
-        : match ? <FixturePage id={match.id} selected={match.selected} session={session} />
+        : match ? <FixturePage id={match.id} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>
@@ -131,26 +131,10 @@ function LegacyExchange({ session }: { session: Session }) {
 }
 
 function Portfolio({ session, initialBook }: { session: Session; initialBook: BookKind }) {
-  const query = useQuery(`portfolio-${session.account}`, () => readPortfolio(session.account), session.refresh, 30000);
-  const [filter, setFilter] = useState('All');
-  const rows = query.data ?? [];
-  const claimable = rows.reduce((sum, item) => sum + item.position.claimable, 0n);
-  const visible = rows.filter(r => filter === 'All' || (filter === 'In progress' ? !r.market.outcome : filter === 'Claimable' ? r.position.claimable > 0n : !!r.market.outcome));
-  const redeem = (id: bigint) => session.send('Redeem payout', sportsHub.address, encodeFunctionData({ abi: sportsHub.abi, functionName: 'redeem', args: [id] }));
   return <section className="workspace portfolio-page"><div className="page-intro"><span className="section-label"><BrandMark /> Your account</span><h1>My bets</h1><p>Track stakes, certified results and payouts.</p></div>
     {!session.account ? <Empty title="Connect to see your bets"><WalletGate session={session} /></Empty> : <>
       <dl className="panel wallet-summary"><dt><Wallet size={17} /> Wallet balance</dt><dd>{session.balance ? <Amount value={session.balance.balance} /> : 'Unavailable'}</dd></dl>
       <BookPortfolio key={`${session.account}-${initialBook}`} account={session.account} session={session} initialBook={initialBook} />
-      {rows.length > 0 && <div className="section-heading"><h2>Previous pool bets</h2><div className="filter-tabs">{['All', 'In progress', 'Claimable', 'Resolved'].map(item => <button key={item} className={filter === item ? 'selected' : ''} aria-pressed={filter === item} onClick={() => setFilter(item)}>{item}</button>)}</div>{claimable > 0n && <span className="claimable-total"><Amount value={claimable} /> claimable</span>}</div>}
-      {query.error ? <ErrorBox>{net.errorMessage(query.error)}</ErrorBox> : null}
-      {!query.data && !query.error ? <Loading count={1} /> : null}
-      {rows.length > 0 && !visible.length && <Empty title="No pool bets in this view"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
-      {visible.length > 0 && <div className="position-list">{visible.map(({ market, fixture, position, title, context, link }) => <article className="panel position" key={market.id}>
-        <div><a href={link}><strong>{title}</strong></a><div className="date">{context} · {net.dateLabel(fixture.kickoff)}</div></div>
-        <span>YES <b><Amount value={position.yes} /></b></span><span>NO <b><Amount value={position.no} /></b></span>
-        <State status={offerPhase(market, fixture, session.now)} />
-        {position.claimable > 0n ? <button className="primary" disabled={!session.ready || session.busy} onClick={() => redeem(market.id)}>Claim <Amount value={position.claimable} /></button> : <span>{position.claimed ? <>Paid <Amount value={position.redeemed} /></> : ''}</span>}
-      </article>)}</div>}
     </>}
   </section>;
 }

@@ -124,6 +124,14 @@ test('the current deployment rejects an earlier booking and starts with an empty
 });
 
 test('clean URLs support legacy bookmarks, page reloads and browser history', async ({ page }) => {
+  const poolSelectors = ['market(uint256)', 'legsFor(uint256)', 'fixtureOf(uint256)', 'positionCount(address)'].map(toFunctionSelector);
+  const poolRequests = [];
+  await page.route(`${rpc}/`, route => {
+    const input = route.request().method() === 'POST' ? route.request().postDataJSON() : undefined;
+    if (input?.method === 'eth_call' && poolSelectors.includes(input.params[0]?.data?.slice(0, 10))) poolRequests.push(input.params[0].data);
+    return route.continue();
+  });
+  await connectTestWallet(page, (await wallet.getAddresses())[4]);
   await page.goto('/#/?source=bookmark');
   await expect(page).toHaveURL(/\/\?source=bookmark$/);
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Faucet' }).click();
@@ -139,6 +147,13 @@ test('clean URLs support legacy bookmarks, page reloads and browser history', as
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'Sports' }).click();
   await expect(page).toHaveURL(new URL('/', page.url()).href);
   await expect(page.getByRole('heading', { name: 'Match board' })).toBeVisible();
+
+  await page.goto(`/sports/${hub.address.slice(-12).toLowerCase()}-2/1`);
+  await expect(page.getByRole('button', { name: 'Westport to win 2.00' })).toBeVisible();
+  await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'My bets' }).click();
+  await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+  await expect(page.getByRole('heading', { name: 'No fixed-odds bets yet' })).toBeVisible();
+  expect(poolRequests).toEqual([]);
 });
 
 test('odds history reads published prices when opened and links to the LitVM transaction', async ({ page }) => {

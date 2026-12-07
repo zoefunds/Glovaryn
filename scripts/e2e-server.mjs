@@ -82,7 +82,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
       VITE_ORIGINAL_SPORTSBOOK: threeBooks ? liveBook.address : '',
       VITE_HALF_TIME_RESULTS: liveAddress === periodBook.address ? periodResults.address : '',
       VITE_BOTH_HALVES: liveAddress === periodBook.address ? '1' : '',
-      VITE_PREMATCH_HISTORY: threeBooks ? '' : '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
+      VITE_PREMATCH_HISTORY: threeBooks ? '' : '1' },
   });
   servers.push(server);
   server.once('exit', code => process.exit(code ?? 1));

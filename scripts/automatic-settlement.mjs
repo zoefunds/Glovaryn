@@ -46,17 +46,6 @@ async function writeSettlement(contract, functionName, args, authority = contrac
   return await relaySettlementTransaction(publicClient, signer, request);
 }
 
-async function applyFundedLegacyPools(contract, id) {
-  const count = await publicClient.readContract({ ...contract, functionName: 'fixtureMarketCount', args: [id] });
-  for (let offset = 0n; offset < count; offset += 24n) {
-    const ids = await Promise.all(Array.from({ length: Math.min(24, Number(count - offset)) }, (_, index) =>
-      publicClient.readContract({ ...contract, functionName: 'fixtureMarket', args: [id, offset + BigInt(index)] })));
-    const markets = await Promise.all(ids.map(offer => publicClient.readContract({ ...contract, functionName: 'market', args: [offer] })));
-    const funded = ids.filter((_, index) => !markets[index].outcome && markets[index].participants);
-    if (funded.length) await writeSettlement(contract, 'applyResults', [funded]);
-  }
-}
-
 export async function processSettlement(id, job) {
   const { address: registry } = hub;
   if (job.hub?.toLowerCase() !== registry.toLowerCase()) return;
@@ -67,10 +56,8 @@ export async function processSettlement(id, job) {
   const blockNumber = block.number - 2n;
   const fixture = await publicClient.readContract({ ...contract, functionName: 'fixture', args: [id], blockNumber });
   const elapsed = Number(block.timestamp - fixture.kickoff);
-  if (fixture.result || elapsed >= settlementWindow) {
-    await applyFundedLegacyPools(contract, id);
-    return fixture.result ? { certified: fixture.result, hub: contract.address } : undefined;
-  }
+  if (fixture.result) return { certified: fixture.result, hub: contract.address };
+  if (elapsed >= settlementWindow) return;
   if (elapsed < adjudicationDelay) return { delay: adjudicationDelay - elapsed, hub: contract.address };
   const delay = scoreCheckInterval(elapsed);
   const args = fixtureArgs(contract.address, id, fixture);
@@ -128,7 +115,6 @@ export async function processSettlement(id, job) {
   const certification = await writeSettlement(contract, 'certifyFixture', [id, rules, result, home, away, hash]);
   console.log('Confirmed LitVM certification', JSON.stringify({ ...proof, transaction: certification.transactionHash,
     block: String(certification.blockNumber) }));
-  await applyFundedLegacyPools(contract, id);
   return { certified: result, hub: contract.address };
 }
 

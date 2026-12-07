@@ -64,7 +64,7 @@ The match board, tracker, fixture details, and ticket history use the same crest
 
 ## Network request budgets
 
-The browser and LitVM operator share the same request policy. LiteForge requests are paced and allow up to six in flight. The activity feed uses the current Zeeve limit of 3,000 blocks per read. Identical simultaneous reads share one request. Studio final-state reads run one at a time with at least 2.2 seconds between starts. The operator uses the same pacing for its Studio SDK calls.
+The browser and LitVM operator share the same request policy. LiteForge requests are paced and allow up to six in flight. Odds history uses the current Zeeve limit of 3,000 blocks per read. Identical simultaneous reads share one request. Studio final-state reads run one at a time with at least 2.2 seconds between starts. The operator uses the same pacing for its Studio SDK calls.
 
 Temporary rate limits, timeouts and server outages receive bounded retries with backoff. The queue honors reasonable `Retry-After` delays and expires old work. Contract reverts and invalid RPC parameters return immediately. Submission calls run once to avoid accidentally repeating a bet after an ambiguous response. Browser polling slows after failures and stops while the tab is hidden. Successful reads are compared with the canonical live networks in addition to the simulated failure tests.
 

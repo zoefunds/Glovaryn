@@ -1,8 +1,7 @@
 import { CircleAlert, Radio, Search, Wallet } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 import type { Address, Hash } from 'viem';
-import { displayAmount, poolShare } from './network';
-import type { Market } from './sports-data';
+import { displayAmount } from './network';
 import type { readBalance } from './data';
 
 export type Send = (label: string, target: Address, data: Hash) => Promise<boolean>;
@@ -24,11 +23,6 @@ export function Amount({ value }: { value: bigint }) {
 
 export function State({ status }: { status: string }) {
   return <span className={`state ${status === 'Open' || status === 'In play' ? 'active' : ''}`}><span />{status}</span>;
-}
-
-export function PoolBar({ market }: { market: Market }) {
-  const share = poolShare(market);
-  return <div className="pool-bar" role="img" aria-label={share === null ? 'No stakes yet' : `YES pool share ${share}%`}><span style={{ width: share === null ? '0%' : `${share}%` }} /></div>;
 }
 
 export function Empty({ title, children, kind = 'default' }: { title: string; children?: ReactNode; kind?: 'default' | 'search' | 'warning' }) {

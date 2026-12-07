@@ -28,22 +28,8 @@ async function write(functionName, args) {
   if (receipt.status !== 'success') throw new Error(`LitVM reverted ${hash}`);
 }
 
-async function applyFixture() {
-  const count = await publicClient.readContract({ ...hub, functionName: 'fixtureMarketCount', args: [id] });
-  for (let i = 0n; i < count; i += 24n) {
-    const length = Number(count - i < 24n ? count - i : 24n);
-    const ids = await Promise.all(Array.from({ length }, (_, index) =>
-      publicClient.readContract({ ...hub, functionName: 'fixtureMarket', args: [id, i + BigInt(index)] })));
-    const markets = await Promise.all(ids.map(offer =>
-      publicClient.readContract({ ...hub, functionName: 'market', args: [offer] })));
-    const pending = ids.filter((_, index) => markets[index].outcome === 0);
-    if (pending.length) await write('applyResults', [pending]);
-  }
-}
-
 if (item.result !== 0 || verifiedBlock.timestamp >= item.kickoff + 604800n) {
-  await applyFixture();
-  console.log(item.result ? 'Certified score applied.' : 'Timeout refund applied.');
+  console.log(item.result ? 'The fixture already has a certified result.' : 'The certification window closed. Unresolved tickets can be settled by their sportsbook.');
   process.exit(0);
 }
 const opens = item.kickoff + await publicClient.readContract({ ...hub, functionName: 'EARLIEST_RESULT', blockNumber });
@@ -65,5 +51,4 @@ if (!tx.recipient || !isAddressEqual(tx.recipient, activeResolver)) throw new Er
 const score = await verifiedScore(client, activeResolver, args, tx);
 const rules = await publicClient.readContract({ ...hub, functionName: 'fixtureHash', args: [id], blockNumber });
 await write('certifyFixture', [id, rules, ...score, hash]);
-await applyFixture();
 console.log('Verified result', score);

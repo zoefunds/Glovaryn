@@ -1,44 +1,7 @@
 [
   {
     "type": "function",
-    "name": "createOffers",
-    "inputs": [
-      {
-        "name": "fixtureId",
-        "type": "uint256",
-        "internalType": "uint256"
-      },
-      {
-        "name": "selections",
-        "type": "uint16[][]",
-        "internalType": "uint16[][]"
-      }
-    ],
-    "outputs": [],
-    "stateMutability": "nonpayable"
-  },
-  {
-    "type": "function",
     "name": "existingFixture",
-    "inputs": [
-      {
-        "name": "",
-        "type": "bytes32",
-        "internalType": "bytes32"
-      }
-    ],
-    "outputs": [
-      {
-        "name": "",
-        "type": "uint256",
-        "internalType": "uint256"
-      }
-    ],
-    "stateMutability": "view"
-  },
-  {
-    "type": "function",
-    "name": "existingOffer",
     "inputs": [
       {
         "name": "",

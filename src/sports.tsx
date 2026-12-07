@@ -1,10 +1,9 @@
 import { useMemo, useState } from 'react';
-import { Activity, ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck } from 'lucide-react';
-import { readActivity, studioExplorer } from './data';
+import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLink, Layers3, Search, ShieldCheck } from 'lucide-react';
+import { studioExplorer } from './data';
 import { useQuery } from './hooks';
-import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
-import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, sportsHub, type Fixture, type Market } from './sports-data';
-import { BetTicket } from './ticket';
+import { dateLabel, duration, errorMessage, explorer } from './network';
+import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, sportSourceLink, sportsHub, type Fixture } from './sports-data';
 import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, supportsInPlay, type Selection } from './book-data';
 import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { useSlip } from './betslip';
@@ -12,7 +11,7 @@ import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
 import { OddsHistory } from './odds-history';
 import { readSettlementReceipt } from './settlement-receipts';
-import { Amount, BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
+import { BrandMark, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { activeCompetitionCount } from '../shared/football-competitions.mjs';
 
 function Team({ name, id, away = false }: { name: string; id: number; away?: boolean }) {
@@ -152,14 +151,14 @@ export function SportsBoard({ session }: { session: Session }) {
   </>;
 }
 
-export function FixturePage({ id, selected, session }: { id: bigint; selected?: bigint; session: Session }) {
+export function FixturePage({ id, session }: { id: bigint; session: Session }) {
   const query = useQuery(`fixture-${id}`, () => readFixture(id), session.refresh, 30000);
   if (!query.data && query.error) return <Empty title="Fixture unavailable" kind="warning"><p>{errorMessage(query.error)}</p><a href="/" className="text-link">Back to match board <ArrowRight size={15} /></a></Empty>;
   if (!query.data) return <Loading count={1} />;
-  return <FixtureContent key={id} fixture={query.data} selected={selected} session={session} />;
+  return <FixtureContent key={id} fixture={query.data} session={session} />;
 }
 
-function FixtureContent({ fixture, selected, session }: { fixture: Fixture; selected?: bigint; session: Session }) {
+function FixtureContent({ fixture, session }: { fixture: Fixture; session: Session }) {
   const [retry, setRetry] = useState(0);
   const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
@@ -176,12 +175,6 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const marketStatus = inPlay ? canBet ? 'In play' : 'Waiting for in-play odds'
     : matchPhase === 'in' ? 'Match in progress' : matchPhase === 'paused' ? 'Match paused'
       : matchPhase === 'void' ? 'Awaiting void confirmation' : fixturePhase(fixture, session.now);
-  const legacy = useQuery(`legacy-${fixture.id}-${selected}`, async () => {
-    if (selected === undefined) return;
-    const offer = await readOffer(selected);
-    if (offer.fixtureId !== fixture.id) throw new Error('This legacy pool belongs to a different match.');
-    return offer;
-  }, session.refresh, selected !== undefined ? 18000 : 0);
   const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
   (offers.data?.offers ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
@@ -208,7 +201,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
         {upcoming && <span className="date">Odds close in {duration(Number(fixture.kickoff) - 300 - session.now)}</span>}
         {fixture.result === 1 && <Score fixture={fixture} />}</div>
     </div>
-    <div className={legacy.data ? 'detail-grid has-ticket' : 'fixed-odds-layout'}>
+    <div className="fixed-odds-layout">
       <div className="detail-main">
         <section className="panel football-markets">
           <div className="section-heading"><div><div className="section-label">{inPlay ? 'In-play · Full time' : 'Pre-match'}</div><h2>Betting markets</h2></div>{canBet && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
@@ -234,9 +227,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
         <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} />
         <MatchPitch fixture={fixture} tracker={tracker} standalone />
         <Settlement fixture={fixture} tracker={tracker} session={session} hasPeriodMarkets={hasPeriodMarkets} />
-        {legacy.data && <ActivityFeed market={legacy.data} session={session} />}
       </div>
-      {legacy.data ? <BetTicket market={legacy.data} fixture={fixture} key={`${selected}-${session.account}`} session={session} title={legacy.data.legs.map(leg => legLabel(leg, fixture)).join(' + ')} /> : null}
     </div>
   </div>;
 }
@@ -297,20 +288,4 @@ function SettlementReceipt({ certificate, label }: { certificate: Parameters<typ
   if (receipt.data) return <a className="text-link" href={`${explorer}/tx/${receipt.data}`} target="_blank" rel="noreferrer">{label} <ExternalLink size={13} /></a>;
   if (receipt.error) return <button className="link-button" onClick={() => setRetry(count => count + 1)}>Retry receipt lookup</button>;
   return <span className="muted">Looking up receipt…</span>;
-}
-
-function ActivityFeed({ market, session }: { market: Market; session: Session }) {
-  const [retry, setRetry] = useState(0);
-  const activity = useQuery(`stakes-${market.id}`, () => readActivity(market.id), session.refresh + retry, 45000);
-  const events = activity.data?.events ?? [];
-  const points = events.map((event, i) => [events.length > 1 ? i * 600 / (events.length - 1) : 0, 140 - (poolShare({ yes: event.args.yesPool, no: event.args.noPool }) ?? 0) * 1.4]);
-  return <section className="panel activity-panel"><div className="section-label"><Activity size={16} /> LitVM activity</div><h2>Pool movement</h2>
-    {activity.error ? <ErrorBox>Recent LitVM activity couldn’t be loaded. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
-    {points.length > 1 ? <div className="chart-wrap"><div className="chart-axis"><span>100%</span><span>50%</span><span>0%</span></div>
-      <svg className="chart" viewBox="0 -4 600 148" preserveAspectRatio="none" role="img" aria-label="YES share after each recorded stake">
-        <polyline points={points.map(pair => pair.join(',')).join(' ')} fill="none" stroke="#b7f9cc" strokeWidth="2" vectorEffect="non-scaling-stroke" />
-      </svg></div> : !activity.error && <p className="muted">{!activity.data ? 'Loading recent stakes…' : points.length === 1 ? 'Pool movement appears after two stakes.' : activity.data.partial ? 'No recent stakes in the available history.' : 'No stakes have been placed in this pool yet.'}</p>}
-    {activity.data?.partial && <p className="muted">Activity covers the last 25,000 LiteForge blocks.</p>}
-    {[...events].reverse().slice(0, 8).map(event => <div className="activity" key={`${event.transactionHash}-${event.logIndex}`}><span className={event.args.yes ? 'yes' : 'no'}>{event.args.yes ? 'YES' : 'NO'}</span><span><Amount value={event.args.amount} /></span><a href={`${explorer}/tx/${event.transactionHash}`} target="_blank" rel="noreferrer">{event.args.wallet.slice(0, 6)}…{event.args.wallet.slice(-4)} <ExternalLink size={12} /></a></div>)}
-  </section>;
 }

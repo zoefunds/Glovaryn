@@ -1,4 +1,4 @@
-import { encodeAbiParameters, isAddress, keccak256, type Address } from 'viem';
+import { isAddress, type Address } from 'viem';
 import { SportsHubAbi } from './abi';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import adjudication from '../deployments/football-studio.json' with { type: 'json' };
@@ -13,20 +13,19 @@ if (!isAddress(hubAddress) || !isAddress(resolverAddress)) throw new Error('Inva
 
 export const sportsHub = { address: hubAddress as Address, abi: SportsHubAbi } as const;
 export const sportsResolver = resolverAddress as Address;
-export const sportsGenesis = BigInt(import.meta.env.VITE_SPORTS_DEPLOY_BLOCK || sports.market.block);
 export { leagues };
 
 const matchNamespace = sportsHub.address.slice(-12).toLowerCase();
 const matchPattern = new RegExp(`^/sports/${matchNamespace}-([1-9]\\d{0,19})(?:/([1-9]\\d{0,76}))?$`);
 
-export function matchPath(id: bigint, selection?: bigint) {
-  return `/sports/${matchNamespace}-${id}${selection === undefined ? '' : `/${selection}`}`;
+export function matchPath(id: bigint) {
+  return `/sports/${matchNamespace}-${id}`;
 }
 
 export function matchRoute(path: string) {
   const match = matchPattern.exec(path) ?? (import.meta.env.DEV ? /^\/sports\/([1-9]\d{0,19})(?:\/([1-9]\d{0,76}))?$/.exec(path) : null);
   if (!match) return;
-  return { id: BigInt(match[1]), selected: match[2] ? BigInt(match[2]) : undefined };
+  return { id: BigInt(match[1]) };
 }
 
 export async function readFixture(id: bigint, address = sportsHub.address) {
@@ -61,28 +60,6 @@ export async function readFixtures(limit: number) {
   }
   return { count, rows };
 }
-export async function readOffer(id: bigint, verifiedFixtureId?: bigint) {
-  const [market, legs, fixtureId] = await Promise.all([
-    rpcClient.readContract({ ...sportsHub, functionName: 'market', args: [id] }),
-    rpcClient.readContract({ ...sportsHub, functionName: 'legsFor', args: [id] }),
-    verifiedFixtureId ?? rpcClient.readContract({ ...sportsHub, functionName: 'fixtureOf', args: [id] }),
-  ]);
-  return { ...market, id, fixtureId, legs };
-}
-export async function fixturesOffers(id: bigint, page: number) {
-  const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureMarketCount', args: [id] });
-  const first = BigInt(page * 28);
-  const remaining = count - first;
-  const length = remaining <= 0n ? 0 : Math.min(28, Number(remaining));
-  const ids = await Promise.all(Array.from({ length }, (_, i) =>
-    rpcClient.readContract({ ...sportsHub, functionName: 'fixtureMarket', args: [id, first + BigInt(i)] })));
-  return { count, offers: await Promise.all(ids.map(marketId => readOffer(marketId, id))) };
-}
-export function lookupOffer(id: bigint, legs: readonly number[]) {
-  const key = keccak256(encodeAbiParameters([{ type: 'uint256' }, { type: 'uint16[]' }], [id, legs]));
-  return rpcClient.readContract({ ...sportsHub, functionName: 'existingOffer', args: [key] });
-}
-
 export function fixturePhase(fixture: Fixture, now: number) {
   if (fixture.result === 1) return 'Final score';
   if (fixture.result === 2) return 'Void';
@@ -92,13 +69,6 @@ export function fixturePhase(fixture: Fixture, now: number) {
   if (now >= Number(fixture.kickoff)) return 'Staking closed';
   return 'Closed for kickoff';
 }
-export const offerGroups = [
-  { title: 'Full-time result', legs: [100, 101, 102] },
-  { title: 'Total goals', legs: [202, 203, 204, 212, 213, 214] },
-  { title: 'Both teams to score', legs: [300, 301] },
-  { title: 'Double chance', legs: [500, 501, 502] },
-  { title: 'Team goals', legs: [601, 602, 611, 612, 701, 702, 711, 712] },
-];
 export function legLabel(leg: number, fixture: Pick<Fixture, 'home' | 'away'>) {
   const period = selectionPeriod(leg);
   const family = Math.floor(normalizePeriodSelection(leg) / 100);
@@ -126,15 +96,6 @@ export async function readFootballDecision(fixture: Fixture) {
     throw new Error('Inconsistent GenLayer score data.');
   }
   return { status, home, away };
-}
-
-export type Market = Awaited<ReturnType<typeof readOffer>>;
-export function offerPhase(offer: Market, fixture: Fixture, now: number) {
-  if (offer.outcome === 1) return 'YES won';
-  if (offer.outcome === 2) return 'NO won';
-  if (offer.outcome === 3) return 'Refund';
-  if (fixture.result) return 'Result ready';
-  return fixturePhase(fixture, now);
 }
 
 export function sportSourceLink(fixture: Fixture) {
