@@ -45,7 +45,7 @@ Public pre-match odds supply the listed results and goal totals where available.
 
 First-half result and goal-total prices open before kickoff when the match feed has full play-by-play coverage. GenLayer independently verifies the first-half score after full time and the hosted relay certifies it on LitVM. [First-half testnet trace](docs/testnet-settlement-trace.md#atlético-vs-betis-on-december-6-2026)
 
-My bets offers full and partial pre-match Cashout for eligible Singles and cross-fixture Multiples. Cashout uses the latest posted pre-match price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction.
+The Cashout tab in My bets lists tickets with a current contract quote. Eligible Singles and cross-fixture Multiples support full and partial Cashout. Cashout uses the latest posted price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction.
 
 ## Deployment and operation
 

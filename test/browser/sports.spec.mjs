@@ -447,6 +447,30 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
   await page.getByRole('navigation', { name: 'Primary' }).getByRole('link', { name: 'My bets' }).click();
 
   const ticket = page.locator('.book-history-entry').filter({ hasText: 'Westport to win' });
+  const group = page.locator('.history-group').filter({ has: ticket });
+  const historyStatus = page.getByRole('group', { name: 'Bet history status' });
+  const view = name => historyStatus.getByRole('button', { name, exact: true }).click();
+  await view('Cashout');
+  await expect(group.locator('.history-group-summary')).toContainText('9.7 zUSDC');
+
+  const [, registrar] = await wallet.getAddresses();
+  const [offers, goals] = await Promise.all(['offersFor', 'goalModel'].map(functionName =>
+    client.readContract({ ...book, functionName, args: [2n] })));
+  const publish = async prices => {
+    const hash = await wallet.writeContract({ ...book, functionName: 'publishModeledPrices', account: registrar, args: [2n, prices, goals] });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  };
+  await publish([]);
+  try {
+    await view('Open');
+    await expect(ticket).toBeVisible();
+    await view('Cashout');
+    await expect(page.getByText('No cashout offers on this page', { exact: true })).toBeVisible();
+  } finally {
+    await publish(offers);
+  }
+  await view('Open');
+  await view('Cashout');
   await ticket.getByRole('button', { name: 'Cashout', exact: true }).click();
   await ticket.getByLabel('Share to cash out').selectOption('5000');
   await expect(ticket.getByText('4.85 zUSDC', { exact: true })).toBeVisible();
@@ -469,6 +493,10 @@ test('a bettor can partially cash out, edit the remaining ticket, and cash out t
   await replacement.getByRole('button', { name: 'Confirm cashout' }).click();
   await expect(replacement).toContainText('Cashed out');
   expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(999_400_000n);
+  await page.setViewportSize({ width: 320, height: 700 });
+  await view('Cashout');
+  await expect(page.getByText('No cashout offers on this page', { exact: true })).toBeVisible();
+  expect(await historyStatus.evaluate(element => element.scrollWidth)).toBeLessThanOrEqual(await historyStatus.evaluate(element => element.clientWidth));
 });
 
 test('a booked Multiple opens in a new browser at current odds without a stake', async ({ page, browser }) => {
@@ -1257,6 +1285,8 @@ test('all three sportsbook histories keep their routes, edit earlier tickets and
     await page.goForward();
     await expect(tabs.getByRole('button', { name: 'Earlier tickets', exact: true })).toHaveAttribute('aria-pressed', 'true');
     const group = page.locator('.history-group').filter({ has: page.getByRole('heading', { name: match, exact: true }) });
+    await page.getByRole('group', { name: 'Bet history status' }).getByRole('button', { name: 'Cashout', exact: true }).click();
+    await expect(group.locator('.history-group-summary')).toContainText('9.7 zUSDC');
     await group.getByRole('button', { name: 'Cashout', exact: true }).click();
     await group.getByRole('button', { name: 'Edit bet', exact: true }).click();
     const slip = page.getByRole('complementary', { name: 'Bet slip' });

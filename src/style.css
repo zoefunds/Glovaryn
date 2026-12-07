@@ -515,7 +515,7 @@ select { padding: 0 8px; font-size: 13px; }
 }
 @container (max-width: 475px) {
   .history-toolbar { grid-template-columns: minmax(0, 1fr); gap: 8px; }
-  .history-filters { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); width: 100%; }
+  .history-filters > button { flex: 1 1 auto; }
   .claimable-total { padding: 10px 3px 2px; border-top: 1px solid var(--line); }
   .history-group-header, .book-history-entry { padding-inline: 12px; }
   .book-history-entry { grid-template-columns: minmax(0, 1fr); }

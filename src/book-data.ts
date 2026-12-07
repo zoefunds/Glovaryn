@@ -469,11 +469,11 @@ export async function verifySlip(selections: readonly Selection[], fixturesToQuo
   return { prices, reserve, quotes, deadlines };
 }
 
-export function readCashoutQuote(id: bigint, fraction: number, kind: BookKind) {
-  return rpcClient.readContract({ ...bookFor(kind), functionName: 'cashoutQuote', args: [id, fraction] });
+export function readCashoutQuote(id: bigint, fraction: number, kind: BookKind, blockNumber?: bigint) {
+  return rpcClient.readContract({ ...bookFor(kind), functionName: 'cashoutQuote', args: [id, fraction], blockNumber });
 }
 
-export const ticketViews = ['All', 'Open', 'Claimable', 'Settled'] as const;
+export const ticketViews = ['All', 'Open', 'Cashout', 'Claimable', 'Settled'] as const;
 export type TicketView = typeof ticketViews[number];
 export type TicketCursor = { offset: bigint; total?: bigint };
 const ticketGroupsPerPage = 20;
@@ -486,7 +486,7 @@ const ticketSearchSize = 2 * Number(ticketWindow);
 export const canClaimTicket = (ticket: { amount: bigint; grade: number }) => ticket.amount > 0n && ticket.grade === 0;
 
 function matchesTicketView(view: TicketView, ticket: { grade: number; result: number; amount: bigint }) {
-  if (view === 'Open') return ticket.result === 0;
+  if (view === 'Open' || view === 'Cashout') return ticket.result === 0;
   if (view === 'Claimable') return canClaimTicket(ticket);
   if (view === 'Settled') return ticket.result !== 0 && !canClaimTicket(ticket);
   return true;
@@ -495,6 +495,7 @@ function matchesTicketView(view: TicketView, ticket: { grade: number; result: nu
 export async function readMyTickets(account: Address, cursor: TicketCursor, view: TicketView, kind: BookKind) {
   const contract = bookFor(kind);
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const requiresPending = view === 'Open' || view === 'Cashout' || view === 'Claimable';
   const readPage = (offset: bigint, size: bigint) => rpcClient.readContract({
     ...contract, functionName: 'myBets', args: [account, offset, size], blockNumber,
   });
@@ -516,9 +517,11 @@ export async function readMyTickets(account: Address, cursor: TicketCursor, view
       const batch = ids.slice(from, from + ticketReadSize);
       const candidates = await Promise.all(batch.map(async (id, index) => {
         const entry = entries[from + index];
-        if ((view === 'Open' || view === 'Claimable') && entry.grade !== 0) return undefined;
+        if (requiresPending && entry.grade !== 0) return undefined;
+        const cashoutOffer = view === 'Cashout' ? (await readCashoutQuote(id, TICKET_UNITS, kind, blockNumber))[0] : 0n;
+        if (view === 'Cashout' && cashoutOffer === 0n) return undefined;
         const [result, amount, cashout] = await rpcClient.readContract({ ...contract, functionName: 'ticketOutcome', args: [id], blockNumber });
-        const ticket = { id, ...entry, result, amount, cashout };
+        const ticket = { id, ...entry, result, amount, cashout, cashoutOffer };
         return matchesTicketView(view, ticket) ? ticket : undefined;
       }));
       const matches = candidates.filter(ticket => ticket !== undefined);

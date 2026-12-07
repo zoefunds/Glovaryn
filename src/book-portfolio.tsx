@@ -13,6 +13,7 @@ const firstPage = { offset: 0n };
 const emptyText: Record<TicketView, string> = {
   All: 'No tickets on this page',
   Open: 'No open bets on this page',
+  Cashout: 'No cashout offers on this page',
   Claimable: 'No claimable payouts on this page',
   Settled: 'No settled bets on this page',
 };
@@ -159,6 +160,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
       const detailsId = `bet-history-${book}-${key}`;
       const stake = tickets.reduce((total, ticket) => total + ticket.stake, 0n);
       const toClaim = tickets.reduce((total, ticket) => total + (canClaimTicket(ticket) ? ticket.amount : 0n), 0n);
+      const cashoutOffer = tickets.length === 1 ? first.cashoutOffer : 0n;
       const toggleLabel = expanded ? 'Collapse' : 'Expand';
       return <article key={key} className="panel history-group">
         <header className="history-group-header">
@@ -166,11 +168,12 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
             <ClubCrest id={fixture.homeId} name={fixture.home} /><ClubCrest id={fixture.awayId} name={fixture.away} away />
           </div>}<div><h3>{fixture ? <a {...fixtureLink(fixture)}>{title}</a> : title}</h3>
             <span>{fixture ? `${dateLabel(fixture.kickoff)} · ${tickets.length} ${tickets.length === 1 ? 'Single' : 'Singles'}` : `Ticket #${first.id}`}</span></div></div>
-          {collapsible && <>
-            <dl className="history-group-summary">
-              <div><dt>{tickets.length === 1 ? 'Stake' : 'Total stake'}</dt><dd><Amount value={stake} /></dd></div>
-              {toClaim > 0n && <div><dt>To claim</dt><dd><Amount value={toClaim} /></dd></div>}
-            </dl>
+          {(collapsible || cashoutOffer > 0n) && <dl className="history-group-summary">
+            {collapsible && <div><dt>{tickets.length === 1 ? 'Stake' : 'Total stake'}</dt><dd><Amount value={stake} /></dd></div>}
+            {toClaim > 0n && <div><dt>To claim</dt><dd><Amount value={toClaim} /></dd></div>}
+            {cashoutOffer > 0n && <div><dt>Cashout offer</dt><dd><Amount value={cashoutOffer} /></dd></div>}
+          </dl>}
+          {collapsible &&
             <button type="button" className="secondary history-group-toggle" aria-label={`${toggleLabel} ${title}`} aria-expanded={expanded}
               aria-controls={detailsId} onClick={() => {
                 setExpandedGroups(previous => {
@@ -180,8 +183,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
                   return next;
                 });
                 if (expanded && tickets.some(ticket => ticket.id === cashoutId)) setCashoutId(undefined);
-              }}>{toggleLabel} <ChevronDown size={16} aria-hidden="true" /></button>
-          </>}
+              }}>{toggleLabel} <ChevronDown size={16} aria-hidden="true" /></button>}
         </header>
         <div id={detailsId} hidden={!expanded}>
           {expanded && tickets.map(ticket => <div className="book-history-entry" key={ticket.id}>
@@ -198,6 +200,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
                 ticket.grade === 1 || ticket.grade === 4 ? 'Paid' : ticket.result ? 'Payout' : 'Potential return'}</dt>
                 <dd><Amount value={ticket.result ? ticket.amount : ticket.potentialReturn * BigInt(TICKET_UNITS - ticket.cashout.retired) / BigInt(TICKET_UNITS)} /></dd></div>
               {ticket.cashout.credited > 0n && ticket.cashout.retired < TICKET_UNITS && <div><dt>Already cashed out</dt><dd><Amount value={ticket.cashout.credited} /></dd></div>}
+              {tickets.length > 1 && ticket.cashoutOffer > 0n && <div><dt>Cashout offer</dt><dd><Amount value={ticket.cashoutOffer} /></dd></div>}
             </dl>
             <div className="history-status" data-result={ticket.result}><State status={ticket.cashout.replacement ? `Edited · #${ticket.cashout.replacement}` : gradeNames[ticket.result]} />
               <div className="history-actions">
