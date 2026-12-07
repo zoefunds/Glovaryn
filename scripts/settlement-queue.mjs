@@ -130,9 +130,11 @@ export async function scheduleFixturePrices(fixtures, recover = false) {
   return queueFixturePrices(priceCheckpointMessages(kickoffOrder(fixtures), Math.floor(Date.now() / 1000), recover, activeInPlayAddress()));
 }
 
-export async function scheduleStagedPeriodPrices() {
+export async function scheduleStagedPeriodPrices(fixtureId) {
   if (!canSeedStagedPeriods()) return 0;
-  return queueFixturePrices(stagedPeriodPriceMessages(await recentFixtures(hub), Math.floor(Date.now() / 1000)));
+  const fixtures = await recentFixtures(hub);
+  const selected = fixtureId === undefined ? fixtures : fixtures.filter(fixture => fixture.id === fixtureId);
+  return queueFixturePrices(stagedPeriodPriceMessages(selected, Math.floor(Date.now() / 1000)));
 }
 
 export function stagedPeriodPriceMessages(fixtures, now) {

@@ -66,7 +66,9 @@ for (let offset = 0; offset < fixtures.length; offset += 3) {
     const [listed, target] = lines.slice(i * 2, i * 2 + 2);
     const replacement = new Map(target.map(offer => [offer.selection, offer.price]));
     const missing = listed.filter(offer => !replacement.has(offer.selection));
-    const removedCorrectScores = expanded ? missing.filter(({ selection }) => selection >= 400 && selection < 500).map(offer => offer.selection) : [];
+    const reachedOfferLimit = expanded && target.length === 64 && target.some(offer => offer.selection >= 1500);
+    const removedCorrectScores = reachedOfferLimit
+      ? missing.filter(({ selection }) => selection >= 400 && selection < 500).map(offer => offer.selection) : [];
     const preserved = listed.filter(offer => !removedCorrectScores.includes(offer.selection));
     const stagedOffers = expanded ? target.length : target.filter(offer => offer.selection < 800).length;
     const pricesMatch = preserved.every(offer => replacement.get(offer.selection) === offer.price) &&

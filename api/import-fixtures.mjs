@@ -17,7 +17,13 @@ export default async function handler(request, response) {
   if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
-    if (group === 'stage-period-prices') return response.status(200).json({ stagedPricesQueued: await scheduleStagedPeriodPrices() });
+    if (group === 'stage-period-prices') {
+      const { fixture } = request.query;
+      if (fixture !== undefined && (typeof fixture !== 'string' || !/^[1-9]\d{0,19}$/.test(fixture))) {
+        return response.status(400).json({ error: 'Invalid fixture ID.' });
+      }
+      return response.status(200).json({ stagedPricesQueued: await scheduleStagedPeriodPrices(fixture ? BigInt(fixture) : undefined) });
+    }
     if (group === 'highlights') return response.status(200).json({ highlightsQueued: await recoverHighlights() });
     if (group === 'first-half-settlement') {
       const { fixture } = request.query;
