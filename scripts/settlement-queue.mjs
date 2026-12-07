@@ -2,7 +2,7 @@ import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, hub, settlementWindow } from './automatic-settlement.mjs';
 import { pricingContract } from './fixture-pricing.mjs';
-import { scheduleInPlay } from './in-play-queue.mjs';
+import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
 import { reserveBooks } from './reserve-sweep.mjs';
@@ -10,7 +10,6 @@ import { highlightsArchiveEnabled, missingHighlights } from './highlights-archiv
 
 export const queue = new QueueClient({ region: queueRegion });
 export const settlementTopic = 'glovaryn-fresh-fixture-settlement';
-export const pricingTopic = 'glovaryn-fresh-fixture-prices';
 export const reserveTopic = 'glovaryn-fresh-reserve-sweep';
 export const highlightsTopic = 'glovaryn-fresh-match-highlights';
 const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
@@ -89,6 +88,7 @@ export async function recoverFirstHalf(id, client = publicClient, destination = 
 }
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
+  const sameTime = new Map();
   return fixtures.flatMap(({ id, kickoff }) => {
     const untilKickoff = Number(kickoff) - now;
     const retentionSeconds = untilKickoff - 300;
@@ -100,18 +100,25 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
     if (mirrorAddress && checkpoints.every(checkpoint => checkpoint.delaySeconds > 300)) {
       checkpoints.push({ slot: `seed-${mirrorAddress}`, delaySeconds: 0 });
     }
-    return checkpoints.map(({ slot, delaySeconds }) => ({
-      payload: { id: String(id), checkpoint: slot },
-      idempotencyKey: priceKey(id, slot),
-      retentionSeconds, delaySeconds,
-    }));
+    return checkpoints.map(({ slot, delaySeconds }) => {
+      const collisions = sameTime.get(delaySeconds) ?? 0;
+      sameTime.set(delaySeconds, collisions + 1);
+      // Stagger simultaneous kickoff checks and reserve time for live slots.
+      const stagger = Math.min(collisions * 3, 90);
+      return {
+        payload: { id: String(id), checkpoint: slot },
+        idempotencyKey: priceKey(id, slot),
+        retentionSeconds, delaySeconds: Math.min(delaySeconds + stagger, retentionSeconds - 60),
+      };
+    });
   });
 }
 
 export async function scheduleFixturePrices(fixtures, recover = false) {
-  const messages = priceCheckpointMessages(fixtures, Math.floor(Date.now() / 1000), recover, activeInPlayAddress());
+  const ordered = [...fixtures].sort((first, next) => Number(first.kickoff - next.kickoff));
+  const messages = priceCheckpointMessages(ordered, Math.floor(Date.now() / 1000), recover, activeInPlayAddress());
   for (let offset = 0; offset < messages.length; offset += 48) {
-    const results = await queue.sendBatch(pricingTopic, messages.slice(offset, offset + 48));
+    const results = await priceQueue.sendBatch(pricingTopic, messages.slice(offset, offset + 48));
     if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected one or more price checks.');
   }
   return messages.length;

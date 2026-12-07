@@ -4,13 +4,14 @@ import { abi } from 'genlayer-js';
 import { NonceTooLowError } from 'viem';
 import earlierBook from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
+import vercel from '../vercel.json' with { type: 'json' };
 import { addFirstHalfMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, pricingTopic, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { earlierPriceOperator } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
-import { handOffInPlaySlot, inPlaySeedSlots, inPlayTopic } from '../scripts/in-play-queue.mjs';
+import { handOffInPlaySlot, inPlaySeedSlots, pricingTopic, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
 import { hub, scoreCheckInterval, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
 import { halfTimeMethod, halfTimeView, verifiedHalfTimeScore } from '../scripts/football-half-time.mjs';
@@ -203,6 +204,15 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   assert.equal(mirrored.filter(message => message.delaySeconds === 0).length, 1);
   assert.ok(mirrored.some(message => message.idempotencyKey.endsWith(`seed-${mirror}`)));
   assert.equal(priceCheckpointMessages([fixture], now, true, mirror).filter(message => message.delaySeconds === 0).length, 1);
+  const simultaneous = Array.from({ length: 40 }, (_, index) => ({ ...fixture, id: BigInt(index + 1) }));
+  const seedDelays = priceCheckpointMessages(simultaneous, now, true).filter(message => message.payload.checkpoint.startsWith('recovery-'))
+    .map(message => message.delaySeconds);
+  assert.deepEqual(seedDelays.slice(0, 4), [0, 3, 6, 9]);
+  assert.equal(seedDelays.length, simultaneous.length);
+  assert.equal(Math.max(...seedDelays), 90);
+  const nearlyClosed = simultaneous.map(item => ({ ...item, kickoff: BigInt(now + 365) }));
+  const remaining = priceCheckpointMessages(nearlyClosed, now, true);
+  assert.ok(remaining.length && remaining.every(message => message.delaySeconds + 60 <= message.retentionSeconds));
 });
 
 test('only the deployment serving the canonical site runs background jobs', async context => {
@@ -246,8 +256,10 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
   assert.equal(price[2].idempotencyKey, check.idempotencyKey);
   assert.deepEqual(settlement.slice(0, 2), [settlementTopic, { id: '15', hub: hub.address, step: 0, ...proof }]);
   assert.equal(settlement[2].idempotencyKey, `fixture-${hub.address}-15-settlement`);
-  assert.equal(inPlay[0], inPlayTopic);
-  assert.equal(inPlay[1].slot % 30, 0);
+  assert.equal(inPlay[0], pricingTopic);
+  assert.ok(validInPlaySlot(inPlay[1].slot));
+  assert.deepEqual(Object.entries(vercel.functions).flatMap(([path, config]) => (config.experimentalTriggers ?? [])
+    .filter(trigger => trigger.topic === pricingTopic).map(trigger => [path, trigger.maxConcurrency])), [['api/refresh-prices.mjs', 1]]);
   assert.ok(inPlay[1].slot >= now - 29 && inPlay[1].slot <= now + 1);
   assert.equal(inPlay[2].idempotencyKey, `in-play-${inPlay[1].slot}`);
 });

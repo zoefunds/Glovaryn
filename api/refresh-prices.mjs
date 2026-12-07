@@ -1,18 +1,36 @@
 import { refreshFixturePrices } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, pricingTopic, queue, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
+import { inPlayEnabled, processInPlaySlot } from '../scripts/in-play-publisher.mjs';
+import { handOffInPlaySlot, priceQueue, pricingTopic, scheduleNextInPlaySlot, validInPlaySlot } from '../scripts/price-queue.mjs';
+import { handOffPriceCheck, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
-export default queue.handleNodeCallback(async (job, metadata) => {
+async function runInPlaySlot(job, metadata) {
+  if (!validInPlaySlot(job.slot) || job.id !== undefined) throw new Error('Invalid in-play slot.');
+  try {
+    const destination = await workerDestination();
+    if (destination || metadata.topicName !== pricingTopic) return await handOffInPlaySlot(job.slot, destination ?? priceQueue);
+    if (inPlayEnabled()) await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot));
+  } catch (error) {
+    console.error('In-play price job failed', job.slot, error.shortMessage ?? error.message);
+    throw new Error('In-play price job will retry.');
+  }
+}
+
+// Both price jobs that use the sportsbook publisher run in this consumer.
+export default priceQueue.handleNodeCallback(async (job, metadata) => {
+  if (job?.slot !== undefined) return runInPlaySlot(job, metadata);
   if (!job || typeof job.id !== 'string' || !/^[1-9]\d{0,19}$/.test(job.id) ||
       (job.checkpoint !== undefined && (typeof job.checkpoint !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(job.checkpoint)))) {
     throw new Error('Invalid football price job.');
   }
   try {
     const destination = await workerDestination();
-    if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? queue);
+    if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? priceQueue);
     console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id), scheduleFirstHalf));
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
     throw new Error('Pre-match price check will retry.');
   }
-}, { retry: (_, metadata) => metadata.deliveryCount >= 3 ? { acknowledge: true } : { afterSeconds: 30 * metadata.deliveryCount } });
+}, { retry: (error, metadata) => metadata.deliveryCount >= 3 ? { acknowledge: true } : {
+  afterSeconds: error.message === 'In-play price job will retry.' ? 10 : 30 * metadata.deliveryCount,
+} });

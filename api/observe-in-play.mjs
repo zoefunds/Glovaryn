@@ -1,11 +1,8 @@
-import { inPlayEnabled, processInPlaySlot } from '../scripts/in-play-publisher.mjs';
-import { handOffInPlaySlot, inPlayInterval, inPlayQueue, inPlayTopic, scheduleNextInPlaySlot } from '../scripts/in-play-queue.mjs';
+import { handOffInPlaySlot, priceQueue, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
-export default inPlayQueue.handleNodeCallback(async (job, metadata) => {
-  if (!Number.isSafeInteger(job?.slot) || job.slot <= 0 || job.slot % inPlayInterval !== 0) throw new Error('Invalid in-play slot.');
-  const destination = await workerDestination();
-  if (destination || metadata.topicName !== inPlayTopic) return handOffInPlaySlot(job.slot, destination ?? inPlayQueue);
-  if (!inPlayEnabled()) return;
-  await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot));
+// Earlier deployments can still deliver delayed slots to this queue.
+export default priceQueue.handleNodeCallback(async job => {
+  if (!validInPlaySlot(job?.slot)) throw new Error('Invalid in-play slot.');
+  await handOffInPlaySlot(job.slot, await workerDestination() ?? priceQueue);
 }, { retry: (_, metadata) => metadata.deliveryCount >= 3 ? { acknowledge: true } : { afterSeconds: 10 } });
