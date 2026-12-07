@@ -9,5 +9,10 @@
   "tx": "0xab0f9809be154d5cee21b0bbb076de9868f8010ae30973db017e42daadae38d2",
   "block": "78673704",
   "models": true,
-  "cashout": true
+  "cashout": true,
+  "verifiedBuild": {
+    "sourceRevision": "5c838eed37e67da13cc3aec36826df8f5f7fe7b7",
+    "creationHash": "0x22067eba015dbc40b569cb52ace307b87a9064f0c505ac2a80b722d52d940859",
+    "runtimeHash": "0x17ef2fc872d6d8000b62020f21bc643cb832ff3aa93a140c2b2902e670a8d8b9"
+  }
 }

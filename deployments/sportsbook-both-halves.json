@@ -10,5 +10,10 @@
   "block": "78657627",
   "halfTimeResults": "0x72fdf49a27f711a21c4c8177a763470b0128e6a9",
   "periodPrices": "0xab55e63c4990a3d55d88cdf00829f4594fca22a1",
-  "periods": 2
+  "periods": 2,
+  "verifiedBuild": {
+    "sourceRevision": "5c838eed37e67da13cc3aec36826df8f5f7fe7b7",
+    "creationHash": "0x6fbaefab7f54c48f9f996977c8c55b8a7a541470d0c805ac6b4903be02bf5c19",
+    "runtimeHash": "0xf2644272f753907939cfd700d63a7e02f1e367e045bedf720a25f08b3d445b58"
+  }
 }

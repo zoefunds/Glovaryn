@@ -68,9 +68,9 @@ contract Sportsbook is ReentrancyGuard {
     uint256 public constant MAX_SINGLES = 50;
     uint256 public constant MAX_SYSTEM_LEGS = 15;
     uint256 public constant MAX_GROUP_PICKS = 8;
-    uint16 private constant BPS = 10_000;
+    uint16 internal constant BPS = 10_000;
     uint256 private constant PROBABILITY_SCALE = 1e27;
-    uint256 private constant MIN_CASHOUT = 10_000;
+    uint256 internal constant MIN_CASHOUT = 10_000;
 
     IERC20 public immutable token;
     SportsHub public immutable sports;
@@ -442,7 +442,7 @@ contract Sportsbook is ReentrancyGuard {
         emit BetSettled(id, grade, payout);
     }
 
-    function _remainingValue(uint256 id, uint256 fullValue) private view returns (uint256) {
+    function _remainingValue(uint256 id, uint256 fullValue) internal view returns (uint256) {
         return Math.mulDiv(fullValue, BPS - cashouts[id].retired, BPS);
     }
 
@@ -514,14 +514,26 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function _retire(uint256 id, uint16 fraction, uint16 expectedUnits, uint256 minimum, uint64 deadline) private returns (uint256 amount) {
-        Bet storage ticket = bets[id];
-        if (ticket.bettor != msg.sender) revert Unauthorized();
+        if (bets[id].bettor != msg.sender) revert Unauthorized();
         if (block.timestamp > deadline) revert CashoutExpired();
         uint16 units;
         (amount, units) = cashoutQuote(id, fraction);
         if (amount == 0) revert CashoutUnavailable();
         if (units != expectedUnits || amount < minimum) revert CashoutQuoteChanged();
+        _applyCashout(id, amount, units);
+    }
 
+    function _supportsCashout(uint256 id) internal view returns (bool) {
+        if (systemSizes[id] != 0) return false;
+        Leg[] storage legs = placedLegs[id];
+        for (uint256 i; i < legs.length; ++i) {
+            if (combinedSelections[id][legs[i].fixtureId].length != 0) return false;
+        }
+        return true;
+    }
+
+    function _applyCashout(uint256 id, uint256 amount, uint16 units) internal {
+        Bet storage ticket = bets[id];
         CashoutState storage state = cashouts[id];
         uint256 oldLiability = _remainingValue(id, ticket.potentialReturn);
         state.retired += units;
