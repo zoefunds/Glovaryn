@@ -1,6 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
+import footballRegistry from '../deployments/football-registry.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import { importFixtures } from '../scripts/fixture-import.mjs';
-import { footballHub } from '../scripts/automatic-settlement.mjs';
+import { footballHub, hub } from '../scripts/automatic-settlement.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
 import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
@@ -14,7 +16,10 @@ export default async function handler(request, response) {
   if (request.method !== 'GET' || actual.length !== token.length || !timingSafeEqual(actual, token)) {
     return response.status(401).end();
   }
-  const group = request.query.group;
+  const { group, target } = request.query;
+  if (target !== undefined && (target !== 'football' || !fixtureGroups.includes(group))) {
+    return response.status(400).json({ error: 'Invalid fixture import target.' });
+  }
   if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices', 'stage-football-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
@@ -43,11 +48,16 @@ export default async function handler(request, response) {
       return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued });
     }
     const fixtures = [];
-    const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });
+    const isFootball = target === 'football';
+    const contract = isFootball ? footballHub : hub;
+    const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture),
+      ...(isFootball ? { registry: footballRegistry, priceBook: footballPricing } : {}),
+    });
     const [queued, pricesQueued, inPlayQueued] = await Promise.all([
-      scheduleFixtures(fixtures), scheduleFixturePrices(fixtures), scheduleInPlay(fixtures),
+      scheduleFixtures(fixtures, contract), scheduleFixturePrices(fixtures, false, contract), isFootball ? 0 : scheduleInPlay(fixtures),
     ]);
-    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200).json({ ...report, queued, pricesQueued, inPlayQueued });
+    return response.status(report.errors.length || report.deferred > 0 ? 502 : 200)
+      .json({ ...report, registry: contract.address, queued, pricesQueued, inPlayQueued });
   } catch (error) {
     console.error(error.shortMessage ?? error.message);
     return response.status(503).json({ error: 'Fixture import failed. See deployment logs.' });

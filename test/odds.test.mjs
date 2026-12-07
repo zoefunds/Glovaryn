@@ -315,6 +315,24 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
   assert.equal(inPlay[2].idempotencyKey, `in-play-${inPlay[1].slot}`);
 });
 
+test('football price and period jobs keep their registry identity when fixture IDs overlap', async () => {
+  const messages = [];
+  const destination = { send: async (...message) => { messages.push(message); } };
+  const now = Math.floor(Date.now() / 1000);
+  const fixture = { id: 1n, kickoff: BigInt(now + 7200) };
+  const [earlier] = priceCheckpointMessages([fixture], now);
+  const [football] = priceCheckpointMessages([fixture], now, false, undefined, footballHub);
+  assert.equal(earlier.payload.hub, undefined);
+  assert.equal(football.payload.hub, footballHub.address);
+  assert.notEqual(earlier.idempotencyKey, football.idempotencyKey);
+  await handOffPriceCheck(football.payload, destination);
+  assert.deepEqual(messages[0].slice(0, 2), [pricingTopic, football.payload]);
+  assert.equal(messages[0][2].idempotencyKey, football.idempotencyKey);
+  await scheduleFirstHalf('1', fixture.kickoff, destination, footballHub.address);
+  assert.deepEqual(messages[1][1], { id: '1', hub: footballHub.address, step: 0, firstHalf: true });
+  await assert.rejects(handOffPriceCheck({ ...football.payload, hub: '0x' + 'a'.repeat(40) }, destination), /Unknown pricing registry/);
+});
+
 test('Vercel background entry points load their deployed imports', async () => {
   await import('../scripts/check-worker-entrypoints.mjs');
 });

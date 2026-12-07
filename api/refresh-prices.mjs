@@ -3,6 +3,7 @@ import { inPlayEnabled, processInPlaySlot } from '../scripts/in-play-publisher.m
 import { handOffInPlaySlot, priceQueue, pricingTopic, scheduleNextInPlaySlot, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { handOffPriceCheck, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
+import { hub, settlementTarget } from '../scripts/automatic-settlement.mjs';
 
 async function runInPlaySlot(job, metadata) {
   if (!validInPlaySlot(job.slot) || job.id !== undefined) throw new Error('Invalid in-play slot.');
@@ -23,6 +24,10 @@ export default priceQueue.handleNodeCallback(async (job, metadata) => {
       (job.checkpoint !== undefined && (typeof job.checkpoint !== 'string' || !/^[a-zA-Z0-9-]{1,64}$/.test(job.checkpoint)))) {
     throw new Error('Invalid football price job.');
   }
+  const target = settlementTarget(job.hub ?? hub.address);
+  if (!target || job.hub !== undefined && isStagedPeriodCheckpoint(job.checkpoint)) {
+    throw new Error('Invalid football price job registry.');
+  }
   try {
     const destination = await workerDestination();
     if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? priceQueue);
@@ -30,7 +35,9 @@ export default priceQueue.handleNodeCallback(async (job, metadata) => {
       console.log('Staged period price check', job.id, await seedStagedPeriodPrices(BigInt(job.id), scheduleFirstHalf));
       return;
     }
-    console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id), scheduleFirstHalf));
+    const queueFirstHalf = (id, kickoff, registry) => scheduleFirstHalf(id, kickoff, undefined, registry);
+    console.log('Pre-match price check', job.id, target.contract.address,
+      await refreshFixturePrices(BigInt(job.id), queueFirstHalf, target.contract.address));
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
     throw new Error('Pre-match price check will retry.');

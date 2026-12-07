@@ -3,6 +3,9 @@ import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
+import footballRegistry from '../deployments/football-registry.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
@@ -124,12 +127,16 @@ export function summaryPriceUpdate(data, fixture) {
   return null;
 }
 
-export async function refreshFixturePrices(id, scheduleFirstHalf) {
+export async function refreshFixturePrices(id, scheduleFirstHalf, registry = hub.address) {
+  const isFootball = isAddressEqual(registry, footballRegistry.market.address);
+  const record = isFootball ? footballPricing : deployment;
+  if (!isAddressEqual(registry, record.registry)) throw new Error('Unknown pricing registry.');
+  const contract = { address: record.registry, abi: registrarAbi };
   const [fixture, block, chainId] = await Promise.all([
-    publicClient.readContract({ ...hub, functionName: 'fixture', args: [id] }),
+    publicClient.readContract({ ...contract, functionName: 'fixture', args: [id] }),
     publicClient.getBlock(), publicClient.getChainId(),
   ]);
-  if (chainId !== chain.id || deployment.chainId !== chain.id) throw new Error('Wrong LitVM chain for prices.');
+  if (chainId !== chain.id || record.chainId !== chain.id) throw new Error('Wrong LitVM chain for prices.');
   if (fixture.result || fixture.kickoff - block.timestamp <= 330n) return 'closed';
   const slug = leagues[fixture.league]?.slug;
   if (!slug) throw new Error('Unsupported league for prices.');
@@ -145,15 +152,18 @@ export async function refreshFixturePrices(id, scheduleFirstHalf) {
   let result = 'unavailable';
   if (update) {
     const wallet = walletFor('REGISTRAR_KEY');
-    if (!isAddressEqual(wallet.account.address, deployment.publisher)) throw new Error('Wrong LitVM price publisher.');
-    result = await publishFixturePrices(wallet, id, update.offers, update.suspend);
+    if (!isAddressEqual(wallet.account.address, record.publisher)) throw new Error('Wrong LitVM price publisher.');
+    result = await publishFixturePrices(wallet, id, update.offers, update.suspend, record);
   }
-  const operator = await liveOperator();
+  const selected = await liveOperator(isFootball ? footballBook.address : activeInPlayAddress());
+  const operator = selected && isAddressEqual(selected.registry, registry) ? selected : undefined;
   if (operator) {
-    const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff));
-    console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator, update?.firstHalfCoverage, queueFirstHalf));
-    for (const earlier of earlierPriceOperators(operator).filter(book => id <= book.through)) {
-      const result = await syncPrematchPrices(id, earlier, update?.firstHalfCoverage, queueFirstHalf);
+    const source = { address: record.address, abi: priceAbi };
+    const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff, registry));
+    console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, { ...operator, source }, update?.firstHalfCoverage, queueFirstHalf));
+    const earlierBooks = isFootball ? [] : earlierPriceOperators(operator).filter(book => id <= book.through);
+    for (const earlier of earlierBooks) {
+      const result = await syncPrematchPrices(id, { ...earlier, source }, update?.firstHalfCoverage, queueFirstHalf);
       console.log('Earlier sportsbook pre-match price check', String(id), result, earlier.contract.address);
     }
   }

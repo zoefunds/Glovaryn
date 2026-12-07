@@ -3,6 +3,8 @@ import prematch from '../deployments/sportsbook.json' with { type: 'json' };
 import outgoing from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { publicClient, walletFor } from './litvm.mjs';
 
@@ -37,6 +39,8 @@ export function earlierPriceOperators(operator, lastFixture = process.env.EARLIE
 export async function liveOperator(address = activeInPlayAddress()) {
   if (!address) return null;
   if (!isAddress(address) || isAddressEqual(address, prematch.address)) throw new Error('Set a dedicated in-play sportsbook address.');
+  const isFootballBook = isAddressEqual(address, footballBook.address);
+  const source = isFootballBook ? footballPricing : prematch;
   const contract = { address, abi: liveAbi };
   const wallet = walletFor('IN_PLAY_PRICE_KEY');
   const [publisher, registry, token] = await Promise.all([
@@ -44,10 +48,10 @@ export async function liveOperator(address = activeInPlayAddress()) {
     publicClient.readContract({ ...contract, functionName: 'sports' }),
     publicClient.readContract({ ...contract, functionName: 'token' }),
   ]);
-  if (!isAddressEqual(publisher, wallet.account.address) || isAddressEqual(publisher, prematch.publisher) ||
-      !isAddressEqual(registry, prematch.registry) || !isAddressEqual(token, prematch.currency)) {
+  if (!isAddressEqual(publisher, wallet.account.address) || isAddressEqual(publisher, source.publisher) ||
+      !isAddressEqual(registry, source.registry) || !isAddressEqual(token, source.currency)) {
     throw new Error('The in-play sportsbook must use the active fixture registry, zUSDC and its dedicated publisher.');
   }
-  const bothHalves = isAddressEqual(address, bothHalvesBook.address);
-  return { contract, wallet, periods: bothHalves || isAddressEqual(address, periodBook.address), bothHalves };
+  const bothHalves = isFootballBook || isAddressEqual(address, bothHalvesBook.address);
+  return { contract, wallet, registry, periods: bothHalves || isAddressEqual(address, periodBook.address), bothHalves };
 }

@@ -2,6 +2,7 @@ import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, footballHub, hub, settlementTarget, settlementWindow } from './automatic-settlement.mjs';
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { canSeedStagedPeriods, pricingContract, stagedPeriodCheckpoint } from './fixture-pricing.mjs';
 import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
@@ -14,7 +15,7 @@ export const queue = new QueueClient({ region: queueRegion });
 export const settlementTopic = 'glovaryn-fresh-fixture-settlement';
 export const reserveTopic = 'glovaryn-fresh-reserve-sweep';
 export const highlightsTopic = 'glovaryn-fresh-match-highlights';
-const priceKey = (id, checkpoint) => `prices-${pricingContract.address}-${id}-${checkpoint}`;
+const priceKey = (id, checkpoint, address = pricingContract.address) => `prices-${address}-${id}-${checkpoint}`;
 export const settlementKey = (id, hub, firstHalf = false) => `fixture-${hub}-${id}-${firstHalf ? 'half-time' : 'settlement'}`;
 const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
 
@@ -62,9 +63,12 @@ export async function continueReserveSweep(job, destination = queue) {
 }
 
 export async function handOffPriceCheck(job, destination) {
+  const target = settlementTarget(job.hub ?? hub.address);
+  if (!target) throw new Error('Unknown pricing registry.');
+  const isFootball = target.contract === footballHub;
   const checkpoint = job.checkpoint ?? `handoff-${Math.floor(Date.now() / 60_000)}`;
-  await destination.send(pricingTopic, { id: job.id, checkpoint }, {
-    idempotencyKey: priceKey(job.id, checkpoint), retentionSeconds: 900,
+  await destination.send(pricingTopic, { id: job.id, checkpoint, ...(isFootball ? { hub: footballHub.address } : {}) }, {
+    idempotencyKey: priceKey(job.id, checkpoint, isFootball ? footballPricing.address : undefined), retentionSeconds: 900,
   });
 }
 
@@ -87,8 +91,10 @@ function settlementMessage(id, kickoff, contract, firstHalf, now) {
   };
 }
 
-export async function scheduleFirstHalf(id, kickoff, destination = queue) {
-  const { payload, ...options } = settlementMessage(id, kickoff, hub, true, Math.floor(Date.now() / 1000));
+export async function scheduleFirstHalf(id, kickoff, destination = queue, registry = hub.address) {
+  const target = settlementTarget(registry);
+  if (!target) throw new Error('Unknown period settlement registry.');
+  const { payload, ...options } = settlementMessage(id, kickoff, target.contract, true, Math.floor(Date.now() / 1000));
   await destination.send(settlementTopic, payload, options);
 }
 
@@ -127,7 +133,9 @@ export async function recoverFootballSettlement(id, client = publicClient, desti
   return await queueFootballFixture(fixture, client, destination);
 }
 
-export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
+export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress, contract = hub) {
+  const football = contract === footballHub;
+  const priceBook = football ? footballPricing.address : pricingContract.address;
   const sameTime = new Map();
   return fixtures.flatMap(({ id, kickoff }) => {
     const untilKickoff = Number(kickoff) - now;
@@ -146,8 +154,8 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
       // Stagger simultaneous kickoff checks and reserve time for live slots.
       const stagger = Math.min(collisions * 3, 90);
       return {
-        payload: { id: String(id), checkpoint: slot },
-        idempotencyKey: priceKey(id, slot),
+        payload: { id: String(id), checkpoint: slot, ...(football ? { hub: footballHub.address } : {}) },
+        idempotencyKey: priceKey(id, slot, priceBook),
         retentionSeconds, delaySeconds: Math.min(delaySeconds + stagger, retentionSeconds - 60),
       };
     });
@@ -166,8 +174,9 @@ async function queueFixturePrices(messages) {
   return messages.length;
 }
 
-export async function scheduleFixturePrices(fixtures, recover = false) {
-  return queueFixturePrices(priceCheckpointMessages(kickoffOrder(fixtures), Math.floor(Date.now() / 1000), recover, activeInPlayAddress()));
+export async function scheduleFixturePrices(fixtures, recover = false, contract = hub) {
+  const mirror = contract === footballHub ? footballBook.address : activeInPlayAddress();
+  return queueFixturePrices(priceCheckpointMessages(kickoffOrder(fixtures), Math.floor(Date.now() / 1000), recover, mirror, contract));
 }
 
 export async function scheduleStagedPeriodPrices(fixtureId) {
