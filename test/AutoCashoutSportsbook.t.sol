@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {AutoCashoutSportsbook} from "../contracts/AutoCashoutSportsbook.sol";
+import {AutoCashoutRules} from "../contracts/AutoCashoutRules.sol";
 import {FootballRegistry} from "../contracts/FootballRegistry.sol";
 import {HalfTimeResults} from "../contracts/HalfTimeResults.sol";
 import {PeriodPrices} from "../contracts/PeriodPrices.sol";
@@ -60,6 +61,8 @@ contract AutoCashoutSportsbookTest {
 
         (uint256 before, uint64 revision) = book.autoCashoutQuote(1);
         require(before == 0 && revision == 1);
+        (uint256 total, uint256[] memory armed) = book.cashoutRules().active(0, 16);
+        require(total == 1 && armed.length == 1 && armed[0] == 1);
         vm.expectRevert(AutoCashoutSportsbook.AutoCashoutNotReady.selector);
         book.executeAutoCashout(1, revision);
 
@@ -72,6 +75,8 @@ contract AutoCashoutSportsbookTest {
         require(grade == Sportsbook.Grade.CashedOut && payout == available);
         require(token.balanceOf(BETTOR) == 990e6 + available && token.balanceOf(OPERATOR) == 0);
         require(book.reserved() == 0 && book.freeReserve() == 110e6 - available);
+        (total,) = book.cashoutRules().active(0, 0);
+        require(total == 0);
         vm.expectRevert(AutoCashoutSportsbook.AutoCashoutNotReady.selector);
         book.executeAutoCashout(1, revision);
     }
@@ -101,23 +106,43 @@ contract AutoCashoutSportsbookTest {
 
     function testCancellingReplacingAndPartialCashoutInvalidateEarlierInstructions() public {
         vm.prank(BETTOR);
-        book.setAutoCashout(1, 8e6, false);
+        book.setAutoCashout(1, 14e6, false);
         vm.prank(BETTOR);
         book.setAutoCashout(1, 0, false);
         (uint256 cancelled, uint64 revision) = book.autoCashoutQuote(1);
         require(cancelled == 0 && revision == 2);
 
         vm.prank(BETTOR);
-        book.setAutoCashout(1, 9e6, false);
+        book.setAutoCashout(1, 15e6, false);
         vm.expectRevert(AutoCashoutSportsbook.AutoCashoutNotReady.selector);
         book.executeAutoCashout(1, 1);
         (uint256 amount, uint16 units) = book.cashoutQuote(1, 5000);
         vm.prank(BETTOR);
         book.cashout(1, 5000, units, amount, KICKOFF);
-        require(book.autoCashoutRule(1).threshold == 0);
+        (uint256 threshold,,) = book.cashoutRules().rules(1);
+        require(threshold == 0);
         vm.expectRevert(AutoCashoutSportsbook.AutoCashoutNotReady.selector);
         book.executeAutoCashout(1, 3);
         require(book.reserved() == 10e6 && token.balanceOf(BETTOR) == 990e6 + amount);
+    }
+
+    function testSettingAReachedThresholdPaysInTheSameTransaction() public {
+        (uint256 amount,) = book.cashoutQuote(1, 10_000);
+        vm.prank(BETTOR);
+        book.setAutoCashout(1, amount, false);
+        require(token.balanceOf(BETTOR) == 990e6 + amount);
+        (uint256 total,) = book.cashoutRules().active(0, 0);
+        require(total == 0);
+    }
+
+    function testOnlyTheSportsbookCanModifyTheRuleIndex() public {
+        AutoCashoutRules rules = book.cashoutRules();
+        vm.expectRevert(AutoCashoutRules.Unauthorized.selector);
+        rules.configure(1, 9e6, false);
+        vm.expectRevert(AutoCashoutRules.Unauthorized.selector);
+        rules.clear(1);
+        vm.expectRevert(AutoCashoutRules.InvalidPage.selector);
+        rules.active(0, 17);
     }
 
     function _price(uint32 odds) private {

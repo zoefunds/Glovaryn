@@ -1,5 +1,5 @@
 import { processHalfTimeSettlement, processSettlement, settlementWindow } from '../scripts/automatic-settlement.mjs';
-import { handOffSettlement, queue, scheduleHighlights, scheduleReserveSweep, settlementKey, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { handOffSettlement, queue, scheduleAutoCashout, scheduleHighlights, scheduleReserveSweep, settlementKey, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 
 export default queue.handleNodeCallback(async (job, metadata) => {
@@ -16,7 +16,11 @@ export default queue.handleNodeCallback(async (job, metadata) => {
     const next = await (job.firstHalf ? processHalfTimeSettlement : processSettlement)(BigInt(job.id), job);
     if (!next) return;
     if (next.certified) {
-      await Promise.all([job.firstHalf ? undefined : scheduleHighlights(job.id, next.hub), next.certified === 1 ? scheduleReserveSweep(next.hub) : undefined]);
+      await Promise.all([
+        job.firstHalf ? undefined : scheduleHighlights(job.id, next.hub),
+        next.certified === 1 ? scheduleReserveSweep(next.hub) : undefined,
+        scheduleAutoCashout(next.hub),
+      ]);
       return;
     }
     const step = job.step + 1;

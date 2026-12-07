@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isSuccessful } from 'genlayer-js';
 import { TransactionHashVariant } from 'genlayer-js/types';
-import { encodeAbiParameters, encodeDeployData, isAddress, isAddressEqual, keccak256 } from 'viem';
+import { encodeAbiParameters, encodeDeployData, getContractAddress, isAddress, isAddressEqual, keccak256 } from 'viem';
 import token from '../deployments/reserve-token.json' with { type: 'json' };
 import registry from '../deployments/sports.json' with { type: 'json' };
 import sportsbook from '../deployments/sportsbook.json' with { type: 'json' };
@@ -20,12 +20,20 @@ import footballRegistry from '../deployments/football-registry.json' with { type
 import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import footballHalfTime from '../deployments/football-half-time-results.json' with { type: 'json' };
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import autoCashoutBook from '../deployments/football-auto-cashout.json' with { type: 'json' };
 import resolver from '../deployments/football-studio.json' with { type: 'json' };
 import halfTimeResolver from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { halfTimeResolverCode } from './football-half-time.mjs';
 import { artifact, chain, publicClient } from './litvm.mjs';
 import { studio } from './studio.mjs';
+
+function verifyRuntime(name, code, deployedBytecode) {
+  assert.equal(code.length, deployedBytecode.object.length, `${name} runtime bytecode size differs`);
+  const runtime = Buffer.from(code.slice(2), 'hex');
+  for (const { start, length } of Object.values(deployedBytecode.immutableReferences ?? {}).flat()) runtime.fill(0, start, start + length);
+  assert.ok(runtime.equals(Buffer.from(deployedBytecode.object.slice(2), 'hex')), `${name} runtime bytecode differs`);
+}
 
 async function verifyLitVM(name, { address, tx, block, verifiedBuild }, constructorArgs, settings) {
   const { abi, bytecode, deployedBytecode } = artifact(name);
@@ -45,10 +53,7 @@ async function verifyLitVM(name, { address, tx, block, verifiedBuild }, construc
   } else {
     const deploymentData = encodeDeployData({ abi, bytecode: bytecode.object, args: constructorArgs });
     assert.equal(creation.input.toLowerCase(), deploymentData.toLowerCase(), `${name} creation bytecode or constructor arguments differ`);
-    assert.equal(code.length, deployedBytecode.object.length, `${name} runtime bytecode size differs`);
-    const runtime = Buffer.from(code.slice(2), 'hex');
-    for (const { start, length } of Object.values(deployedBytecode.immutableReferences ?? {}).flat()) runtime.fill(0, start, start + length);
-    assert.ok(runtime.equals(Buffer.from(deployedBytecode.object.slice(2), 'hex')), `${name} runtime bytecode differs`);
+    verifyRuntime(name, code, deployedBytecode);
   }
   await Promise.all(Object.entries(settings).map(async ([functionName, expected]) => {
     const actual = await publicClient.readContract({ abi, address, functionName });
@@ -62,7 +67,7 @@ const litvmChainId = await publicClient.getChainId();
 assert.ok([chain.id, token.chainId, registry.chainId, sportsbook.chainId, live.chainId, lossSettlement.chainId,
   winClaims.chainId, multiBookWinClaims.chainId, halfTimeResults.chainId, periodPrices.chainId, periodBook.chainId,
   bothHalvesPrices.chainId, bothHalvesBook.chainId, footballRegistry.chainId, footballPricing.chainId,
-  footballHalfTime.chainId, footballBook.chainId].every(id => id === litvmChainId));
+  footballHalfTime.chainId, footballBook.chainId, autoCashoutBook.chainId].every(id => id === litvmChainId));
 assert.ok([registry.currency, sportsbook.currency, live.currency].every(address => isAddressEqual(address, token.address)));
 assert.ok([sportsbook.registry, live.registry].every(address => isAddressEqual(address, registry.market.address)));
 const litvm = [
@@ -121,6 +126,25 @@ litvm.push(await verifyLitVM('PeriodSportsbook', footballBook,
     sports: footballBook.registry, token: footballBook.currency, publisher: footballBook.publisher, treasury: footballBook.treasury,
     halfTimeResults: footballBook.halfTimeResults, periodPrices: footballBook.periodPrices, BRAND: 'Glovaryn', PERIODS: 2,
   }));
+
+assert.ok(isAddressEqual(autoCashoutBook.registry, footballBook.registry) && isAddressEqual(autoCashoutBook.currency, token.address));
+assert.ok(isAddressEqual(autoCashoutBook.halfTimeResults, footballHalfTime.address) && isAddressEqual(autoCashoutBook.periodPrices, bothHalvesPrices.address));
+litvm.push(await verifyLitVM('AutoCashoutSportsbook', autoCashoutBook,
+  [autoCashoutBook.registry, autoCashoutBook.currency, autoCashoutBook.publisher, autoCashoutBook.treasury, autoCashoutBook.halfTimeResults, autoCashoutBook.periodPrices], {
+    sports: autoCashoutBook.registry, token: autoCashoutBook.currency, publisher: autoCashoutBook.publisher, treasury: autoCashoutBook.treasury,
+    halfTimeResults: autoCashoutBook.halfTimeResults, periodPrices: autoCashoutBook.periodPrices, cashoutRules: autoCashoutBook.cashoutRules,
+    BRAND: 'Glovaryn', PERIODS: 2,
+  }));
+const rulesAddress = autoCashoutBook.cashoutRules;
+assert.ok(isAddressEqual(rulesAddress, getContractAddress({ from: autoCashoutBook.address, nonce: 1n })));
+const rulesArtifact = JSON.parse(readFileSync(new URL('../out/AutoCashoutRules.sol/AutoCashoutRules.via-ir.json', import.meta.url)));
+const [rulesCode, rulesBook] = await Promise.all([
+  publicClient.getCode({ address: rulesAddress }),
+  publicClient.readContract({ address: rulesAddress, abi: rulesArtifact.abi, functionName: 'sportsbook' }),
+]);
+assert.ok(rulesCode && isAddressEqual(rulesBook, autoCashoutBook.address));
+verifyRuntime('AutoCashoutRules', rulesCode, rulesArtifact.deployedBytecode);
+litvm.push({ contract: 'AutoCashoutRules', address: rulesAddress, deployment: autoCashoutBook.tx, block: autoCashoutBook.block, runtimeHash: keccak256(rulesCode) });
 
 const client = await studio();
 async function verifyStudio(record, source) {

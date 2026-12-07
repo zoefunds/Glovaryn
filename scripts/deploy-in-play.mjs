@@ -3,19 +3,21 @@ import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
 const cli = process.argv.slice(2);
-const periods = cli[0] === '--period';
+const autoCashout = cli[0] === '--auto-cashout';
+const periods = autoCashout || cli[0] === '--period';
 const [resumeHash, extra] = periods ? cli.slice(1) : cli;
 if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');
-const defaultRecord = periods ? 'sportsbook-both-halves.json' : 'sportsbook-in-play.json';
+const defaultRecord = autoCashout ? 'football-auto-cashout.json' : periods ? 'sportsbook-both-halves.json' : 'sportsbook-in-play.json';
 const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL(`../deployments/${defaultRecord}`, import.meta.url);
-const prematch = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook.json', import.meta.url)));
+const pricingRecord = autoCashout ? 'football-pricing.json' : 'sportsbook.json';
+const prematch = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL(`../deployments/${pricingRecord}`, import.meta.url)));
 if (existsSync(output)) throw new Error('In-play deployment record already exists.');
 if (await publicClient.getChainId() !== chain.id) throw new Error('Wrong LiteForge chain.');
 
 const wallet = walletFor('DEPLOY_KEY');
 const publisher = walletFor('IN_PLAY_PRICE_KEY').account.address;
 const { currency, treasury } = prematch;
-const selectedRegistry = process.env.SPORTS_DEPLOYMENT_RECORD;
+const selectedRegistry = process.env.SPORTS_DEPLOYMENT_RECORD || (autoCashout && new URL('../deployments/football-registry.json', import.meta.url));
 const registryRecord = selectedRegistry ? JSON.parse(readFileSync(selectedRegistry)) : undefined;
 if (registryRecord && (registryRecord.chainId !== chain.id || !isAddressEqual(registryRecord.currency, currency))) {
   throw new Error('The selected registry must use the current LiteForge zUSDC.');
@@ -25,11 +27,13 @@ if ([prematch.publisher, treasury, wallet.account.address].some(address => isAdd
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }
 const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/both-halves-prices.json', import.meta.url))) : undefined;
-const results = periods ? JSON.parse(readFileSync(process.env.HALF_TIME_DEPLOYMENT_RECORD || new URL('../deployments/half-time-results.json', import.meta.url))) : undefined;
+const resultsRecord = autoCashout ? 'football-half-time-results.json' : 'half-time-results.json';
+const results = periods ? JSON.parse(readFileSync(process.env.HALF_TIME_DEPLOYMENT_RECORD || new URL(`../deployments/${resultsRecord}`, import.meta.url))) : undefined;
 if (periods && (publication.chainId !== chain.id || publication.periods !== 2 || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {
   throw new Error('Expected deployed period contracts for this fixture registry.');
 }
-const { abi, bytecode, deployedBytecode } = artifact(periods ? 'PeriodSportsbook' : 'LiveSportsbook');
+const name = autoCashout ? 'AutoCashoutSportsbook' : periods ? 'PeriodSportsbook' : 'LiveSportsbook';
+const { abi, bytecode, deployedBytecode } = artifact(name);
 const args = [registry, currency, publisher, treasury, ...(periods ? [results.address, publication.address] : [])];
 const data = encodeDeployData({ abi, bytecode: bytecode.object, args });
 let hash = resumeHash;
@@ -83,5 +87,15 @@ if (periods) {
 }
 const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber),
   ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address, periods: 2 } : {}) };
+if (autoCashout) {
+  const rules = await publicClient.readContract({ ...contract, functionName: 'cashoutRules' });
+  const { abi } = artifact('AutoCashoutRules');
+  const [registeredBook, [count]] = await Promise.all([
+    publicClient.readContract({ address: rules, abi, functionName: 'sportsbook' }),
+    publicClient.readContract({ address: rules, abi, functionName: 'active', args: [0n, 0n] }),
+  ]);
+  if (!isAddressEqual(registeredBook, address) || count !== 0n) throw new Error('The Auto Cashout rule index is inconsistent.');
+  record.cashoutRules = rules;
+}
 writeFileSync(output, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log(record);

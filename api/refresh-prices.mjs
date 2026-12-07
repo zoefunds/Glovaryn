@@ -1,7 +1,7 @@
 import { isStagedPeriodCheckpoint, refreshFixturePrices, seedStagedPeriodPrices } from '../scripts/fixture-pricing.mjs';
 import { inPlayEnabled, processInPlaySlot } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, priceQueue, pricingTopic, scheduleNextInPlaySlot, validInPlaySlot } from '../scripts/price-queue.mjs';
-import { handOffPriceCheck, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, scheduleAutoCashout, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { hub, settlementTarget } from '../scripts/automatic-settlement.mjs';
 
@@ -13,7 +13,9 @@ async function runInPlaySlot(job, metadata) {
   try {
     const destination = await workerDestination();
     if (destination || metadata.topicName !== pricingTopic) return await handOffInPlaySlot(job.slot, destination ?? priceQueue, registry);
-    if (inPlayEnabled()) await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot, registry), registry);
+    if (inPlayEnabled() && await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot, registry), registry)) {
+      await scheduleAutoCashout(registry);
+    }
   } catch (error) {
     console.error('In-play price job failed', registry, job.slot, error.shortMessage ?? error.message);
     throw new Error('In-play price job will retry.');
@@ -41,6 +43,7 @@ export default priceQueue.handleNodeCallback(async (job, metadata) => {
     const queueFirstHalf = (id, kickoff, registry) => scheduleFirstHalf(id, kickoff, undefined, registry);
     console.log('Pre-match price check', job.id, target.contract.address,
       await refreshFixturePrices(BigInt(job.id), queueFirstHalf, target.contract.address));
+    await scheduleAutoCashout(target.contract.address);
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
     throw new Error('Pre-match price check will retry.');

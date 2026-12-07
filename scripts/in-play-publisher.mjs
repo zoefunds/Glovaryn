@@ -149,4 +149,5 @@ export async function processInPlaySlot(continueMonitoring, registry = hub.addre
     if (Date.now() >= deadline) break;
     await publishObservation(earlier, fixture, state, observation, baseline, block.timestamp);
   }
+  return active.length > 0;
 }

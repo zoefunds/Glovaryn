@@ -2,6 +2,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import test from 'node:test';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import { releaseLosses, reserveBooks } from '../scripts/reserve-sweep.mjs';
+import { scanAutoCashout } from '../scripts/auto-cashout.mjs';
 
 const address = reserveBooks.at(-1).address;
 const eventAbi = parseAbi(['event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)']);
@@ -72,4 +73,42 @@ test('a full newest page leaves older RPC reads to the next job', async () => {
   equal(await sweep('10'), undefined);
   deepEqual(pages.slice(1), [[3n, 8n], [1n, 2n]]);
   equal(writes.length, 1);
+});
+
+test('Auto Cashout keeps one armed-ticket index snapshot across bounded quote pages', async context => {
+  const sportsbook = '0x1111111111111111111111111111111111111111';
+  const rules = '0x2222222222222222222222222222222222222222';
+  const registry = '0x3333333333333333333333333333333333333333';
+  const currency = '0x4444444444444444444444444444444444444444';
+  const previous = process.env.AUTO_CASHOUT_SPORTSBOOK;
+  process.env.AUTO_CASHOUT_SPORTSBOOK = sportsbook;
+  context.after(() => {
+    if (previous === undefined) delete process.env.AUTO_CASHOUT_SPORTSBOOK;
+    else process.env.AUTO_CASHOUT_SPORTSBOOK = previous;
+  });
+  const armed = [21n, 28n, 33n, 42n, 50n, 56n, 71n, 72n, 83n, 94n];
+  const requested = [];
+  const client = {
+    getChainId: async () => 4441,
+    getBlockNumber: async () => 100n,
+    async readContract({ address, functionName, args, blockNumber }) {
+      if (functionName === 'active') {
+        equal(address, rules);
+        equal(blockNumber, 100n);
+        equal(args[1], 8n);
+        return [BigInt(armed.length), armed.slice(Number(args[0]), Number(args[0] + args[1]))];
+      }
+      return ({ cashoutRules: rules, sports: registry, token: currency, sportsbook })[functionName];
+    },
+    async multicall({ contracts }) {
+      requested.push(contracts.map(({ args: [id] }) => id));
+      return contracts.map(() => [0n, 1n]);
+    },
+  };
+  const job = { address: sportsbook, auto: true, slot: 1, offset: '0' };
+  const deployment = { registry, currency };
+  const next = await scanAutoCashout(job, client, undefined, deployment);
+  deepEqual(next, { ...job, offset: '8', block: '100' });
+  equal(await scanAutoCashout(next, client, undefined, deployment), undefined);
+  deepEqual(requested, [armed.slice(0, 8), armed.slice(8)]);
 });

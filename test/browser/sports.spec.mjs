@@ -7,6 +7,7 @@ import { artifact } from '../../scripts/litvm.mjs';
 import { applyInPlayObservation, inPlayObservations } from '../../scripts/in-play-publisher.mjs';
 import { syncPrematchPrices } from '../../scripts/fixture-pricing.mjs';
 import { relaySettlementTransaction } from '../../scripts/settlement-core.mjs';
+import { scanAutoCashout } from '../../scripts/auto-cashout.mjs';
 
 const rpc = 'http://127.0.0.1:18545';
 const chain = defineChain({ id: 4441, name: 'Local', rpcUrls: { default: { http: [rpc] } } });
@@ -1436,6 +1437,64 @@ test('football registry cutover preserves claims, archived replays and earlier b
     const settled = parseEventLogs({ abi, eventName: 'BetSettled', logs: receipt.logs });
     expect(settled.map(event => event.address.toLowerCase()).sort()).toEqual([...originals, current].map(target => target.address.toLowerCase()).sort());
   } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
+test('Auto Cashout pays the bettor through the hosted scan after the quote reaches the saved threshold', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, registrar, , , , , , , publisher, bettor] = await wallet.getAddresses();
+  const football = { address: getContractAddress({ from: owner, nonce: 12n }), abi: artifact('FootballRegistry').abi };
+  const auto = { address: getContractAddress({ from: owner, nonce: 15n }), abi: artifact('AutoCashoutSportsbook').abi };
+  const beforeAddress = process.env.AUTO_CASHOUT_SPORTSBOOK;
+  const config = { registry: football.address, currency: token.address };
+  const job = { address: auto.address, auto: true, slot: 1, offset: '0' };
+  const account = mnemonicToAccount('test test test test test test test test test test test junk', { addressIndex: 7 });
+  const operator = createWalletClient({ account, chain, transport: custom({ async request(input) {
+    const result = await client.request(input, { retryCount: 0 });
+    if (input.method === 'eth_sendRawTransaction') await client.request({ method: 'evm_mine' });
+    return result;
+  } }, { retryCount: 0 }) });
+  async function send(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status, functionName).toBe('success');
+  }
+  try {
+    process.env.AUTO_CASHOUT_SPORTSBOOK = auto.address;
+    const start = (await client.getBlock()).timestamp + 3600n;
+    const id = (await client.readContract({ ...football, functionName: 'fixtureCount' })) + 1n;
+    await send(football, registrar, 'registerFixture', [0, 22020n, start, 70, 71, 'Audit City', 'River FC']);
+    await send(book, owner, 'withdrawReserve', [100_000_000n]);
+    await send(token, owner, 'approve', [auto.address, 100_000_000n]);
+    await send(auto, owner, 'depositReserve', [100_000_000n]);
+    if ((await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })) < 10_000_000n) {
+      await send(token, bettor, 'claim', []);
+    }
+    await send(auto, publisher, 'publishPrices', [id, [{ selection: 100, price: 2_000_000 }]]);
+    await send(token, bettor, 'approve', [auto.address, 10_000_000n]);
+    await send(auto, bettor, 'placeSingles', [[{ fixtureId: id, selection: 100, price: 2_000_000 }], 10_000_000n, false]);
+    const balance = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
+
+    await connectTestWallet(page, bettor);
+    await page.goto('http://127.0.0.1:15179/portfolio', { waitUntil: 'domcontentloaded' });
+    await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+    const group = page.locator('.history-group').filter({ hasText: 'Audit City vs River FC' });
+    await group.getByRole('button', { name: 'Cashout', exact: true }).click();
+    const panel = page.getByRole('region', { name: 'Auto Cashout' });
+    await panel.getByLabel('Threshold in zUSDC').fill('12');
+    await panel.getByRole('button', { name: 'Set rule' }).click();
+    await expect(panel.getByRole('status')).toContainText('At or above 12');
+    expect(await scanAutoCashout(job, client, operator, config)).toBeUndefined();
+    expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(balance);
+
+    await send(auto, publisher, 'publishPrices', [id, [{ selection: 100, price: 1_600_000 }]]);
+    expect(await scanAutoCashout(job, client, operator, config)).toBeUndefined();
+    await expect.poll(() => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(balance + 12_125_000n);
+    expect(await client.readContract({ ...auto, functionName: 'reserved' })).toBe(0n);
+    await expect(group.getByText('Cashed out', { exact: true })).toBeVisible({ timeout: 40_000 });
+  } finally {
+    if (beforeAddress === undefined) delete process.env.AUTO_CASHOUT_SPORTSBOOK;
+    else process.env.AUTO_CASHOUT_SPORTSBOOK = beforeAddress;
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }
 });

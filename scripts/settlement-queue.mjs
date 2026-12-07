@@ -9,6 +9,7 @@ import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
 import { liveAddressForRegistry } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
 import { reserveBooks } from './reserve-sweep.mjs';
+import { configuredAutoCashout, hasAutoCashoutRules } from './auto-cashout.mjs';
 import { highlightsArchiveEnabled, missingHighlights } from './highlights-archive.mjs';
 
 export const queue = new QueueClient({ region: queueRegion });
@@ -60,6 +61,21 @@ export async function scheduleReserveSweep(registry) {
 
 export async function continueReserveSweep(job, destination = queue) {
   await destination.send(reserveTopic, job, { idempotencyKey: reserveKey(job), retentionSeconds: settlementWindow });
+}
+
+export async function scheduleAutoCashout(registry = footballHub.address, destination = queue) {
+  if (settlementTarget(registry)?.contract !== footballHub || !process.env.RESERVE_SWEEP_KEY) return;
+  const book = configuredAutoCashout();
+  if (!book || !await hasAutoCashoutRules(book)) return;
+  const job = { address: book.address, auto: true, slot: Math.floor(Date.now() / 10_000), offset: '0' };
+  await continueAutoCashout(job, destination);
+}
+
+export async function continueAutoCashout(job, destination = queue) {
+  await destination.send(reserveTopic, job, {
+    idempotencyKey: `auto-cashout-${job.address}-${job.slot}-${job.offset}`,
+    retentionSeconds: 300,
+  });
 }
 
 export async function handOffPriceCheck(job, destination) {

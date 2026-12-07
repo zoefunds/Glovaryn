@@ -6,6 +6,7 @@ import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { t
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
+import { configuredAutoCashout } from './auto-cashout.mjs';
 import { publicClient, walletFor } from './litvm.mjs';
 
 const liveAbi = [...priceAbi, ...parseAbi([
@@ -21,26 +22,33 @@ export function activeInPlayAddress() {
 }
 
 export function footballBookActive(address = activeInPlayAddress()) {
-  return Boolean(address && isAddressEqual(address, footballBook.address));
+  const auto = configuredAutoCashout();
+  return Boolean(address && (isAddressEqual(address, footballBook.address) || auto && isAddressEqual(address, auto.address)));
 }
 
 export function liveAddressForRegistry(registry, active = activeInPlayAddress()) {
-  if (isAddressEqual(registry, footballBook.registry)) return active ? footballBook.address : undefined;
+  if (isAddressEqual(registry, footballBook.registry)) return footballBookActive(active) ? active : active ? footballBook.address : undefined;
   if (isAddressEqual(registry, bothHalvesBook.registry)) return footballBookActive(active) ? bothHalvesBook.address : active;
   throw new Error('Unknown in-play registry.');
 }
 
-function mirrorOperator(operator, book, lastFixture, periods) {
+function mirrorOperator(operator, book, lastFixture, periods, bothHalves = false) {
   if (!lastFixture || !/^[1-9]\d{0,19}$/.test(lastFixture)) return;
   const through = BigInt(lastFixture);
   if (through >= 2n ** 64n || !isAddressEqual(operator.wallet.account.address, book.publisher) ||
-      !isAddressEqual(book.registry, bothHalvesBook.registry) || !isAddressEqual(book.currency, bothHalvesBook.currency)) return;
-  return { ...operator, contract: { address: book.address, abi: liveAbi }, periods, bothHalves: false, through };
+      !isAddressEqual(book.registry, operator.registry) || !isAddressEqual(book.currency, bothHalvesBook.currency)) return;
+  return { ...operator, contract: { address: book.address, abi: liveAbi }, periods, bothHalves, through };
 }
 
 export function earlierPriceOperators(operator, lastFixture = process.env.EARLIER_CASHOUT_LAST_FIXTURE,
   periodLastFixture = process.env.PERIOD_CASHOUT_LAST_FIXTURE) {
-  if (!operator?.periods || !isAddressEqual(operator.registry, bothHalvesBook.registry)) return [];
+  if (!operator?.periods) return [];
+  if (!isAddressEqual(operator.registry, bothHalvesBook.registry)) {
+    const auto = configuredAutoCashout();
+    const earlier = auto && isAddressEqual(operator.contract.address, auto.address) &&
+      mirrorOperator(operator, footballBook, process.env.FOOTBALL_CASHOUT_LAST_FIXTURE, true, true);
+    return earlier ? [earlier] : [];
+  }
   const earlier = [mirrorOperator(operator, outgoing, lastFixture, false)];
   if (operator.bothHalves) earlier.unshift(mirrorOperator(operator, periodBook, periodLastFixture, true));
   return earlier.filter(Boolean);
@@ -49,7 +57,7 @@ export function earlierPriceOperators(operator, lastFixture = process.env.EARLIE
 export async function liveOperator(address = activeInPlayAddress()) {
   if (!address) return null;
   if (!isAddress(address) || isAddressEqual(address, prematch.address)) throw new Error('Set a dedicated in-play sportsbook address.');
-  const isFootballBook = isAddressEqual(address, footballBook.address);
+  const isFootballBook = footballBookActive(address);
   const source = isFootballBook ? footballPricing : prematch;
   const contract = { address, abi: liveAbi };
   const wallet = walletFor('IN_PLAY_PRICE_KEY');

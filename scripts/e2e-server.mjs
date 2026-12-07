@@ -46,6 +46,7 @@ const earlierPeriodBook = await deploy('PeriodSportsbook', [hub.address, token.a
 const footballRegistry = await deploy('FootballRegistry', [signer, registrar]);
 const footballResults = await deploy('HalfTimeResults', [footballRegistry.address]);
 const footballBook = await deploy('PeriodSportsbook', [footballRegistry.address, token.address, livePublisher, owner, footballResults.address, periodPrices.address]);
+const autoBook = await deploy('AutoCashoutSportsbook', [footballRegistry.address, token.address, livePublisher, owner, footballResults.address, periodPrices.address]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -74,7 +75,8 @@ for (const [target, functionName, args, account] of [
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
 for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], ['15173', '', hub], ['15175', expandedBook.address, expandedHub],
-  ['15176', periodBook.address, hub], ['15177', periodBook.address, hub], ['15178', footballBook.address, footballRegistry]]) {
+  ['15176', periodBook.address, hub], ['15177', periodBook.address, hub], ['15178', footballBook.address, footballRegistry],
+  ['15179', autoBook.address, footballRegistry]]) {
   const migrated = registry.address === expandedHub.address;
   const footballCutover = registry.address === footballRegistry.address;
   const earlierBooks = port === '15177' || footballCutover;
@@ -82,6 +84,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
     stdio: 'inherit',
     env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_MULTI_BOOK_WIN_CLAIMS: winClaims.address,
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
+      VITE_AUTO_CASHOUT_SPORTSBOOK: liveAddress === autoBook.address ? liveAddress : '',
       VITE_EARLIER_SPORTSBOOK: earlierBooks ? earlierPeriodBook.address : migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
       VITE_ORIGINAL_SPORTSBOOK: earlierBooks ? liveBook.address : '',
       VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK: footballCutover ? periodBook.address : '',

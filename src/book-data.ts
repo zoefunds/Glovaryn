@@ -18,13 +18,17 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
+const autoCashoutAddress = import.meta.env.VITE_AUTO_CASHOUT_SPORTSBOOK;
+if (autoCashoutAddress && !isAddress(autoCashoutAddress)) throw new Error('Invalid Auto Cashout sportsbook address.');
+const autoCashoutActive = Boolean(autoCashoutAddress && inPlaySportsbook && isAddressEqual(autoCashoutAddress, inPlaySportsbook.address));
 const bothHalvesActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, bothHalvesDeployment.address as Address);
-const footballBookActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, footballDeployment.address as Address);
+const footballBookActive = !!inPlaySportsbook && (isAddressEqual(inPlaySportsbook.address, footballDeployment.address as Address) ||
+  autoCashoutActive && !import.meta.env.DEV);
 export const bothHalvesAvailable = bothHalvesActive || footballBookActive || import.meta.env.DEV && import.meta.env.VITE_BOTH_HALVES === '1';
 const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment, footballDeployment]
   .find(book => isAddressEqual(inPlaySportsbook.address, book.address as Address));
 const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
-  periodBook?.halfTimeResults;
+  (autoCashoutActive ? footballDeployment.halfTimeResults : periodBook?.halfTimeResults);
 if (halfTimeAddress && !isAddress(halfTimeAddress)) throw new Error('Invalid half-time results address.');
 const halfTimeAbi = parseAbi([
   'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
@@ -49,12 +53,15 @@ const previousAddress = footballBookActive ? bothHalvesDeployment.address : impo
 if (previousAddress && !isAddress(previousAddress)) throw new Error('Invalid two-half history sportsbook address.');
 const previousSportsbook = previousAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook, originalSportsbook]
   .some(book => book && isAddressEqual(previousAddress, book.address)) ? { address: previousAddress, abi: SportsbookAbi } : undefined;
+const previousFootballBook = autoCashoutActive && footballBookActive
+  ? { address: footballDeployment.address as Address, abi: SportsbookAbi } : undefined;
 const prematchHistoryBook = footballBookActive ? { address: deployment.address as Address, abi: SportsbookAbi } : sportsbook;
-export type BookKind = 'prematch' | 'live' | 'earlier' | 'original' | 'both-halves';
+export type BookKind = 'prematch' | 'live' | 'earlier' | 'original' | 'both-halves' | 'previous-football';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
 export const bookKinds: BookKind[] = inPlaySportsbook && !previousSportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1'
   ? ['prematch', 'live'] : [activeBook];
 if (previousSportsbook) bookKinds.push('both-halves');
+if (previousFootballBook) bookKinds.push('previous-football');
 if (earlierSportsbook) bookKinds.push('earlier');
 if (originalSportsbook) bookKinds.push('original');
 if (previousSportsbook) bookKinds.push('prematch');
@@ -64,15 +71,17 @@ export const bookLabel = {
   earlier: 'Earlier tickets',
   original: 'Original tickets',
   'both-halves': 'Previous two-half tickets',
+  'previous-football': 'Earlier football tickets',
 } as const;
 export function bookHistoryPath(kind: BookKind) {
   if (kind === activeBook) return '/portfolio';
   if (kind === 'original') return '/portfolio/original';
   if (kind === 'both-halves') return '/portfolio/both-halves';
+  if (kind === 'previous-football') return '/portfolio/previous-football';
   return kind === 'earlier' || !earlierSportsbook ? '/portfolio/earlier' : '/portfolio/prematch';
 }
 export function supportsInPlay(kind: BookKind) {
-  return kind === 'live' || kind === 'original' || kind === 'both-halves' || kind === 'earlier' && Boolean(earlierSportsbook &&
+  return kind === 'live' || kind === 'original' || kind === 'both-halves' || kind === 'previous-football' || kind === 'earlier' && Boolean(earlierSportsbook &&
     (isAddressEqual(earlierSportsbook.address, liveDeployment.address as Address) ||
       isAddressEqual(earlierSportsbook.address, periodDeployment.address as Address) || import.meta.env.DEV && originalSportsbook));
 }
@@ -82,6 +91,10 @@ const liveMarketAbi = parseAbi([
 ]);
 export function bookFor(kind: BookKind) {
   if (kind === 'prematch') return prematchHistoryBook;
+  if (kind === 'previous-football') {
+    if (!previousFootballBook) throw new Error('Earlier football tickets are unavailable.');
+    return previousFootballBook;
+  }
   if (kind === 'both-halves') {
     if (!previousSportsbook) throw new Error('Previous two-half tickets are unavailable.');
     return previousSportsbook;
@@ -119,7 +132,7 @@ const bookingPrefix = `G2-${fixtureNamespace.slice(2)}-`;
 const livePrefixFor = (address: Address) => `G2L-${fixtureNamespace.slice(2)}-${address.slice(2).toLowerCase()}-`;
 const liveBookingPrefix = inPlaySportsbook ? livePrefixFor(inPlaySportsbook.address) : undefined;
 const mixedBookingPrefix = liveBookingPrefix?.replace('G2L-', 'G3-');
-const historicalLivePrefixes = [earlierSportsbook, originalSportsbook].flatMap(book => book ? [livePrefixFor(book.address)] : []);
+const historicalLivePrefixes = [earlierSportsbook, originalSportsbook, previousFootballBook].flatMap(book => book ? [livePrefixFor(book.address)] : []);
 const bookingFormats = [
   { prefix: bookingPrefix, phase: 'prematch' },
   { prefix: liveBookingPrefix, phase: 'live' },
@@ -488,6 +501,24 @@ export async function verifySlip(selections: readonly Selection[], fixturesToQuo
 
 export function readCashoutQuote(id: bigint, fraction: number, kind: BookKind, blockNumber?: bigint) {
   return rpcClient.readContract({ ...bookFor(kind), functionName: 'cashoutQuote', args: [id, fraction], blockNumber });
+}
+
+const autoCashoutAbi = parseAbi([
+  'function setAutoCashout(uint256 id, uint256 threshold, bool atOrBelow)',
+  'function cashoutRules() view returns (address)',
+]);
+const autoCashoutRulesAbi = parseAbi([
+  'function rules(uint256 id) view returns (uint256 threshold, uint64 revision, bool atOrBelow)',
+]);
+let autoRulesAddress: Address | undefined;
+export function autoCashoutContract(kind: BookKind) {
+  const { address } = bookFor(kind);
+  if (autoCashoutAddress && isAddressEqual(address, autoCashoutAddress)) return { address, abi: autoCashoutAbi };
+}
+
+export async function readAutoCashoutRule(id: bigint, contract: NonNullable<ReturnType<typeof autoCashoutContract>>) {
+  autoRulesAddress ??= await rpcClient.readContract({ ...contract, functionName: 'cashoutRules' });
+  return rpcClient.readContract({ address: autoRulesAddress, abi: autoCashoutRulesAbi, functionName: 'rules', args: [id] });
 }
 
 export const ticketViews = ['All', 'Open', 'Cashout', 'Claimable', 'Settled'] as const;

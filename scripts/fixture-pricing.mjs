@@ -155,7 +155,7 @@ export async function refreshFixturePrices(id, scheduleFirstHalf, registry = hub
     if (!isAddressEqual(wallet.account.address, record.publisher)) throw new Error('Wrong LitVM price publisher.');
     result = await publishFixturePrices(wallet, id, update.offers, update.suspend, record);
   }
-  const selected = await liveOperator(isFootball ? footballBook.address : liveAddressForRegistry(registry));
+  const selected = await liveOperator(liveAddressForRegistry(registry) ?? (isFootball ? footballBook.address : undefined));
   const operator = selected && isAddressEqual(selected.registry, registry) ? selected : undefined;
   if (operator) {
     const source = { address: record.address, abi: priceAbi };

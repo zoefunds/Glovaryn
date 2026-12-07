@@ -438,6 +438,7 @@ contract Sportsbook is ReentrancyGuard {
         ticket.grade = grade;
         ticket.payout = payout;
         reserved -= _remainingValue(id, ticket.potentialReturn);
+        _clearCashoutRule(id);
         if (payout != 0) token.safeTransfer(ticket.bettor, payout);
         emit BetSettled(id, grade, payout);
     }
@@ -539,6 +540,7 @@ contract Sportsbook is ReentrancyGuard {
         state.retired += units;
         state.credited += amount;
         reserved -= oldLiability - _remainingValue(id, ticket.potentialReturn);
+        _clearCashoutRule(id);
         uint16 remaining = BPS - state.retired;
         if (remaining == 0) {
             ticket.grade = Grade.CashedOut;
@@ -549,6 +551,8 @@ contract Sportsbook is ReentrancyGuard {
         }
         emit BetCashedOut(id, amount, units, remaining);
     }
+
+    function _clearCashoutRule(uint256) internal virtual {}
 
     function ticketOutcome(uint256 id) external view returns (Grade grade, uint256 payout, CashoutState memory cashoutState) {
         (grade, payout) = currentGrade(id);

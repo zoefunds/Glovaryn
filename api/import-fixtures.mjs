@@ -5,7 +5,7 @@ import { importFixtures } from '../scripts/fixture-import.mjs';
 import { footballHub, hub } from '../scripts/automatic-settlement.mjs';
 import { footballBookActive } from '../scripts/in-play-operator.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
-import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
+import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleAutoCashout, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { fixtureGroups } from '../shared/football-competitions.mjs';
 
@@ -44,7 +44,7 @@ export default async function handler(request, response) {
       return response.status(200).json({ fixture, firstHalfQueued: true });
     }
     if (group === 'settlement') {
-      await scheduleReserveSweep();
+      await Promise.all([scheduleReserveSweep(), scheduleAutoCashout()]);
       const [report, highlightsQueued, stagedFootballQueued] = await Promise.all([scheduleRecentFixtures(), recoverHighlights(), scheduleRecentFootballFixtures()]);
       return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued });
     }
