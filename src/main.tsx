@@ -72,7 +72,7 @@ function App() {
         : portfolioBook ? <Portfolio session={session} initialBook={portfolioBook} />
         : route === '/faucet' ? <Faucet session={session} />
         : booking !== undefined ? <BookingPage code={booking} session={session} />
-        : match ? <FixturePage id={match.id} session={session} />
+        : match ? <FixturePage match={match} session={session} />
         : <Empty title="Page unavailable"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>

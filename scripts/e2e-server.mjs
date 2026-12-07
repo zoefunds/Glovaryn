@@ -85,6 +85,8 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
       VITE_EARLIER_SPORTSBOOK: earlierBooks ? earlierPeriodBook.address : migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
       VITE_ORIGINAL_SPORTSBOOK: earlierBooks ? liveBook.address : '',
       VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK: footballCutover ? periodBook.address : '',
+      VITE_PREVIOUS_FIXTURE_REGISTRY: footballCutover ? hub.address : '',
+      VITE_PREVIOUS_HALF_TIME_RESULTS: footballCutover ? periodResults.address : '',
       VITE_HALF_TIME_RESULTS: footballCutover ? footballResults.address : liveAddress === periodBook.address ? periodResults.address : '',
       VITE_BOTH_HALVES: footballCutover || liveAddress === periodBook.address ? '1' : '',
       VITE_PREMATCH_HISTORY: earlierBooks ? '' : '1' },

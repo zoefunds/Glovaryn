@@ -26,15 +26,15 @@ const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment, 
 const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
   periodBook?.halfTimeResults;
 if (halfTimeAddress && !isAddress(halfTimeAddress)) throw new Error('Invalid half-time results address.');
-const halfTimeResults = halfTimeAddress ? { address: halfTimeAddress as Address, abi: parseAbi([
+const halfTimeAbi = parseAbi([
   'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
-]) } as const : undefined;
-export const firstHalfMarketsAvailable = Boolean(halfTimeResults);
+]);
+export const firstHalfMarketsAvailable = Boolean(halfTimeAddress);
 
-export async function readHalfTimeResult(id: bigint) {
-  if (!halfTimeResults) return;
-  const [transaction, home, away] = await rpcClient.readContract({ ...halfTimeResults, functionName: 'scores', args: [id] });
-  if (transaction !== zeroHash) return { address: halfTimeResults.address, transaction, home, away };
+export async function readHalfTimeResult(id: bigint, address: Address | undefined = halfTimeAddress) {
+  if (!address) return;
+  const [transaction, home, away] = await rpcClient.readContract({ address, abi: halfTimeAbi, functionName: 'scores', args: [id] });
+  if (transaction !== zeroHash) return { address, transaction, home, away };
 }
 
 const earlierAddress = bothHalvesActive || footballBookActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;

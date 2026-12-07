@@ -4,7 +4,7 @@ import { encodeFunctionData, isAddressEqual, type Address } from 'viem';
 import { bookFor, bookHistoryPath, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, supportsInPlay, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
-import { readFixtureGroup, legLabel, matchPath, sportSourceLink, sportsHub, type Fixture } from './sports-data';
+import { readFixtureGroup, legLabel, matchPath, matchRoute, sportSourceLink, sportsHub, type Fixture } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { dateLabel, errorMessage } from './network';
 import { navigate as navigateRoute } from './routes';
@@ -125,8 +125,12 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
   const detailIds = [...expandedFixtureIds];
   const details = useQuery(`bet-fixtures-${data?.registry}-${detailIds.join(',')}`,
     () => data ? loadFixtures(detailIds, data.registry, data.blockNumber) : Promise.resolve(undefined), retry);
-  const fixtureLink = (fixture: Fixture) => data?.sameRegistry ? { href: matchPath(fixture.id) }
-    : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
+  const fixtureLink = (fixture: Fixture) => {
+    const path = matchPath(fixture.id, data?.registry);
+    const route = matchRoute(path);
+    return route && (!data || isAddressEqual(route.registry, data.registry)) ? { href: path }
+      : { href: sportSourceLink(fixture), target: '_blank', rel: 'noreferrer' };
+  };
 
   function navigate(pages: TicketCursor[]) {
     setCashoutId(undefined);

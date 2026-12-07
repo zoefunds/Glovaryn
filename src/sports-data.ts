@@ -1,6 +1,7 @@
 import { isAddress, type Address } from 'viem';
 import { SportsHubAbi } from './abi';
 import adjudication from '../deployments/football-studio.json' with { type: 'json' };
+import previousResults from '../deployments/half-time-results.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
@@ -15,25 +16,38 @@ export const sportsHub = { address: hubAddress as Address, abi: SportsHubAbi } a
 export const sportsResolver = resolverAddress as Address;
 export { leagues };
 
-const matchNamespace = sportsHub.address.slice(-12).toLowerCase();
-const matchPattern = new RegExp(`^/sports/${matchNamespace}-([1-9]\\d{0,19})(?:/([1-9]\\d{0,76}))?$`);
+const previousRegistry = import.meta.env.DEV
+  ? import.meta.env.VITE_PREVIOUS_FIXTURE_REGISTRY : previousResults.registry;
+const previousHalfTime = import.meta.env.DEV
+  ? import.meta.env.VITE_PREVIOUS_HALF_TIME_RESULTS : previousResults.address;
+const matchNamespace = (address: Address) => address.slice(-12).toLowerCase();
+const matchPattern = /^\/sports\/([0-9a-f]{12})-([1-9]\d{0,19})(?:\/[1-9]\d{0,76})?$/;
+export type MatchRoute = { id: bigint; registry: Address; archived?: boolean; halfTime?: Address };
 
-export function matchPath(id: bigint) {
-  return `/sports/${matchNamespace}-${id}`;
+export function matchPath(id: bigint, registry = sportsHub.address) {
+  return `/sports/${matchNamespace(registry)}-${id}`;
 }
 
-export function matchRoute(path: string) {
-  const match = matchPattern.exec(path) ?? (import.meta.env.DEV ? /^\/sports\/([1-9]\d{0,19})(?:\/([1-9]\d{0,76}))?$/.exec(path) : null);
-  if (!match) return;
-  return { id: BigInt(match[1]) };
+export function matchRoute(path: string): MatchRoute | undefined {
+  const match = matchPattern.exec(path);
+  if (match) {
+    const [, namespace, id] = match;
+    if (namespace === matchNamespace(sportsHub.address)) return { id: BigInt(id), registry: sportsHub.address };
+    if (isAddress(previousRegistry ?? '') && namespace === matchNamespace(previousRegistry)) {
+      return { id: BigInt(id), registry: previousRegistry as Address, archived: true,
+        halfTime: isAddress(previousHalfTime ?? '') ? previousHalfTime as Address : undefined };
+    }
+  }
+  const local = import.meta.env.DEV && /^\/sports\/([1-9]\d{0,19})(?:\/[1-9]\d{0,76})?$/.exec(path);
+  if (local) return { id: BigInt(local[1]), registry: sportsHub.address };
 }
 
 export async function readFixture(id: bigint, address = sportsHub.address) {
   const fixture = await rpcClient.readContract({ ...sportsHub, address, functionName: 'fixture', args: [id] });
   return { id, ...fixture };
 }
-export function readCertificationDelay() {
-  return rpcClient.readContract({ ...sportsHub, functionName: 'EARLIEST_RESULT' });
+export function readCertificationDelay(address: Address) {
+  return rpcClient.readContract({ ...sportsHub, address, functionName: 'EARLIEST_RESULT' });
 }
 export type Fixture = Awaited<ReturnType<typeof readFixture>>;
 export async function readFixtureGroup(ids: readonly bigint[], address: Address, blockNumber: bigint) {
@@ -87,8 +101,8 @@ export function legLabel(leg: number, fixture: Pick<Fixture, 'home' | 'away'>) {
   return `${value < 10 ? 'Over' : 'Under'} ${line} ${prefix}goals${team}`;
 }
 
-export async function readFootballDecision(fixture: Fixture) {
-  const raw = await readStudioScore(sportsResolver, [sportsHub.address, fixture.id, fixture.league, fixture.eventId, fixture.kickoff, fixture.homeId, fixture.awayId]);
+export async function readFootballDecision(fixture: Fixture, registry: Address) {
+  const raw = await readStudioScore(sportsResolver, [registry, fixture.id, fixture.league, fixture.eventId, fixture.kickoff, fixture.homeId, fixture.awayId]);
   if (raw === '') return null;
   if (typeof raw !== 'string' || !/^\d+\|[12]\|\d{1,2}\|\d{1,2}$/.test(raw)) throw new Error('Unexpected GenLayer score data.');
   const [time, status, home, away] = raw.split('|').map(Number);

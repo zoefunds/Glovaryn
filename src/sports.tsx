@@ -3,7 +3,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, CircleDot, Clock3, ExternalLi
 import { studioExplorer } from './data';
 import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer } from './network';
-import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, sportSourceLink, sportsHub, type Fixture } from './sports-data';
+import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, sportSourceLink, type Fixture, type MatchRoute } from './sports-data';
 import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, supportsInPlay, type Selection } from './book-data';
 import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { useSlip } from './betslip';
@@ -151,30 +151,33 @@ export function SportsBoard({ session }: { session: Session }) {
   </>;
 }
 
-export function FixturePage({ id, session }: { id: bigint; session: Session }) {
-  const query = useQuery(`fixture-${id}`, () => readFixture(id), session.refresh, 30000);
+export function FixturePage({ match, session }: { match: MatchRoute; session: Session }) {
+  const { id, registry } = match;
+  const query = useQuery(`fixture-${registry}-${id}`, () => readFixture(id, registry), session.refresh, 30000);
   if (!query.data && query.error) return <Empty title="Fixture unavailable" kind="warning"><p>{errorMessage(query.error)}</p><a href="/" className="text-link">Back to match board <ArrowRight size={15} /></a></Empty>;
   if (!query.data) return <Loading count={1} />;
-  return <FixtureContent key={id} fixture={query.data} session={session} />;
+  return <FixtureContent key={`${registry}-${id}`} fixture={query.data} match={match} session={session} />;
 }
 
-function FixtureContent({ fixture, session }: { fixture: Fixture; session: Session }) {
+function FixtureContent({ fixture, match, session }: { fixture: Fixture; match: MatchRoute; session: Session }) {
+  const { archived } = match;
   const [retry, setRetry] = useState(0);
   const [marketTab, setMarketTab] = useState('Popular');
   const slip = useSlip();
   const tracker = useMatchTracker(fixture, session.now, true);
   const matchPhase = tracker.match?.state;
-  const upcoming = fixturePhase(fixture, session.now) === 'Open';
-  const inPlay = inPlayWindow(fixture, session.now) && (matchPhase === undefined || matchPhase === 'in');
+  const phase = fixturePhase(fixture, session.now);
+  const upcoming = !archived && phase === 'Open';
+  const inPlay = !archived && inPlayWindow(fixture, session.now) && (matchPhase === undefined || matchPhase === 'in');
   const earlierEdit = inPlay && !supportsInPlay(slip.kind);
-  const offers = useQuery(`listed-odds-${slip.kind}-${inPlay}-${fixture.id}`, () => earlierEdit ? Promise.resolve(undefined) : readMarketOffers(fixture.id, slip.kind, inPlay), session.refresh + retry,
+  const offers = useQuery(`listed-odds-${match.registry}-${slip.kind}-${inPlay}-${fixture.id}`, () => archived || earlierEdit ? Promise.resolve(undefined) : readMarketOffers(fixture.id, slip.kind, inPlay), session.refresh + retry,
     inPlay && !earlierEdit ? 8000 : upcoming ? 30000 : 0);
   const live = offers.data?.live;
   const canBet = inPlay ? Boolean(live?.open && live.until > session.now)
     : upcoming && (matchPhase === undefined || matchPhase === 'pre');
   const marketStatus = inPlay ? canBet ? 'In play' : 'Waiting for in-play odds'
     : matchPhase === 'in' ? 'Match in progress' : matchPhase === 'paused' ? 'Match paused'
-      : matchPhase === 'void' ? 'Awaiting void confirmation' : fixturePhase(fixture, session.now);
+      : matchPhase === 'void' && !fixture.result ? 'Awaiting void confirmation' : archived && phase === 'Open' ? 'Betting closed' : phase;
   const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
   (offers.data?.offers ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
@@ -203,7 +206,7 @@ function FixtureContent({ fixture, session }: { fixture: Fixture; session: Sessi
     </div>
     <div className="fixed-odds-layout">
       <div className="detail-main">
-        <section className="panel football-markets">
+        {!archived && <><section className="panel football-markets">
           <div className="section-heading"><div><div className="section-label">{inPlay ? 'In-play · Full time' : 'Pre-match'}</div><h2>Betting markets</h2></div>{canBet && <button className="secondary" onClick={() => slip.setOpen(true)}>Bet slip · {slip.picks.length}</button>}</div>
           {offers.error ? <ErrorBox>Couldn’t load latest odds. <button className="link-button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox> : null}
           {!earlierEdit && !offers.data && !offers.error ? <p className="muted">Loading priced selections…</p> : null}
@@ -224,28 +227,29 @@ function FixtureContent({ fixture, session }: { fixture: Fixture; session: Sessi
           </div>)}
           {!inPlay && families.has(2) && <p className="muted">Glovaryn models derivative markets and same-match Multiples from the listed odds.</p>}
         </section>
-        <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} />
+        <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} /></>}
         <MatchPitch fixture={fixture} tracker={tracker} standalone />
-        <Settlement fixture={fixture} tracker={tracker} session={session} hasPeriodMarkets={hasPeriodMarkets} />
+        <Settlement fixture={fixture} match={match} tracker={tracker} session={session} hasPeriodMarkets={hasPeriodMarkets} />
       </div>
     </div>
   </div>;
 }
-function Settlement({ fixture, tracker, session, hasPeriodMarkets }: {
-  fixture: Fixture; tracker: ReturnType<typeof useMatchTracker>; session: Session; hasPeriodMarkets: boolean;
+function Settlement({ fixture, match, tracker, session, hasPeriodMarkets }: {
+  fixture: Fixture; match: MatchRoute; tracker: ReturnType<typeof useMatchTracker>; session: Session; hasPeriodMarkets: boolean;
 }) {
+  const { registry, archived, halfTime: earlierHalfTime } = match;
   const [periodRetry, setPeriodRetry] = useState(0);
   const ready = session.now >= Number(fixture.kickoff) + 5400;
   const phase = tracker.match?.state;
   const providerFinal = phase === 'post' || phase === 'void';
   const checking = ready && !fixture.result && (providerFinal || !tracker.watching || tracker.delayed && !phase);
-  const decision = useQuery(`football-score-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
-  const checkHalfTime = firstHalfMarketsAvailable && fixture.result === 1;
+  const decision = useQuery(`football-score-${registry}-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture, registry) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
+  const checkHalfTime = (archived ? Boolean(earlierHalfTime) : firstHalfMarketsAvailable) && fixture.result === 1;
   const periodDeadlinePassed = session.now >= Number(fixture.kickoff) + 604800;
-  const halfTime = useQuery(`half-time-${fixture.id}-${checkHalfTime}`, async () => checkHalfTime ? await readHalfTimeResult(fixture.id) ?? null : null,
+  const halfTime = useQuery(`half-time-${registry}-${fixture.id}-${checkHalfTime}`, async () => checkHalfTime ? await readHalfTimeResult(fixture.id, earlierHalfTime) ?? null : null,
     session.refresh + periodRetry, checkHalfTime && !periodDeadlinePassed ? 60000 : 0);
   const awaitingCertification = Boolean(decision.data && !fixture.result);
-  const delay = useQuery(`certification-delay-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay() : Promise.resolve(undefined), session.refresh);
+  const delay = useQuery(`certification-delay-${registry}-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay(registry) : Promise.resolve(undefined), session.refresh);
   const opens = delay.data === undefined ? undefined : fixture.kickoff + delay.data;
   const litvm = fixture.result === 1 ? `${fixture.homeGoals}–${fixture.awayGoals} certified` : fixture.result === 2 ? 'Void certified'
     : opens !== undefined && Number(opens) > session.now ? `Certification opens ${dateLabel(opens)}`
@@ -260,7 +264,7 @@ function Settlement({ fixture, tracker, session, hasPeriodMarkets }: {
       <div><dt>GenLayer</dt><dd>{decision.error && !fixture.result ? 'Unable to refresh score' : result}</dd></div>
       <div><dt>LitVM</dt><dd>{litvm}</dd></div>
       {fixture.result !== 0 && <div><dt>LitVM receipt</dt><dd><SettlementReceipt certificate={{
-        address: sportsHub.address, fixtureId: fixture.id, resolutionTx: fixture.resolutionTx, result: fixture.result,
+        address: registry, fixtureId: fixture.id, resolutionTx: fixture.resolutionTx, result: fixture.result,
         home: fixture.homeGoals, away: fixture.awayGoals,
       }} label="View LitVM certification" /></dd></div>}
       {checkHalfTime && hasPeriodMarkets && !halfTime.data && <div><dt>Half markets</dt><dd>
@@ -270,7 +274,7 @@ function Settlement({ fixture, tracker, session, hasPeriodMarkets }: {
       </dd></div>}
       {halfTime.data && <div><dt>Half-time score</dt><dd><a className="text-link" href={`${studioExplorer}/tx/${halfTime.data.transaction}`} target="_blank" rel="noreferrer">
         {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}
-      {halfTime.data && bothHalvesAvailable && <div><dt>Second-half score</dt><dd>
+      {halfTime.data && (archived || bothHalvesAvailable) && <div><dt>Second-half score</dt><dd>
         {fixture.homeGoals - halfTime.data.home}–{fixture.awayGoals - halfTime.data.away}</dd></div>}
       {halfTime.data && <div><dt>Half-time LitVM receipt</dt><dd><SettlementReceipt certificate={{
         address: halfTime.data.address, fixtureId: fixture.id, resolutionTx: halfTime.data.transaction, regulationTx: fixture.resolutionTx,

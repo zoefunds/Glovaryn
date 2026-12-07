@@ -1192,7 +1192,7 @@ test('both halves book and settle a mixed-period Multiple through the normal sli
     const { request } = await client.simulateContract({ ...results, account, functionName: 'certify', args: [id, rules, 1, 0, 2, 1, halfTimeHash] });
     const { transactionHash: firstHalfCertification } = await relaySettlementTransaction(client, relay, request);
     expect(submitted).toEqual([firstHalfCertification]);
-    await page.reload();
+    await page.reload({ waitUntil: 'domcontentloaded' });
     await expect(evidence.getByRole('link', { name: '1–0 certified' })).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
     await expect(evidence.getByText('Waiting for period certification', { exact: true })).toHaveCount(0);
     await expect(evidence.getByText('Second-half score', { exact: true }).locator('..')).toContainText('1–1');
@@ -1333,7 +1333,7 @@ test('all three sportsbook histories keep their routes, edit earlier tickets and
   }
 });
 
-test('football registry cutover keeps five sportsbooks claimable and remaps an earlier booking by event identity', async ({ page }) => {
+test('football registry cutover preserves claims, archived replays and earlier bookings', async ({ page }) => {
   const snapshot = await client.request({ method: 'evm_snapshot' });
   const [owner, registrar, signer, , , bettor, , , publisher] = await wallet.getAddresses();
   const abi = artifact('PeriodSportsbook').abi;
@@ -1341,6 +1341,7 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
   const current = { address: getContractAddress({ from: owner, nonce: 14n }), abi };
   const originals = [book, ...[4n, 10n, 11n].map(nonce => ({ address: getContractAddress({ from: owner, nonce }), abi }))];
   const claims = getContractAddress({ from: owner, nonce: 7n });
+  const originalResults = { address: getContractAddress({ from: owner, nonce: 8n }), abi: artifact('HalfTimeResults').abi };
   const oldId = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
   const venue = 'http://127.0.0.1:15178';
   const submitted = [];
@@ -1349,6 +1350,7 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
   async function send(contract, account, functionName, args) {
     const hash = await wallet.writeContract({ ...contract, account, functionName, args });
     expect((await client.waitForTransactionReceipt({ hash })).status, functionName).toBe('success');
+    return hash;
   }
 
   try {
@@ -1393,10 +1395,37 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
 
     await client.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${(start + 5400n).toString(16)}`] });
     await client.request({ method: 'evm_mine', params: [] });
-    for (const [registry, fixtureId, home, away] of [[hub, oldId, 2, 1], [football, 2n, 0, 2]]) {
-      const rules = await client.readContract({ ...registry, functionName: 'fixtureHash', args: [fixtureId] });
-      await send(registry, signer, 'certifyFixture', [fixtureId, rules, 1, home, away, rules]);
-    }
+    const originalRules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [oldId] });
+    const currentRules = await client.readContract({ ...football, functionName: 'fixtureHash', args: [2n] });
+    const originalReceipt = await send(hub, signer, 'certifyFixture', [oldId, originalRules, 1, 2, 1, originalRules]);
+    await send(football, signer, 'certifyFixture', [2n, currentRules, 1, 0, 2, currentRules]);
+    const halfStudioHash = keccak256(stringToHex('Old registry half-time result'));
+    const originalHalfReceipt = await send(originalResults, signer, 'certify', [oldId, originalRules, 1, 0, 2, 1, halfStudioHash]);
+
+    const day = new Date(Number(start) * 1_000).toISOString().slice(0, 10).replaceAll('-', '');
+    await page.route(`**/match-feed/eng.1/22003?day=${day}`, route => route.fulfill({
+      json: {
+        archived: true,
+        header: { id: '22003', league: { slug: 'eng.1' }, competitions: [{
+          status: { type: { name: 'STATUS_FULL_TIME', state: 'post', completed: true } },
+          competitors: [{ homeAway: 'home', team: { id: '103' }, score: '2' },
+            { homeAway: 'away', team: { id: '104' }, score: '1' }],
+        }] },
+        keyEvents: [{ id: '1', type: { text: 'Goal' }, clock: { displayValue: "43'" },
+          players: ['Jamie Field'], team: { id: '103' }, fieldPositionX: 87, fieldPositionY: 55,
+          fieldPosition2X: 100, fieldPosition2Y: 50 }],
+      },
+    }));
+    await page.goto(`${venue}/portfolio/both-halves`);
+    await page.getByRole('link', { name: 'Westport vs Kingsgate' }).click();
+    await expect(page).toHaveURL(`${venue}/sports/${hub.address.slice(-12).toLowerCase()}-${oldId}`);
+    await expect(page.getByRole('heading', { name: 'Westport vs Kingsgate' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'Betting markets' })).toHaveCount(0);
+    await expect(page.getByRole('region', { name: 'Match tracker' })).toContainText('Saved highlights');
+    await expect(page.getByRole('complementary', { name: 'Match highlights' })).toContainText('Jamie Field scores for Westport.');
+    await expect(page.getByRole('link', { name: 'View LitVM certification' })).toHaveAttribute('href', new RegExp(originalReceipt + '$'));
+    await expect(page.getByRole('link', { name: 'View first-half LitVM certification' })).toHaveAttribute('href', new RegExp(originalHalfReceipt + '$'));
+
     const balanceBefore = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
     await page.goto(`${venue}/portfolio/earlier`);
     await page.getByRole('button', { name: 'Claim all wins' }).click();
