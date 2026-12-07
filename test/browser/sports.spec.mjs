@@ -1130,11 +1130,14 @@ test('both halves book and settle a mixed-period Multiple through the normal sli
     const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
     const regulationHash = await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('period browser regulation'))]);
     expect(await client.readContract({ ...period, functionName: 'currentGrade', args: [1n] })).toEqual([0, 0n]);
-    const halfTimeHash = keccak256(stringToHex('period browser half time'));
-    const firstHalfCertification = await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
     await page.goto(`${staged}/sports/${id}`);
     const evidence = page.getByRole('region', { name: 'Settlement' });
+    await expect(evidence.getByText('Waiting for period certification', { exact: true })).toBeVisible();
+    const halfTimeHash = keccak256(stringToHex('period browser half time'));
+    const firstHalfCertification = await send(results, signer, 'certify', [id, rules, 1, 0, 2, 1, halfTimeHash]);
+    await page.reload();
     await expect(evidence.getByRole('link', { name: '1–0 certified' })).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
+    await expect(evidence.getByText('Waiting for period certification', { exact: true })).toHaveCount(0);
     await expect(evidence.getByText('Second-half score', { exact: true }).locator('..')).toContainText('1–1');
     await expect(evidence.getByRole('link', { name: 'View LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${regulationHash}$`));
     await expect(evidence.getByRole('link', { name: 'View first-half LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${firstHalfCertification}$`));

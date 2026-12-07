@@ -6,7 +6,7 @@ import { dateLabel, duration, errorMessage, explorer, poolShare, total } from '.
 import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, sportsHub, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
 import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, supportsInPlay, type Selection } from './book-data';
-import { normalizePeriodSelection } from './football-periods';
+import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
@@ -197,6 +197,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const families = new Set([...groups.values()].map(group => group.family));
   const availableTabs = fixtureTabs.filter(tab => tab.families.some(family => families.has(family)));
   const activeTab = availableTabs.find(tab => tab.label === marketTab) ?? availableTabs[0];
+  const hasPeriodMarkets = offers.data?.offers.some(({ selection }) => selectionPeriod(selection) !== 0) ?? false;
   return <div className="workspace">
     <a className="breadcrumb" href="/">Match board <ArrowRight size={14} /> {leagues[fixture.league].name}</a>
     <div className="panel fixture-title">
@@ -232,24 +233,26 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
         </section>
         <OddsHistory id={fixture.id} book={slip.kind} key={slip.kind} />
         <MatchPitch fixture={fixture} tracker={tracker} standalone />
-        <Settlement fixture={fixture} tracker={tracker} session={session} />
+        <Settlement fixture={fixture} tracker={tracker} session={session} hasPeriodMarkets={hasPeriodMarkets} />
         {legacy.data && <ActivityFeed market={legacy.data} session={session} />}
       </div>
       {legacy.data ? <BetTicket market={legacy.data} fixture={fixture} key={`${selected}-${session.account}`} session={session} title={legacy.data.legs.map(leg => legLabel(leg, fixture)).join(' + ')} /> : null}
     </div>
   </div>;
 }
-function Settlement({ fixture, tracker, session }: {
-  fixture: Fixture; tracker: ReturnType<typeof useMatchTracker>; session: Session;
+function Settlement({ fixture, tracker, session, hasPeriodMarkets }: {
+  fixture: Fixture; tracker: ReturnType<typeof useMatchTracker>; session: Session; hasPeriodMarkets: boolean;
 }) {
+  const [periodRetry, setPeriodRetry] = useState(0);
   const ready = session.now >= Number(fixture.kickoff) + 5400;
   const phase = tracker.match?.state;
   const providerFinal = phase === 'post' || phase === 'void';
   const checking = ready && !fixture.result && (providerFinal || !tracker.watching || tracker.delayed && !phase);
   const decision = useQuery(`football-score-${fixture.id}-${checking}`, () => checking ? readFootballDecision(fixture) : Promise.resolve(null), session.refresh, checking ? 45000 : 0);
   const checkHalfTime = firstHalfMarketsAvailable && fixture.result === 1;
-  const halfTime = useQuery(`half-time-${fixture.id}-${checkHalfTime}`, () => checkHalfTime ? readHalfTimeResult(fixture.id) : Promise.resolve(undefined),
-    session.refresh, checkHalfTime && session.now < Number(fixture.kickoff) + 604800 ? 60000 : 0);
+  const periodDeadlinePassed = session.now >= Number(fixture.kickoff) + 604800;
+  const halfTime = useQuery(`half-time-${fixture.id}-${checkHalfTime}`, async () => checkHalfTime ? await readHalfTimeResult(fixture.id) ?? null : null,
+    session.refresh + periodRetry, checkHalfTime && !periodDeadlinePassed ? 60000 : 0);
   const awaitingCertification = Boolean(decision.data && !fixture.result);
   const delay = useQuery(`certification-delay-${awaitingCertification}`, () => awaitingCertification ? readCertificationDelay() : Promise.resolve(undefined), session.refresh);
   const opens = delay.data === undefined ? undefined : fixture.kickoff + delay.data;
@@ -269,6 +272,11 @@ function Settlement({ fixture, tracker, session }: {
         address: sportsHub.address, fixtureId: fixture.id, resolutionTx: fixture.resolutionTx, result: fixture.result,
         home: fixture.homeGoals, away: fixture.awayGoals,
       }} label="View LitVM certification" /></dd></div>}
+      {checkHalfTime && hasPeriodMarkets && !halfTime.data && <div><dt>Half markets</dt><dd>
+        {halfTime.error ? <button className="link-button" onClick={() => setPeriodRetry(value => value + 1)}>Retry period score lookup</button>
+          : halfTime.data === undefined ? 'Checking period score…'
+            : periodDeadlinePassed ? 'Unresolved half selections are void' : 'Waiting for period certification'}
+      </dd></div>}
       {halfTime.data && <div><dt>Half-time score</dt><dd><a className="text-link" href={`${studioExplorer}/tx/${halfTime.data.transaction}`} target="_blank" rel="noreferrer">
         {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}
       {halfTime.data && bothHalvesAvailable && <div><dt>Second-half score</dt><dd>
