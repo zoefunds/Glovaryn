@@ -16,20 +16,44 @@ const releaseContract = { address: deployed.address, abi: parseAbi([
   'function release(address sportsbook,uint256[] ids)',
 ]) };
 const pageSize = 8n;
+const pagesPerJob = 4;
+const releaseLimit = 8;
 export const reserveBooks = [current, live, period, bothHalves];
+
+async function findPageLosses(client, address, end) {
+  const count = end < pageSize ? end : pageSize;
+  const first = end - count + 1n;
+  const mask = await client.readContract({ ...releaseContract, functionName: 'findLosses', args: [address, first, count] });
+  const ids = [];
+  for (let offset = Number(count) - 1; offset >= 0; --offset) {
+    if (mask & (1 << offset)) ids.push(first + BigInt(offset));
+  }
+  return { ids, next: first - 1n };
+}
 
 export async function releaseLosses({ address, through }, client = publicClient, signer) {
   if (deployed.chainId !== chain.id || await client.getChainId() !== chain.id) throw new Error('Wrong LitVM reserve network.');
   const book = { address, abi: bookAbi };
-  const available = await client.readContract({ ...book, functionName: 'reserved' });
-  if (!available) return;
+  const reserved = await client.readContract({ ...book, functionName: 'reserved' });
+  if (!reserved) return;
   const end = through === undefined ? await client.readContract({ ...book, functionName: 'betCount' }) : BigInt(through);
   if (end < 1n) return;
-  const count = end < pageSize ? end : pageSize;
-  const first = end - count + 1n;
-  const mask = await client.readContract({ ...releaseContract, functionName: 'findLosses', args: [address, first, count] });
-  const ids = Array.from({ length: Number(count) }, (_, offset) => first + BigInt(offset))
-    .filter((_, offset) => (mask & (1 << offset)) !== 0);
+  const newest = await findPageLosses(client, address, end);
+  let next = newest.next;
+  let ids = newest.ids;
+  if (ids.length < releaseLimit && next) {
+    // Keep each RPC call within the same grading limit as a single page.
+    const olderEnds = Array.from({ length: pagesPerJob - 1 }, (_, index) => next - BigInt(index) * pageSize)
+      .filter(pageEnd => pageEnd > 0n);
+    const olderPages = await Promise.all(olderEnds.map(pageEnd => findPageLosses(client, address, pageEnd)));
+    ids = ids.concat(olderPages.flatMap(page => page.ids));
+    next = olderPages.at(-1).next;
+    if (ids.length > releaseLimit) {
+      ids = ids.slice(0, releaseLimit);
+      // A continuation must revisit every older loss that did not fit the write.
+      next = ids.at(-1) - 1n;
+    }
+  }
   if (ids.length) {
     const wallet = signer ?? walletFor('RESERVE_SWEEP_KEY');
     const { request } = await client.simulateContract({ ...releaseContract, functionName: 'release', args: [address, ids], account: wallet.account });
@@ -39,7 +63,9 @@ export async function releaseLosses({ address, through }, client = publicClient,
     const released = parseEventLogs({ abi: book.abi, eventName: 'BetSettled', logs: receipt.logs
       .filter(log => isAddressEqual(log.address, address)) });
     if (released.some(({ args }) => args.grade !== 2 || args.payout !== 0n)) throw new Error('Unexpected reserve release.');
-    console.log('Released losing ticket liabilities', address, released.map(({ args }) => String(args.betId)).join(','), hash);
+    if (released.length) {
+      console.log('Released losing ticket liabilities', address, released.map(({ args }) => String(args.betId)).join(','), hash);
+    }
   }
-  return first > 1n ? String(first - 1n) : undefined;
+  return next > 0n ? String(next) : undefined;
 }

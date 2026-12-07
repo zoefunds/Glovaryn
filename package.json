@@ -6,7 +6,7 @@
     "dev": "vite",
     "build": "npm run check:copy && tsc --noEmit && vite build",
     "check:copy": "node scripts/check-copy.mjs",
-    "test": "npm run check:copy && forge test && python3 -m unittest discover -s test -p test_\\*.py && node --test test/odds.test.mjs test/rpc.test.mjs",
+    "test": "npm run check:copy && forge test && python3 -m unittest discover -s test -p test_\\*.py && node --test test/odds.test.mjs test/rpc.test.mjs test/reserve-sweep.test.mjs",
     "settle": "node --env-file-if-exists=.env scripts/settle.mjs",
     "test:e2e": "forge build && playwright test"
   },
