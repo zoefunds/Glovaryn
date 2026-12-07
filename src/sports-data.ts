@@ -1,13 +1,13 @@
 import { isAddress, type Address } from 'viem';
 import { SportsHubAbi } from './abi';
-import sports from '../deployments/sports.json' with { type: 'json' };
 import adjudication from '../deployments/football-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
+import { fixtureNamespace } from './book-data';
 import { readStudioScore } from './studio-client';
 
-const hubAddress = import.meta.env.VITE_SPORTS_HUB || sports.market.address;
+const hubAddress = fixtureNamespace;
 const resolverAddress = import.meta.env.VITE_FOOTBALL_RESOLVER || adjudication.resolver.address;
 if (!isAddress(hubAddress) || !isAddress(resolverAddress)) throw new Error('Invalid sports deployment addresses.');
 

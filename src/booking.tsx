@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Layers3 } from 'lucide-react';
+import { encodeAbiParameters, isAddressEqual, keccak256, type Address } from 'viem';
 import { activeBook, decimalOdds, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, supportsInPlay, type BookKind, type PickId } from './book-data';
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
@@ -8,13 +9,43 @@ import { navigate } from './routes';
 import { legLabel, readFixtureGroup, sportsHub } from './sports-data';
 import { Empty, ErrorBox, Loading, type Session } from './ui';
 
+async function loadBookingFixtures(ids: readonly bigint[], registry: Address, blockNumber: bigint) {
+  const batches = [];
+  for (let i = 0; i < ids.length; i += 24) batches.push(readFixtureGroup(ids.slice(i, i + 24), registry, blockNumber));
+  return (await Promise.all(batches)).flat();
+}
+
+async function remapBooking(picks: PickId[], registry: Address) {
+  if (isAddressEqual(registry, sportsHub.address)) return picks;
+  const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
+  const oldIds = [...new Set(picks.map(pick => BigInt(pick.fixtureId)))];
+  const oldFixtures = await loadBookingFixtures(oldIds, registry, blockNumber);
+  const currentIds = await rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 1536, blockNumber,
+    contracts: oldFixtures.map(fixture => ({ ...sportsHub, functionName: 'existingFixture', args: [
+      keccak256(encodeAbiParameters([{ type: 'uint8' }, { type: 'uint64' }], [fixture.league, fixture.eventId])),
+    ] as const })),
+  });
+  const currentFixtures = new Map((await loadBookingFixtures(currentIds.filter(id => id > 0n), sportsHub.address, blockNumber))
+    .map(fixture => [fixture.id, fixture]));
+  const matched = new Map<string, string>();
+  oldFixtures.forEach((older, index) => {
+    const current = currentFixtures.get(currentIds[index]);
+    if (current && current.kickoff === older.kickoff && current.homeId === older.homeId && current.awayId === older.awayId) {
+      matched.set(String(older.id), String(current.id));
+    }
+  });
+  return picks.flatMap(pick => {
+    const fixtureId = matched.get(pick.fixtureId);
+    return fixtureId === undefined ? [] : [{ ...pick, fixtureId }];
+  });
+}
+
 export async function readBookedSelections(picks: PickId[], book: BookKind, useCurrentPhase = false) {
+  if (!picks.length) return [];
   const block = await rpcClient.getBlock();
   const count = await rpcClient.readContract({ ...sportsHub, functionName: 'fixtureCount', blockNumber: block.number });
   const ids = [...new Set(picks.map(pick => BigInt(pick.fixtureId)))].filter(id => id <= count);
-  const batches = [];
-  for (let i = 0; i < ids.length; i += 24) batches.push(readFixtureGroup(ids.slice(i, i + 24), sportsHub.address, block.number));
-  const fixtures = new Map((await Promise.all(batches)).flat().map(fixture => [String(fixture.id), fixture]));
+  const fixtures = new Map((await loadBookingFixtures(ids, sportsHub.address, block.number)).map(fixture => [String(fixture.id), fixture]));
   const requested = picks.flatMap(pick => {
     const fixture = fixtures.get(pick.fixtureId);
     if (!fixture || fixture.result) return [];
@@ -40,7 +71,8 @@ export function BookingPage({ code, session }: { code: string; session: Session 
   const draft = parseBooking(code) ?? ticket.data;
   const booking = useQuery(`booking-${code}-${Boolean(draft)}`, async () => {
     if (!draft) return [];
-    return readBookedSelections(draft.picks, activeBook, Boolean(reference));
+    const picks = ticket.data ? await remapBooking(draft.picks, ticket.data.registry) : draft.picks;
+    return readBookedSelections(picks, activeBook, Boolean(reference));
   }, retry, draft && (reference && activeBook === 'live' || draft.picks.some(pick => pick.live)) ? 8000 : 0);
   const picks = booking.data?.filter(pick => session.now < pick.until) ?? [];
   const unavailable = (draft?.picks.length ?? 0) - picks.length;

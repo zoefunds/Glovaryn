@@ -4,6 +4,7 @@ import deployment from '../deployments/sportsbook.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
 import periodDeployment from '../deployments/sportsbook-period.json';
 import bothHalvesDeployment from '../deployments/sportsbook-both-halves.json';
+import footballDeployment from '../deployments/football-sportsbook.json';
 import winClaimsDeployment from '../deployments/multi-book-win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { MAX_FOOTBALL_SELECTION, normalizePeriodSelection, selectionPeriod } from './football-periods';
@@ -18,8 +19,9 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
 const bothHalvesActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, bothHalvesDeployment.address as Address);
-export const bothHalvesAvailable = bothHalvesActive || import.meta.env.DEV && import.meta.env.VITE_BOTH_HALVES === '1';
-const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment]
+const footballBookActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, footballDeployment.address as Address);
+export const bothHalvesAvailable = bothHalvesActive || footballBookActive || import.meta.env.DEV && import.meta.env.VITE_BOTH_HALVES === '1';
+const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment, footballDeployment]
   .find(book => isAddressEqual(inPlaySportsbook.address, book.address as Address));
 const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
   periodBook?.halfTimeResults;
@@ -35,32 +37,42 @@ export async function readHalfTimeResult(id: bigint) {
   if (transaction !== zeroHash) return { address: halfTimeResults.address, transaction, home, away };
 }
 
-const earlierAddress = bothHalvesActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;
+const earlierAddress = bothHalvesActive || footballBookActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
   (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
-const originalAddress = bothHalvesActive ? liveDeployment.address : import.meta.env.DEV && import.meta.env.VITE_ORIGINAL_SPORTSBOOK;
+const originalAddress = bothHalvesActive || footballBookActive ? liveDeployment.address : import.meta.env.DEV && import.meta.env.VITE_ORIGINAL_SPORTSBOOK;
 if (originalAddress && !isAddress(originalAddress)) throw new Error('Invalid original sportsbook address.');
 export const originalSportsbook = originalAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook]
   .some(book => book && isAddressEqual(originalAddress, book.address)) ? { address: originalAddress, abi: SportsbookAbi } : undefined;
-export type BookKind = 'prematch' | 'live' | 'earlier' | 'original';
+const previousAddress = footballBookActive ? bothHalvesDeployment.address : import.meta.env.DEV && import.meta.env.VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK;
+if (previousAddress && !isAddress(previousAddress)) throw new Error('Invalid two-half history sportsbook address.');
+const previousSportsbook = previousAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook, originalSportsbook]
+  .some(book => book && isAddressEqual(previousAddress, book.address)) ? { address: previousAddress, abi: SportsbookAbi } : undefined;
+const prematchHistoryBook = footballBookActive ? { address: deployment.address as Address, abi: SportsbookAbi } : sportsbook;
+export type BookKind = 'prematch' | 'live' | 'earlier' | 'original' | 'both-halves';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
-export const bookKinds: BookKind[] = inPlaySportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1' ? ['prematch', 'live'] : [activeBook];
+export const bookKinds: BookKind[] = inPlaySportsbook && !previousSportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1'
+  ? ['prematch', 'live'] : [activeBook];
+if (previousSportsbook) bookKinds.push('both-halves');
 if (earlierSportsbook) bookKinds.push('earlier');
 if (originalSportsbook) bookKinds.push('original');
+if (previousSportsbook) bookKinds.push('prematch');
 export const bookLabel = {
   prematch: inPlaySportsbook ? earlierSportsbook ? 'Earlier pre-match tickets' : 'Earlier tickets' : 'Current sportsbook',
   live: 'Current sportsbook',
   earlier: 'Earlier tickets',
   original: 'Original tickets',
+  'both-halves': 'Previous two-half tickets',
 } as const;
 export function bookHistoryPath(kind: BookKind) {
   if (kind === activeBook) return '/portfolio';
   if (kind === 'original') return '/portfolio/original';
+  if (kind === 'both-halves') return '/portfolio/both-halves';
   return kind === 'earlier' || !earlierSportsbook ? '/portfolio/earlier' : '/portfolio/prematch';
 }
 export function supportsInPlay(kind: BookKind) {
-  return kind === 'live' || kind === 'original' || kind === 'earlier' && Boolean(earlierSportsbook &&
+  return kind === 'live' || kind === 'original' || kind === 'both-halves' || kind === 'earlier' && Boolean(earlierSportsbook &&
     (isAddressEqual(earlierSportsbook.address, liveDeployment.address as Address) ||
       isAddressEqual(earlierSportsbook.address, periodDeployment.address as Address) || import.meta.env.DEV && originalSportsbook));
 }
@@ -69,7 +81,11 @@ const liveMarketAbi = parseAbi([
   'function liveState(uint64 id) view returns (uint64 observedAt, uint16 elapsed, uint8 homeGoals, uint8 awayGoals, bool trading)',
 ]);
 export function bookFor(kind: BookKind) {
-  if (kind === 'prematch') return sportsbook;
+  if (kind === 'prematch') return prematchHistoryBook;
+  if (kind === 'both-halves') {
+    if (!previousSportsbook) throw new Error('Previous two-half tickets are unavailable.');
+    return previousSportsbook;
+  }
   if (kind === 'earlier') {
     if (!earlierSportsbook) throw new Error('Earlier tickets are unavailable.');
     return earlierSportsbook;
@@ -81,7 +97,7 @@ export function bookFor(kind: BookKind) {
   if (!inPlaySportsbook) throw new Error('In-play betting is unavailable.');
   return inPlaySportsbook;
 }
-export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || deployment.registry).toLowerCase();
+export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || (footballBookActive ? footballDeployment.registry : deployment.registry)).toLowerCase();
 const bookRegistries = new Map<Address, Address>();
 
 export async function readBookRegistry(kind: BookKind) {
@@ -247,14 +263,15 @@ export function parseTicketBooking(code: string) {
 }
 
 export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typeof parseTicketBooking>>) {
-  if ((await readBookRegistry(kind)).toLowerCase() !== fixtureNamespace) return;
   const book = bookFor(kind);
-  const [legs, size, groups] = await rpcClient.readContract({ ...book, functionName: 'ticketDetails', args: [id] });
+  const [registry, [legs, size, groups]] = await Promise.all([
+    readBookRegistry(kind), rpcClient.readContract({ ...book, functionName: 'ticketDetails', args: [id] }),
+  ]);
   if (!legs.length) return;
   const picks: PickId[] = legs.flatMap((leg, index) => (groups[index].length ? groups[index] : [leg.selection])
     .map(selection => ({ fixtureId: String(leg.fixtureId), selection })));
   const mode: SlipMode = size ? 'system' : picks.length > 1 ? 'multiple' : 'singles';
-  return { picks, mode, size: size || undefined };
+  return { picks, mode, size: size || undefined, registry };
 }
 
 const winClaimsAddress = import.meta.env.VITE_MULTI_BOOK_WIN_CLAIMS || winClaimsDeployment.address;
@@ -396,7 +413,7 @@ export type PriceCursor = { block: bigint; logIndex?: number };
 
 export async function readPriceHistory(id: bigint, kind: BookKind, before?: PriceCursor) {
   const book = await currentFixtureBook(kind);
-  const record = [deployment, liveDeployment, periodDeployment, bothHalvesDeployment]
+  const record = [deployment, liveDeployment, periodDeployment, bothHalvesDeployment, footballDeployment]
     .find(candidate => isAddressEqual(book.address, candidate.address as Address));
   const first = record ? BigInt(record.block) : 0n;
   const end = before?.block ?? await rpcClient.getBlockNumber();

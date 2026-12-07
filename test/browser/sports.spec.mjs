@@ -1332,3 +1332,80 @@ test('all three sportsbook histories keep their routes, edit earlier tickets and
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }
 });
+
+test('football registry cutover keeps five sportsbooks claimable and remaps an earlier booking by event identity', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, registrar, signer, , , bettor, , , publisher] = await wallet.getAddresses();
+  const abi = artifact('PeriodSportsbook').abi;
+  const football = { address: getContractAddress({ from: owner, nonce: 12n }), abi: artifact('FootballRegistry').abi };
+  const current = { address: getContractAddress({ from: owner, nonce: 14n }), abi };
+  const originals = [book, ...[4n, 10n, 11n].map(nonce => ({ address: getContractAddress({ from: owner, nonce }), abi }))];
+  const claims = getContractAddress({ from: owner, nonce: 7n });
+  const oldFixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
+  const venue = 'http://127.0.0.1:15178';
+  const submitted = [];
+  const stake = 1_000_000n;
+
+  async function send(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+
+  try {
+    const start = oldFixture.kickoff;
+    await send(football, registrar, 'registerFixture', [0, 22001n, start, 61, 62, 'Stonebridge', 'Highfield']);
+    await send(football, registrar, 'registerFixture', [0, 22002n, start, 63, 64, 'Riverside', 'Vale Town']);
+    await send(football, registrar, 'registerFixture', [oldFixture.league, oldFixture.eventId, start,
+      oldFixture.homeId, oldFixture.awayId, oldFixture.home, oldFixture.away]);
+    await send(book, owner, 'withdrawReserve', [500_000_000n]);
+    if ((await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })) < 5n * stake) await send(token, bettor, 'claim', []);
+    for (const target of [...originals, current]) {
+      if (target !== book) {
+        await send(token, owner, 'approve', [target.address, 100_000_000n]);
+        await send(target, owner, 'depositReserve', [100_000_000n]);
+      }
+      const selection = target === current ? 102 : 100;
+      const price = target === current ? 2_400_000 : 2_000_000;
+      await send(target, target === book ? registrar : publisher, 'publishModeledPrices', [2n, [{ selection, price }], { home: 1400, away: 1100 }]);
+      await send(token, bettor, 'approve', [target.address, stake]);
+      await send(target, bettor, 'placeSingles', [[{ fixtureId: 2n, selection, price }], stake, false]);
+    }
+    await send(current, publisher, 'publishModeledPrices', [3n, [{ selection: 100, price: 2_800_000 }], { home: 1400, away: 1100 }]);
+
+    await page.context().grantPermissions(['clipboard-read', 'clipboard-write'], { origin: venue });
+    await connectTestWallet(page, bettor, hash => submitted.push(hash));
+    await page.goto(`${venue}/portfolio`);
+    await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+    await expect(page.getByRole('heading', { name: 'Riverside vs Vale Town' })).toBeVisible();
+    const times = page.getByRole('group', { name: 'Bet history markets' });
+    await expect(times.getByRole('button')).toHaveCount(5);
+    await times.getByRole('button', { name: 'Previous two-half tickets' }).click();
+    await expect(page).toHaveURL(`${venue}/portfolio/both-halves`);
+    await expect(page.getByRole('heading', { name: 'Westport vs Kingsgate' })).toBeVisible();
+    await page.getByRole('button', { name: 'Copy booking code' }).click();
+    const code = await page.evaluate(() => navigator.clipboard.readText());
+    expect(code.toLowerCase()).toContain(originals[2].address.slice(2).toLowerCase());
+    await page.goto(`${venue}/booking/${code}`);
+    await expect(page.locator('.booking-pick')).toContainText('Westport to win');
+    await expect(page.locator('.booking-pick')).toContainText('2.80');
+    await expect(page.locator('.booking-pick')).not.toContainText('Riverside');
+
+    await client.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${(start + 5400n).toString(16)}`] });
+    await client.request({ method: 'evm_mine', params: [] });
+    for (const [registry, home, away] of [[hub, 2, 1], [football, 0, 2]]) {
+      const rules = await client.readContract({ ...registry, functionName: 'fixtureHash', args: [2n] });
+      await send(registry, signer, 'certifyFixture', [2n, rules, 1, home, away, rules]);
+    }
+    const balanceBefore = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
+    await page.goto(`${venue}/portfolio/earlier`);
+    await page.getByRole('button', { name: 'Claim all wins' }).click();
+    await expect.poll(async () => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(balanceBefore + 10_400_000n);
+    expect(submitted).toHaveLength(1);
+    const receipt = await client.getTransactionReceipt({ hash: submitted[0] });
+    expect(receipt.to?.toLowerCase()).toBe(claims.toLowerCase());
+    const settled = parseEventLogs({ abi, eventName: 'BetSettled', logs: receipt.logs });
+    expect(settled.map(event => event.address.toLowerCase()).sort()).toEqual([...originals, current].map(target => target.address.toLowerCase()).sort());
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});

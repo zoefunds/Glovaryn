@@ -208,7 +208,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
                   Claim refund <ArrowUpRight size={15} /></button>}
                 {!ticket.result && !ticket.size && !ticket.groups.some(group => group.length > 1) && <button className="secondary" type="button" aria-expanded={cashoutId === ticket.id}
                   onClick={() => setCashoutId(cashoutId === ticket.id ? undefined : ticket.id)}>{cashoutId === ticket.id ? 'Close cashout' : 'Cashout'}</button>}
-                {data?.sameRegistry && <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />}
+                <CopyTicketBooking code={ticketBookingCode(ticket.id, book)} />
               </div>
             </div>
             {cashoutId === ticket.id && !ticket.result && <CashoutPanel

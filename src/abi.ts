@@ -907,6 +907,25 @@ export const SportsHubAbi = [
   },
   {
     "type": "function",
+    "name": "existingFixture",
+    "inputs": [
+      {
+        "name": "",
+        "type": "bytes32",
+        "internalType": "bytes32"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "view"
+  },
+  {
+    "type": "function",
     "name": "fixture",
     "inputs": [
       {

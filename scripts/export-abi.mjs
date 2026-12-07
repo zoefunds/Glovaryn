@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import { artifact } from './litvm.mjs';
-const fixtureReads = new Set(['EARLIEST_RESULT', 'fixture', 'fixtureCount']);
+const fixtureReads = new Set(['EARLIEST_RESULT', 'existingFixture', 'fixture', 'fixtureCount']);
 const code = ['ZUSD', 'ReserveZUSD', 'SportsHub', 'Sportsbook'].map(name => {
   const abi = artifact(name).abi;
   const browserAbi = name === 'SportsHub' ? abi.filter(item => item.type === 'function' && fixtureReads.has(item.name)) : abi;
@@ -16,6 +16,6 @@ const priceMethods = new Set(['sports', 'publisher', 'offersFor', 'publishPrices
 const priceAbi = artifact('Sportsbook').abi.filter(item => item.type === 'function' && priceMethods.has(item.name));
 writeFileSync(new URL('../shared/price-abi.json', import.meta.url), JSON.stringify(priceAbi, null, 2) + '\n');
 
-const settlementMethods = new Set([...fixtureReads, 'certifyFixture', 'fixtureHash', 'settlementSigner']);
+const settlementMethods = new Set(['EARLIEST_RESULT', 'certifyFixture', 'fixture', 'fixtureCount', 'fixtureHash', 'settlementSigner']);
 const settlementAbi = artifact('SportsHub').abi.filter(item => item.type === 'function' && settlementMethods.has(item.name));
 writeFileSync(new URL('../shared/settlement-abi.json', import.meta.url), JSON.stringify(settlementAbi, null, 2) + '\n');
