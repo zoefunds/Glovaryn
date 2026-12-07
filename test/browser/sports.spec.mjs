@@ -1341,22 +1341,22 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
   const current = { address: getContractAddress({ from: owner, nonce: 14n }), abi };
   const originals = [book, ...[4n, 10n, 11n].map(nonce => ({ address: getContractAddress({ from: owner, nonce }), abi }))];
   const claims = getContractAddress({ from: owner, nonce: 7n });
-  const oldFixture = await client.readContract({ ...hub, functionName: 'fixture', args: [2n] });
+  const oldId = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
   const venue = 'http://127.0.0.1:15178';
   const submitted = [];
   const stake = 1_000_000n;
 
   async function send(contract, account, functionName, args) {
     const hash = await wallet.writeContract({ ...contract, account, functionName, args });
-    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+    expect((await client.waitForTransactionReceipt({ hash })).status, functionName).toBe('success');
   }
 
   try {
-    const start = oldFixture.kickoff;
+    const start = (await client.getBlock()).timestamp + 3600n;
+    await send(hub, registrar, 'registerFixture', [0, 22003n, start, 103, 104, 'Westport', 'Kingsgate']);
     await send(football, registrar, 'registerFixture', [0, 22001n, start, 61, 62, 'Stonebridge', 'Highfield']);
     await send(football, registrar, 'registerFixture', [0, 22002n, start, 63, 64, 'Riverside', 'Vale Town']);
-    await send(football, registrar, 'registerFixture', [oldFixture.league, oldFixture.eventId, start,
-      oldFixture.homeId, oldFixture.awayId, oldFixture.home, oldFixture.away]);
+    await send(football, registrar, 'registerFixture', [0, 22003n, start, 103, 104, 'Westport', 'Kingsgate']);
     await send(book, owner, 'withdrawReserve', [500_000_000n]);
     if ((await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })) < 5n * stake) await send(token, bettor, 'claim', []);
     for (const target of [...originals, current]) {
@@ -1366,9 +1366,10 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
       }
       const selection = target === current ? 102 : 100;
       const price = target === current ? 2_400_000 : 2_000_000;
-      await send(target, target === book ? registrar : publisher, 'publishModeledPrices', [2n, [{ selection, price }], { home: 1400, away: 1100 }]);
+      const fixtureId = target === current ? 2n : oldId;
+      await send(target, target === book ? registrar : publisher, 'publishModeledPrices', [fixtureId, [{ selection, price }], { home: 1400, away: 1100 }]);
       await send(token, bettor, 'approve', [target.address, stake]);
-      await send(target, bettor, 'placeSingles', [[{ fixtureId: 2n, selection, price }], stake, false]);
+      await send(target, bettor, 'placeSingles', [[{ fixtureId, selection, price }], stake, false]);
     }
     await send(current, publisher, 'publishModeledPrices', [3n, [{ selection: 100, price: 2_800_000 }], { home: 1400, away: 1100 }]);
 
@@ -1392,9 +1393,9 @@ test('football registry cutover keeps five sportsbooks claimable and remaps an e
 
     await client.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${(start + 5400n).toString(16)}`] });
     await client.request({ method: 'evm_mine', params: [] });
-    for (const [registry, home, away] of [[hub, 2, 1], [football, 0, 2]]) {
-      const rules = await client.readContract({ ...registry, functionName: 'fixtureHash', args: [2n] });
-      await send(registry, signer, 'certifyFixture', [2n, rules, 1, home, away, rules]);
+    for (const [registry, fixtureId, home, away] of [[hub, oldId, 2, 1], [football, 2n, 0, 2]]) {
+      const rules = await client.readContract({ ...registry, functionName: 'fixtureHash', args: [fixtureId] });
+      await send(registry, signer, 'certifyFixture', [fixtureId, rules, 1, home, away, rules]);
     }
     const balanceBefore = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
     await page.goto(`${venue}/portfolio/earlier`);
