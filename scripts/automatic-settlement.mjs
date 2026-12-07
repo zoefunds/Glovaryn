@@ -7,6 +7,13 @@ import resolverDeployment from '../deployments/football-studio.json' with { type
 import halfTimeDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import halfTimeResultsDeployment from '../deployments/half-time-results.json' with { type: 'json' };
 import footballHalfTimeDeployment from '../deployments/football-half-time-results.json' with { type: 'json' };
+import pricing from '../deployments/sportsbook.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import refreshRegistry from '../deployments/refresh/football-registry.json' with { type: 'json' };
+import refreshHalves from '../deployments/refresh/half-time-results.json' with { type: 'json' };
+import refreshStudio from '../deployments/refresh/football-studio.json' with { type: 'json' };
+import refreshHalfStudio from '../deployments/refresh/half-time-studio.json' with { type: 'json' };
+import refreshPricing from '../deployments/refresh/football-pricing.json' with { type: 'json' };
 import abi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { halfTimeMethod, halfTimeResultsAbi, verifiedHalfTimeScore } from './football-half-time.mjs';
@@ -20,11 +27,16 @@ const voidGrace = 24 * 60 * 60;
 const stableVoid = 15 * 60;
 export const hub = { address: fixtureDeployment.market.address, abi };
 export const footballHub = { address: footballRegistryDeployment.market.address, abi };
+export const refreshHub = { address: refreshRegistry.market.address, abi };
 export const activeResolver = resolverDeployment.resolver.address;
 const validHash = /^0x[a-f0-9]{64}$/i;
 const settlementTargets = new Map([
-  [hub.address.toLowerCase(), { contract: hub, deployment: fixtureDeployment, halves: halfTimeResultsDeployment }],
-  [footballHub.address.toLowerCase(), { contract: footballHub, deployment: footballRegistryDeployment, halves: footballHalfTimeDeployment }],
+  [hub.address.toLowerCase(), { contract: hub, deployment: fixtureDeployment, halves: halfTimeResultsDeployment,
+    pricing, regulation: resolverDeployment, halfTime: halfTimeDeployment }],
+  [footballHub.address.toLowerCase(), { contract: footballHub, deployment: footballRegistryDeployment, halves: footballHalfTimeDeployment,
+    pricing: footballPricing, regulation: resolverDeployment, halfTime: halfTimeDeployment }],
+  [refreshHub.address.toLowerCase(), { contract: refreshHub, deployment: refreshRegistry, halves: refreshHalves,
+    pricing: refreshPricing, regulation: refreshStudio, halfTime: refreshHalfStudio }],
 ]);
 
 export function settlementTarget(address) {
@@ -56,9 +68,12 @@ async function writeSettlement(contract, functionName, args, authority = contrac
 export async function processSettlement(id, job) {
   const target = settlementTarget(job.hub);
   if (!target) return;
-  const { contract, deployment } = target;
+  const { contract, deployment, regulation } = target;
+  const activeResolver = regulation.resolver.address;
   const { address: registry } = contract;
-  if (await publicClient.getChainId() !== chain.id || deployment.chainId !== chain.id) throw new Error('Wrong LitVM chain.');
+  if (await publicClient.getChainId() !== chain.id || deployment.chainId !== chain.id || regulation.chainId !== 61997) {
+    throw new Error('Wrong settlement networks.');
+  }
   const block = await publicClient.getBlock();
   if (block.number < 2n) throw new Error('LitVM has insufficient confirmation depth.');
   const blockNumber = block.number - 2n;
@@ -72,7 +87,7 @@ export async function processSettlement(id, job) {
   let { hash, address } = job;
   let evidence;
   if (!hash) {
-    evidence = await footballResultHint(fixture, fetch, { includeExtraTime: resolverDeployment.regulationPeriods });
+    evidence = await footballResultHint(fixture, fetch, { includeExtraTime: regulation.regulationPeriods });
     if (!evidence) return { delay, hub: contract.address };
     if (evidence.kind === 'void' && elapsed < voidGrace) return { delay, hub: contract.address };
   }
@@ -129,9 +144,9 @@ export async function processSettlement(id, job) {
 export async function processHalfTimeSettlement(id, job) {
   const target = settlementTarget(job.hub);
   if (!target) return;
-  const { contract, deployment, halves } = target;
+  const { contract, deployment, halves, halfTime } = target;
   if (!isAddressEqual(halves.registry, contract.address) || await publicClient.getChainId() !== chain.id ||
-      deployment.chainId !== chain.id || halves.chainId !== chain.id || halfTimeDeployment.chainId !== 61997) {
+      deployment.chainId !== chain.id || halves.chainId !== chain.id || halfTime.chainId !== 61997) {
     throw new Error('Wrong half-time settlement network.');
   }
   const block = await publicClient.getBlock();
@@ -146,7 +161,7 @@ export async function processHalfTimeSettlement(id, job) {
   const halfTimeResults = { address: halves.address, abi: halfTimeResultsAbi };
   const [recorded] = await publicClient.readContract({ ...halfTimeResults, functionName: 'scores', args: [id], blockNumber });
   if (recorded !== zeroHash) return { ...state, certified: 1 };
-  const resolver = halfTimeDeployment.resolver.address;
+  const resolver = halfTime.resolver.address;
   const args = fixtureArgs(contract.address, id, fixture);
   let { hash, address } = job;
   if (hash && (!validHash.test(hash) || address !== resolver)) throw new Error('Invalid Studio half-time job identity.');
@@ -163,12 +178,12 @@ export async function processHalfTimeSettlement(id, job) {
   const receipt = await client.getTransaction({ hash });
   if (!terminalStatuses.has(receipt.statusName)) return { ...state, delay: 60, address: resolver, hash };
   if (receipt.statusName !== 'FINALIZED' || !isSuccessful(receipt)) return { ...state, delay: 1800 };
-  const { halfTime, regulation } = await verifiedHalfTimeScore(client, resolver, args, receipt);
+  const { halfTime: halfScore, regulation } = await verifiedHalfTimeScore(client, resolver, args, receipt);
   if (regulation[0] !== fixture.homeGoals || regulation[1] !== fixture.awayGoals) {
     throw new Error('Half-time evidence disagrees with the certified regulation result.');
   }
   const rules = await publicClient.readContract({ ...contract, functionName: 'fixtureHash', args: [id], blockNumber });
-  const certification = await writeSettlement(halfTimeResults, 'certify', [id, rules, ...halfTime, ...regulation, hash], contract);
+  const certification = await writeSettlement(halfTimeResults, 'certify', [id, rules, ...halfScore, ...regulation, hash], contract);
   console.log('Confirmed LitVM half-time certification', String(id), hash, certification.transactionHash, contract.address);
   return { ...state, certified: 1 };
 }

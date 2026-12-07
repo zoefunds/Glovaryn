@@ -6,9 +6,12 @@ import periodDeployment from '../deployments/sportsbook-period.json';
 import bothHalvesDeployment from '../deployments/sportsbook-both-halves.json';
 import footballDeployment from '../deployments/football-sportsbook.json';
 import winClaimsDeployment from '../deployments/multi-book-win-claims.json';
+import refreshBook from '../deployments/refresh/sportsbook.json';
+import refreshClaims from '../deployments/refresh/win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { MAX_FOOTBALL_SELECTION, normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
+import { refreshActive } from './deployment';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
 if (!isAddress(address)) throw new Error('Invalid sportsbook address.');
@@ -18,7 +21,7 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
-const autoCashoutAddress = import.meta.env.VITE_AUTO_CASHOUT_SPORTSBOOK;
+const autoCashoutAddress = refreshActive ? refreshBook.address : import.meta.env.VITE_AUTO_CASHOUT_SPORTSBOOK;
 if (autoCashoutAddress && !isAddress(autoCashoutAddress)) throw new Error('Invalid Auto Cashout sportsbook address.');
 const autoCashoutActive = Boolean(autoCashoutAddress && inPlaySportsbook && isAddressEqual(autoCashoutAddress, inPlaySportsbook.address));
 const bothHalvesActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, bothHalvesDeployment.address as Address);
@@ -27,7 +30,7 @@ const footballBookActive = !!inPlaySportsbook && (isAddressEqual(inPlaySportsboo
 export const bothHalvesAvailable = bothHalvesActive || footballBookActive || import.meta.env.DEV && import.meta.env.VITE_BOTH_HALVES === '1';
 const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment, footballDeployment]
   .find(book => isAddressEqual(inPlaySportsbook.address, book.address as Address));
-const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
+const halfTimeAddress = refreshActive ? refreshBook.halfTimeResults : import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
   (autoCashoutActive ? footballDeployment.halfTimeResults : periodBook?.halfTimeResults);
 if (halfTimeAddress && !isAddress(halfTimeAddress)) throw new Error('Invalid half-time results address.');
 const halfTimeAbi = parseAbi([
@@ -41,24 +44,24 @@ export async function readHalfTimeResult(id: bigint, address: Address | undefine
   if (transaction !== zeroHash) return { address, transaction, home, away };
 }
 
-const earlierAddress = bothHalvesActive || footballBookActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;
+const earlierAddress = refreshActive ? undefined : bothHalvesActive || footballBookActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
   (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
-const originalAddress = bothHalvesActive || footballBookActive ? liveDeployment.address : import.meta.env.DEV && import.meta.env.VITE_ORIGINAL_SPORTSBOOK;
+const originalAddress = refreshActive ? undefined : bothHalvesActive || footballBookActive ? liveDeployment.address : import.meta.env.DEV && import.meta.env.VITE_ORIGINAL_SPORTSBOOK;
 if (originalAddress && !isAddress(originalAddress)) throw new Error('Invalid original sportsbook address.');
 export const originalSportsbook = originalAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook]
   .some(book => book && isAddressEqual(originalAddress, book.address)) ? { address: originalAddress, abi: SportsbookAbi } : undefined;
-const previousAddress = footballBookActive ? bothHalvesDeployment.address : import.meta.env.DEV && import.meta.env.VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK;
+const previousAddress = refreshActive ? undefined : footballBookActive ? bothHalvesDeployment.address : import.meta.env.DEV && import.meta.env.VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK;
 if (previousAddress && !isAddress(previousAddress)) throw new Error('Invalid two-half history sportsbook address.');
 const previousSportsbook = previousAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook, originalSportsbook]
   .some(book => book && isAddressEqual(previousAddress, book.address)) ? { address: previousAddress, abi: SportsbookAbi } : undefined;
-const previousFootballBook = autoCashoutActive && footballBookActive
+const previousFootballBook = !refreshActive && autoCashoutActive && footballBookActive
   ? { address: footballDeployment.address as Address, abi: SportsbookAbi } : undefined;
 const prematchHistoryBook = footballBookActive ? { address: deployment.address as Address, abi: SportsbookAbi } : sportsbook;
 export type BookKind = 'prematch' | 'live' | 'earlier' | 'original' | 'both-halves' | 'previous-football';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
-export const bookKinds: BookKind[] = inPlaySportsbook && !previousSportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1'
+export const bookKinds: BookKind[] = !refreshActive && inPlaySportsbook && !previousSportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1'
   ? ['prematch', 'live'] : [activeBook];
 if (previousSportsbook) bookKinds.push('both-halves');
 if (previousFootballBook) bookKinds.push('previous-football');
@@ -110,7 +113,8 @@ export function bookFor(kind: BookKind) {
   if (!inPlaySportsbook) throw new Error('In-play betting is unavailable.');
   return inPlaySportsbook;
 }
-export const fixtureNamespace = (import.meta.env.VITE_SPORTS_HUB || (footballBookActive ? footballDeployment.registry : deployment.registry)).toLowerCase();
+export const fixtureNamespace = (refreshActive ? refreshBook.registry : import.meta.env.VITE_SPORTS_HUB ||
+  (footballBookActive ? footballDeployment.registry : deployment.registry)).toLowerCase();
 const bookRegistries = new Map<Address, Address>();
 
 export async function readBookRegistry(kind: BookKind) {
@@ -287,7 +291,7 @@ export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typ
   return { picks, mode, size: size || undefined, registry };
 }
 
-const winClaimsAddress = import.meta.env.VITE_MULTI_BOOK_WIN_CLAIMS || winClaimsDeployment.address;
+const winClaimsAddress = refreshActive ? refreshClaims.address : import.meta.env.VITE_MULTI_BOOK_WIN_CLAIMS || winClaimsDeployment.address;
 if (!isAddress(winClaimsAddress)) throw new Error('Invalid win claims contract address.');
 export const winClaims = { address: winClaimsAddress, abi: parseAbi([
   'function winningTickets(address sportsbook, address bettor, uint256 offset, uint256 limit) view returns (uint256 total, uint256[] wins, uint256 count)',

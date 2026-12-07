@@ -1,0 +1,22 @@
+{
+  "fixtureId": "1",
+  "fixture": "Venezia vs Sassuolo",
+  "book": "0xd7b8213c0c884f30a63cf04b111b0db9bc4503bd",
+  "rules": "0x9Bb0adD2949d2077EE9E9DAa75DC01a14333388a",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "id": "1",
+  "stake": "10000000",
+  "threshold": "12000000",
+  "deposit": "0x46dedcdc50ef5e19455f886e8bb510bf24f97b1f47898f0d16c85771e9bdaba1",
+  "testPrices": true,
+  "transactions": {
+    "initialQuote": "0xe296127b9f2dc1dae51a5e41c7da614dad2713d37f44231c3638703dbda7e4e1",
+    "approval": "0x3ad504d17ff7d489aca6e0b4f04addc0b6b9f331a2add907c7c6e902e8795a9b",
+    "bet": "0xd5530f2ab01644738a069aca5a5e8c8c26d0b9b6c14a2157a26d4ad595d87d09",
+    "rule": "0x9d3f016261cceb07d1197e55f7a97932d0dd0169f0655c28d01513ec74c50cff",
+    "changedQuote": "0x9e9dcb1b6d6ee320cad471380e6e8b275c0f6e3c17211bea8b01c6d0846e3ac6",
+    "execution": "0x847ee44bc33ac1a820e0d377abc29fbb58d2c02deb8c9c2988d8f2805ad33495"
+  },
+  "operator": "0x7861144C50a2BCDb975649182a0Ca746D19d61B6",
+  "workerDeployment": "dpl_HtCKMJ9oBfSFzv39bAAEqUsF7fea"
+}

@@ -1,5 +1,6 @@
 import { ContractFunctionRevertedError, isAddress, isAddressEqual, parseAbi, parseEventLogs } from 'viem';
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { relaySettlementTransaction } from './settlement-core.mjs';
 
@@ -26,7 +27,7 @@ export function configuredAutoCashout() {
   return { address, abi: sportsbookAbi };
 }
 
-async function rulesFor(book, client, deployment = footballBook) {
+async function rulesFor(book, client, deployment = isAddressEqual(book.address, refreshBook.address) ? refreshBook : footballBook) {
   if (client === publicClient && rulesByBook.has(book.address)) return rulesByBook.get(book.address);
   const [rulesAddress, registry, token, chainId] = await Promise.all([
     ...['cashoutRules', 'sports', 'token'].map(functionName => client.readContract({ ...book, functionName })),

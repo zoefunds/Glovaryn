@@ -23,10 +23,11 @@ if (registryRecord && (registryRecord.chainId !== chain.id || !isAddressEqual(re
   throw new Error('The selected registry must use the current LiteForge zUSDC.');
 }
 const registry = registryRecord?.market.address ?? prematch.registry;
+if (!isAddressEqual(registry, prematch.registry)) throw new Error('The pricing sportsbook uses a different fixture registry.');
 if ([prematch.publisher, treasury, wallet.account.address].some(address => isAddressEqual(address, publisher))) {
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }
-const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/both-halves-prices.json', import.meta.url))) : undefined;
+const publication = periods ? JSON.parse(readFileSync(process.env.PERIOD_PRICES_DEPLOYMENT_RECORD || new URL('../deployments/both-halves-prices.json', import.meta.url))) : undefined;
 const resultsRecord = autoCashout ? 'football-half-time-results.json' : 'half-time-results.json';
 const results = periods ? JSON.parse(readFileSync(process.env.HALF_TIME_DEPLOYMENT_RECORD || new URL(`../deployments/${resultsRecord}`, import.meta.url))) : undefined;
 if (periods && (publication.chainId !== chain.id || publication.periods !== 2 || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {

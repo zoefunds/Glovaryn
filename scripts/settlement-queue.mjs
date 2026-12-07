@@ -1,8 +1,8 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
-import { adjudicationDelay, footballHub, hub, settlementTarget, settlementWindow } from './automatic-settlement.mjs';
+import { adjudicationDelay, footballHub, hub, refreshHub, settlementTarget, settlementWindow } from './automatic-settlement.mjs';
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
-import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { canSeedStagedPeriods, pricingContract, stagedPeriodCheckpoint } from './fixture-pricing.mjs';
 import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
@@ -30,7 +30,7 @@ export async function scheduleHighlights(id, registry, destination = queue) {
 
 export async function recoverHighlights() {
   let queued = 0;
-  for (const contract of [hub, footballHub]) {
+  for (const contract of [hub, footballHub, refreshHub]) {
     const ids = await missingHighlights(contract);
     for (let i = 0; i < ids.length; i += 48) {
       const results = await queue.sendBatch(highlightsTopic, ids.slice(i, i + 48).map(id => ({
@@ -63,10 +63,12 @@ export async function continueReserveSweep(job, destination = queue) {
   await destination.send(reserveTopic, job, { idempotencyKey: reserveKey(job), retentionSeconds: settlementWindow });
 }
 
-export async function scheduleAutoCashout(registry = footballHub.address, destination = queue) {
-  if (settlementTarget(registry)?.contract !== footballHub || !process.env.RESERVE_SWEEP_KEY) return;
+export async function scheduleAutoCashout(registry, destination = queue) {
+  if (!process.env.RESERVE_SWEEP_KEY) return;
   const book = configuredAutoCashout();
-  if (!book || !await hasAutoCashoutRules(book)) return;
+  if (!book) return;
+  const source = book.address.toLowerCase() === refreshBook.address.toLowerCase() ? refreshHub : footballHub;
+  if ((registry && settlementTarget(registry)?.contract !== source) || !await hasAutoCashoutRules(book)) return;
   const job = { address: book.address, auto: true, slot: Math.floor(Date.now() / 10_000), offset: '0' };
   await continueAutoCashout(job, destination);
 }
@@ -81,10 +83,10 @@ export async function continueAutoCashout(job, destination = queue) {
 export async function handOffPriceCheck(job, destination) {
   const target = settlementTarget(job.hub ?? hub.address);
   if (!target) throw new Error('Unknown pricing registry.');
-  const isFootball = target.contract === footballHub;
+  const namespace = target.contract === hub ? {} : { hub: target.contract.address };
   const checkpoint = job.checkpoint ?? `handoff-${Math.floor(Date.now() / 60_000)}`;
-  await destination.send(pricingTopic, { id: job.id, checkpoint, ...(isFootball ? { hub: footballHub.address } : {}) }, {
-    idempotencyKey: priceKey(job.id, checkpoint, isFootball ? footballPricing.address : undefined), retentionSeconds: 900,
+  await destination.send(pricingTopic, { id: job.id, checkpoint, ...namespace }, {
+    idempotencyKey: priceKey(job.id, checkpoint, target.pricing.address), retentionSeconds: 900,
   });
 }
 
@@ -130,28 +132,29 @@ export async function recoverFirstHalf(id, client = publicClient, destination = 
   return true;
 }
 
-async function queueFootballFixture(fixture, client, destination) {
+async function queueFootballFixture(fixture, client, destination, contract) {
   const { id, kickoff, result, blockNumber } = fixture;
-  const offers = await client.readContract({ address: footballBook.address, abi: priceAbi, functionName: 'offersFor', args: [id], blockNumber });
+  const book = contract === refreshHub ? refreshBook : footballBook;
+  const offers = await client.readContract({ address: book.address, abi: priceAbi, functionName: 'offersFor', args: [id], blockNumber });
   const firstHalfQueued = offers.some(({ selection }) => selection >= 800);
   const regulationQueued = result === 0;
   const now = Math.floor(Date.now() / 1000);
   const messages = [];
-  if (regulationQueued) messages.push(settlementMessage(id, kickoff, footballHub, false, now));
-  if (firstHalfQueued) messages.push(settlementMessage(id, kickoff, footballHub, true, now));
+  if (regulationQueued) messages.push(settlementMessage(id, kickoff, contract, false, now));
+  if (firstHalfQueued) messages.push(settlementMessage(id, kickoff, contract, true, now));
   await Promise.all(messages.map(({ payload, ...options }) => destination.send(settlementTopic, payload, options)));
   return { regulationQueued, firstHalfQueued };
 }
 
-export async function recoverFootballSettlement(id, client = publicClient, destination = queue) {
-  const fixture = await readFixtureWithinSettlementWindow(id, footballHub, client);
+export async function recoverFootballSettlement(id, client = publicClient, destination = queue, contract = footballHub) {
+  const fixture = await readFixtureWithinSettlementWindow(id, contract, client);
   if (!fixture) return;
-  return await queueFootballFixture(fixture, client, destination);
+  return await queueFootballFixture(fixture, client, destination, contract);
 }
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress, contract = hub) {
-  const football = contract === footballHub;
-  const priceBook = football ? footballPricing.address : pricingContract.address;
+  const priceBook = settlementTarget(contract.address).pricing.address;
+  const namespace = contract === hub ? {} : { hub: contract.address };
   const sameTime = new Map();
   return fixtures.flatMap(({ id, kickoff }) => {
     const untilKickoff = Number(kickoff) - now;
@@ -170,7 +173,7 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
       // Stagger simultaneous kickoff checks and reserve time for live slots.
       const stagger = Math.min(collisions * 3, 90);
       return {
-        payload: { id: String(id), checkpoint: slot, ...(football ? { hub: footballHub.address } : {}) },
+        payload: { id: String(id), checkpoint: slot, ...namespace },
         idempotencyKey: priceKey(id, slot, priceBook),
         retentionSeconds, delaySeconds: Math.min(delaySeconds + stagger, retentionSeconds - 60),
       };
@@ -236,15 +239,15 @@ async function recentFixtures(contract, includeComplete = false) {
   return candidates;
 }
 
-export async function scheduleRecentFootballFixtures() {
-  const fixtures = await recentFixtures(footballHub, true);
+export async function scheduleRecentFootballFixtures(contract = footballHub) {
+  const fixtures = await recentFixtures(contract, true);
   const open = fixtures.filter(fixture => fixture.result === 0);
   const [pricesQueued, inPlayQueued] = await Promise.all([
-    scheduleFixturePrices(open, true, footballHub), scheduleInPlay(open, footballHub.address),
+    scheduleFixturePrices(open, true, contract), scheduleInPlay(open, contract.address),
   ]);
   const report = { regulation: 0, firstHalf: 0, pricesQueued, inPlayQueued };
   for (const fixture of fixtures) {
-    const queued = await queueFootballFixture(fixture, publicClient, queue);
+    const queued = await queueFootballFixture(fixture, publicClient, queue, contract);
     if (queued.regulationQueued) ++report.regulation;
     if (queued.firstHalfQueued) ++report.firstHalf;
   }

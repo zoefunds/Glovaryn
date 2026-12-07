@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = new URL('../deployments/both-halves-prices.json', import.meta.url);
+const output = process.env.PERIOD_PRICES_DEPLOYMENT_RECORD || new URL('../deployments/both-halves-prices.json', import.meta.url);
 if (existsSync(output)) throw new Error('The period pricing contract is already recorded.');
 const [resumeHash, extra] = process.argv.slice(2);
 if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');

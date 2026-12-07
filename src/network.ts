@@ -5,6 +5,8 @@ import {
 import { ReserveZUSDAbi, ZUSDAbi } from './abi';
 import { liteForgePolicy, rpcHttp } from '../shared/rpc.mjs';
 import reserveDeployment from '../deployments/reserve-token.json';
+import refreshToken from '../deployments/refresh/reserve-token.json';
+import { refreshActive } from './deployment';
 
 const rpc = import.meta.env.VITE_LITVM_RPC || 'https://rpc.testnet.liteforge.zeeve.net/';
 export const explorer = 'https://explorer.testnet.liteforge.zeeve.net';
@@ -14,8 +16,8 @@ export const chain = defineChain({
   rpcUrls: { default: { http: [rpc] } },
   blockExplorers: { default: { name: 'LiteForge Explorer', url: explorer } },
 });
-const tokenAddress = import.meta.env.VITE_ZUSD || reserveDeployment.address;
-const legacyAddress = import.meta.env.VITE_LEGACY_ZUSD || (import.meta.env.VITE_ZUSD ? zeroAddress : reserveDeployment.legacy);
+const tokenAddress = refreshActive ? refreshToken.address : import.meta.env.VITE_ZUSD || reserveDeployment.address;
+const legacyAddress = refreshActive ? zeroAddress : import.meta.env.VITE_LEGACY_ZUSD || (import.meta.env.VITE_ZUSD ? zeroAddress : reserveDeployment.legacy);
 if (!isAddress(tokenAddress) || !isAddress(legacyAddress)) throw new Error('Invalid token deployment address.');
 export const token = { address: tokenAddress as Address, abi: ReserveZUSDAbi } as const;
 export const legacyToken = { address: legacyAddress as Address, abi: ZUSDAbi } as const;

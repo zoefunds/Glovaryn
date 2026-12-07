@@ -5,6 +5,9 @@ import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import period from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalves from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import stagedAutoBook from '../deployments/football-auto-cashout.json' with { type: 'json' };
+import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
+import refreshLoss from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
 import { configuredAutoCashout } from './auto-cashout.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
 
@@ -13,19 +16,20 @@ const bookAbi = parseAbi([
   'function reserved() view returns (uint256)',
   'event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)',
 ]);
-const releaseContract = { address: deployed.address, abi: parseAbi([
+const releaseAbi = parseAbi([
   'function findLosses(address sportsbook,uint256 first,uint256 count) view returns (uint16)',
   'function release(address sportsbook,uint256[] ids)',
-]) };
+]);
 const pageSize = 8n;
 const pagesPerJob = 4;
 const releaseLimit = 8;
 const autoCashout = configuredAutoCashout();
-export const reserveBooks = [current, live, period, bothHalves, footballBook,
-  ...(autoCashout ? [{ address: autoCashout.address, registry: footballBook.registry }] : []),
-];
+export const reserveBooks = [current, live, period, bothHalves, footballBook, stagedAutoBook, refreshBook];
+if (autoCashout && !reserveBooks.some(book => isAddressEqual(book.address, autoCashout.address))) {
+  reserveBooks.push({ address: autoCashout.address, registry: footballBook.registry });
+}
 
-async function findPageLosses(client, address, end) {
+async function findPageLosses(client, releaseContract, address, end) {
   const count = end < pageSize ? end : pageSize;
   const first = end - count + 1n;
   const mask = await client.readContract({ ...releaseContract, functionName: 'findLosses', args: [address, first, count] });
@@ -37,20 +41,22 @@ async function findPageLosses(client, address, end) {
 }
 
 export async function releaseLosses({ address, through }, client = publicClient, signer) {
-  if (deployed.chainId !== chain.id || await client.getChainId() !== chain.id) throw new Error('Wrong LitVM reserve network.');
+  const helper = isAddressEqual(address, refreshBook.address) ? refreshLoss : deployed;
+  if (helper.chainId !== chain.id || await client.getChainId() !== chain.id) throw new Error('Wrong LitVM reserve network.');
+  const releaseContract = { address: helper.address, abi: releaseAbi };
   const book = { address, abi: bookAbi };
   const reserved = await client.readContract({ ...book, functionName: 'reserved' });
   if (!reserved) return;
   const end = through === undefined ? await client.readContract({ ...book, functionName: 'betCount' }) : BigInt(through);
   if (end < 1n) return;
-  const newest = await findPageLosses(client, address, end);
+  const newest = await findPageLosses(client, releaseContract, address, end);
   let next = newest.next;
   let ids = newest.ids;
   if (ids.length < releaseLimit && next) {
     // Keep each RPC call within the same grading limit as a single page.
     const olderEnds = Array.from({ length: pagesPerJob - 1 }, (_, index) => next - BigInt(index) * pageSize)
       .filter(pageEnd => pageEnd > 0n);
-    const olderPages = await Promise.all(olderEnds.map(pageEnd => findPageLosses(client, address, pageEnd)));
+    const olderPages = await Promise.all(olderEnds.map(pageEnd => findPageLosses(client, releaseContract, address, pageEnd)));
     ids = ids.concat(olderPages.flatMap(page => page.ids));
     next = olderPages.at(-1).next;
     if (ids.length > releaseLimit) {

@@ -1,6 +1,6 @@
 import { QueueClient } from '@vercel/queue';
 import { inPlayEnabled, inPlayWindow } from './in-play-publisher.mjs';
-import { footballHub, hub, settlementTarget } from './automatic-settlement.mjs';
+import { hub, settlementTarget } from './automatic-settlement.mjs';
 import { queueRegion } from './worker-release.mjs';
 
 export const priceQueue = new QueueClient({ region: queueRegion });
@@ -18,10 +18,10 @@ export function inPlaySeedSlots(fixtures, now) {
 function slotMessage(slot, now, registry) {
   const target = settlementTarget(registry);
   if (!target) throw new Error('Unknown in-play registry.');
-  const football = target.contract === footballHub;
-  const delaySeconds = Math.max(0, slot + (football ? 3 : 0) - now);
-  return { payload: football ? { slot, hub: footballHub.address } : { slot },
-    idempotencyKey: football ? `in-play-${footballHub.address}-${slot}` : `in-play-${slot}`, delaySeconds,
+  const namespace = target.contract === hub ? undefined : target.contract.address;
+  const delaySeconds = Math.max(0, slot + (namespace ? 3 : 0) - now);
+  return { payload: namespace ? { slot, hub: namespace } : { slot },
+    idempotencyKey: namespace ? `in-play-${namespace}-${slot}` : `in-play-${slot}`, delaySeconds,
     retentionSeconds: delaySeconds + 120 };
 }
 

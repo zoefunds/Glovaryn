@@ -3,8 +3,6 @@ import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
-import footballRegistry from '../deployments/football-registry.json' with { type: 'json' };
-import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
@@ -13,6 +11,7 @@ import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addPeriodMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
 import { activeInPlayAddress, earlierPriceOperators, liveAddressForRegistry, liveOperator } from './in-play-operator.mjs';
+import { settlementTarget } from './automatic-settlement.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -128,9 +127,8 @@ export function summaryPriceUpdate(data, fixture) {
 }
 
 export async function refreshFixturePrices(id, scheduleFirstHalf, registry = hub.address) {
-  const isFootball = isAddressEqual(registry, footballRegistry.market.address);
-  const record = isFootball ? footballPricing : deployment;
-  if (!isAddressEqual(registry, record.registry)) throw new Error('Unknown pricing registry.');
+  const record = settlementTarget(registry)?.pricing;
+  if (!record || !isAddressEqual(registry, record.registry)) throw new Error('Unknown pricing registry.');
   const contract = { address: record.registry, abi: registrarAbi };
   const [fixture, block, chainId] = await Promise.all([
     publicClient.readContract({ ...contract, functionName: 'fixture', args: [id] }),
@@ -155,7 +153,8 @@ export async function refreshFixturePrices(id, scheduleFirstHalf, registry = hub
     if (!isAddressEqual(wallet.account.address, record.publisher)) throw new Error('Wrong LitVM price publisher.');
     result = await publishFixturePrices(wallet, id, update.offers, update.suspend, record);
   }
-  const selected = await liveOperator(liveAddressForRegistry(registry) ?? (isFootball ? footballBook.address : undefined));
+  const selected = await liveOperator(liveAddressForRegistry(registry) ??
+    (isAddressEqual(registry, footballBook.registry) ? footballBook.address : undefined));
   const operator = selected && isAddressEqual(selected.registry, registry) ? selected : undefined;
   if (operator) {
     const source = { address: record.address, abi: priceAbi };

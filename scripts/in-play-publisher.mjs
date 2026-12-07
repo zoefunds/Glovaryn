@@ -1,6 +1,5 @@
 import leagues from '../shared/leagues.json' with { type: 'json' };
-import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
-import { hub, footballHub, settlementTarget } from './automatic-settlement.mjs';
+import { hub, settlementTarget } from './automatic-settlement.mjs';
 import { chain, publicClient } from './litvm.mjs';
 import { pricingContract, sendFixtureTransaction } from './fixture-pricing.mjs';
 import { corroborateInPlayScore, modelInPlayPrices, quoteSeconds } from './in-play-prices.mjs';
@@ -89,7 +88,7 @@ async function publishObservation(operator, fixture, state, observation, baselin
 export async function processInPlaySlot(continueMonitoring, registry = hub.address) {
   const target = settlementTarget(registry);
   if (!target) throw new Error('Unknown in-play registry.');
-  const source = target.contract === footballHub ? { ...pricingContract, address: footballPricing.address } : pricingContract;
+  const source = { ...pricingContract, address: target.pricing.address };
   const deadline = Date.now() + 25_000;
   const [block, chainId] = await Promise.all([publicClient.getBlock(), publicClient.getChainId()]);
   if (chainId !== chain.id) throw new Error('Wrong LitVM chain for in-play prices.');

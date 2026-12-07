@@ -1,0 +1,10 @@
+{
+  "chainId": 4441,
+  "address": "0xdb491ddd9e5cc37d54a03e07902e849fb489002e",
+  "tx": "0x88abe2e118797728c894c3bffdf882ef3cacbb5a65ca88cb48226bc8cf4b3fca",
+  "block": "78735112",
+  "legacy": "0x0000000000000000000000000000000000000000",
+  "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
+  "name": "Glovaryn Test USD",
+  "symbol": "zUSDC"
+}

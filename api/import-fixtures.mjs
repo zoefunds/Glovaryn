@@ -1,9 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
-import footballRegistry from '../deployments/football-registry.json' with { type: 'json' };
-import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import { importFixtures } from '../scripts/fixture-import.mjs';
-import { footballHub, hub } from '../scripts/automatic-settlement.mjs';
-import { footballBookActive } from '../scripts/in-play-operator.mjs';
+import { footballHub, hub, refreshHub, settlementTarget } from '../scripts/automatic-settlement.mjs';
+import { footballBookActive, refreshBookActive } from '../scripts/in-play-operator.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
 import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleAutoCashout, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
@@ -18,7 +16,8 @@ export default async function handler(request, response) {
     return response.status(401).end();
   }
   const { group, target } = request.query;
-  if (target !== undefined && (target !== 'football' || !fixtureGroups.includes(group))) {
+  const recovery = group === 'stage-football-settlement';
+  if (target !== undefined && (!['football', 'refresh'].includes(target) || (!fixtureGroups.includes(group) && !recovery))) {
     return response.status(400).json({ error: 'Invalid fixture import target.' });
   }
   if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices', 'stage-football-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
@@ -36,23 +35,27 @@ export default async function handler(request, response) {
       const { fixture } = request.query;
       if (typeof fixture !== 'string' || !/^[1-9]\d{0,19}$/.test(fixture)) return response.status(400).json({ error: 'Invalid fixture ID.' });
       if (group === 'stage-football-settlement') {
-        const report = await recoverFootballSettlement(BigInt(fixture));
+        const registry = target === 'refresh' ? refreshHub : footballHub;
+        const report = await recoverFootballSettlement(BigInt(fixture), undefined, undefined, registry);
         if (!report) return response.status(404).json({ error: 'Fixture is unavailable for football settlement.' });
-        return response.status(200).json({ fixture, registry: footballHub.address, ...report });
+        return response.status(200).json({ fixture, registry: registry.address, ...report });
       }
       if (!await recoverFirstHalf(BigInt(fixture))) return response.status(404).json({ error: 'Fixture is unavailable for first-half verification.' });
       return response.status(200).json({ fixture, firstHalfQueued: true });
     }
     if (group === 'settlement') {
       await Promise.all([scheduleReserveSweep(), scheduleAutoCashout()]);
-      const [report, highlightsQueued, stagedFootballQueued] = await Promise.all([scheduleRecentFixtures(), recoverHighlights(), scheduleRecentFootballFixtures()]);
-      return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued });
+      const [report, highlightsQueued, stagedFootballQueued, refreshQueued] = await Promise.all([
+        scheduleRecentFixtures(), recoverHighlights(), scheduleRecentFootballFixtures(), scheduleRecentFootballFixtures(refreshHub),
+      ]);
+      return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued, refreshQueued });
     }
     const fixtures = [];
-    const isFootball = target === 'football' || footballBookActive();
-    const contract = isFootball ? footballHub : hub;
+    const contract = target === 'refresh' || (!target && refreshBookActive()) ? refreshHub :
+      target === 'football' || footballBookActive() ? footballHub : hub;
+    const selected = settlementTarget(contract.address);
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture),
-      ...(isFootball ? { registry: footballRegistry, priceBook: footballPricing } : {}),
+      registry: selected.deployment, priceBook: selected.pricing,
     });
     const [queued, pricesQueued, inPlayQueued] = await Promise.all([
       scheduleFixtures(fixtures, contract), scheduleFixturePrices(fixtures, false, contract), scheduleInPlay(fixtures, contract.address),

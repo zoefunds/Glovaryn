@@ -8,16 +8,17 @@ Glovaryn is a testnet football sportsbook for pre-match and in-play fixed-odds S
 
 | Contract | Network | Address |
 | --- | --- | --- |
-| zUSDC and faucet | LitVM LiteForge, 4441 | [0x5b15a8b6c7bd8c3fb104332a61da2a5912290794](https://explorer.testnet.liteforge.zeeve.net/address/0x5b15a8b6c7bd8c3fb104332a61da2a5912290794) |
-| SportsHub fixture registry | LitVM LiteForge, 4441 | [0x1569be82c90551a4917ddf9ee313e8236a3f0512](https://explorer.testnet.liteforge.zeeve.net/address/0x1569be82c90551a4917ddf9ee313e8236a3f0512) |
-| Pre-match price book | LitVM LiteForge, 4441 | [0x3b6b53b69aa57b5c0cde31a452942891255fd2e3](https://explorer.testnet.liteforge.zeeve.net/address/0x3b6b53b69aa57b5c0cde31a452942891255fd2e3) |
-| Pre-match and in-play sportsbook | LitVM LiteForge, 4441 | [0xc4b9c81f28cca0178fae80faaea86462b805da58](https://explorer.testnet.liteforge.zeeve.net/address/0xc4b9c81f28cca0178fae80faaea86462b805da58) |
-| Half-time results | LitVM LiteForge, 4441 | [0x72fdf49a27f711a21c4c8177a763470b0128e6a9](https://explorer.testnet.liteforge.zeeve.net/address/0x72fdf49a27f711a21c4c8177a763470b0128e6a9) |
-| LossSettlement | LitVM LiteForge, 4441 | [0x39505b6c275594342916abb7cfe8d2d7c0f1cfc0](https://explorer.testnet.liteforge.zeeve.net/address/0x39505b6c275594342916abb7cfe8d2d7c0f1cfc0) |
-| MultiBookWinClaims | LitVM LiteForge, 4441 | [0x5ed181bdadc804506c43602a81ece17fbe7e909a](https://explorer.testnet.liteforge.zeeve.net/address/0x5ed181bdadc804506c43602a81ece17fbe7e909a) |
-| GlovarynFootballResolver | GenLayer Studio Next preview, 61997 | [0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a](https://explorer-studio-dev.genlayer.com/address/0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a) |
+| zUSDC and faucet | LitVM LiteForge, 4441 | [0xdb491ddd9e5cc37d54a03e07902e849fb489002e](https://explorer.testnet.liteforge.zeeve.net/address/0xdb491ddd9e5cc37d54a03e07902e849fb489002e) |
+| Football fixture registry | LitVM LiteForge, 4441 | [0x590083c42563a04e6bc2c1cb05ddaf19878b38de](https://explorer.testnet.liteforge.zeeve.net/address/0x590083c42563a04e6bc2c1cb05ddaf19878b38de) |
+| Pre-match price book | LitVM LiteForge, 4441 | [0x2a79773313add3f24541d8842e49491a90f234d9](https://explorer.testnet.liteforge.zeeve.net/address/0x2a79773313add3f24541d8842e49491a90f234d9) |
+| Pre-match and in-play sportsbook | LitVM LiteForge, 4441 | [0x5ccc7a98ca527f3825d9e920a0617709a03752c8](https://explorer.testnet.liteforge.zeeve.net/address/0x5ccc7a98ca527f3825d9e920a0617709a03752c8) |
+| Half-time results | LitVM LiteForge, 4441 | [0x4062795b861f926fe5eff4d7a191f519f2740b83](https://explorer.testnet.liteforge.zeeve.net/address/0x4062795b861f926fe5eff4d7a191f519f2740b83) |
+| LossSettlement | LitVM LiteForge, 4441 | [0x13a2f6122200285fac5b0949b62e8f0e5b00e985](https://explorer.testnet.liteforge.zeeve.net/address/0x13a2f6122200285fac5b0949b62e8f0e5b00e985) |
+| MultiBookWinClaims | LitVM LiteForge, 4441 | [0x540ae7807767af56196ca90d52b40740ae31477d](https://explorer.testnet.liteforge.zeeve.net/address/0x540ae7807767af56196ca90d52b40740ae31477d) |
+| Regulation resolver | GenLayer Studio Next preview, 61997 | [0x319AC4C8bF2ee4eCcc1A2A2E18F9BB24a7b7294E](https://explorer-studio-dev.genlayer.com/address/0x319AC4C8bF2ee4eCcc1A2A2E18F9BB24a7b7294E) |
+| Half-time resolver | GenLayer Studio Next preview, 61997 | [0x764BCF72ECDD1C81929A292B2a72Ee1B0499b486](https://explorer-studio-dev.genlayer.com/address/0x764BCF72ECDD1C81929A292B2a72Ee1B0499b486) |
 
-The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
+The fresh deployment receipts are recorded in [deployments/refresh](deployments/refresh/). The treasury funded a 2 billion test zUSDC reserve before fixture imports began. My bets shows tickets from the fresh sportsbook. [Genesis check](deployments/refresh/genesis.json)
 
 ## Run locally
 
@@ -40,13 +41,15 @@ Tap a price to add a selection. Singles default to one total stake split over al
 
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet. The fixture registry address identifies each booking and saved slip so a fresh deployment starts with a clean slate.
 
-Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the wallet's current and earlier sportsbook histories and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.
+Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the wallet's tickets in the current sportsbook and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.
 
 Public pre-match odds supply the listed results and goal totals where available. Glovaryn models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
 
 First-half and second-half prices open before kickoff when the match feed has full play-by-play coverage. GenLayer independently verifies the first-half score after full time. The relay certifies it on LitVM, and the sportsbook subtracts it from the certified regulation score to settle second-half tickets. [Second-half testnet trace](docs/testnet-settlement-trace.md#guadalajara-vs-monterrey-on-december-7-2026)
 
 The Cashout tab in My bets lists tickets with a current contract quote. Eligible Singles and cross-fixture Multiples support full and partial Cashout. Cashout uses the latest posted price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction.
+
+Eligible tickets also offer Auto Cashout. The wallet saves a threshold at or above a target amount or at or below a loss limit. The contract rechecks the available quote before paying the wallet. Removing a rule, manually cashing out, or settling the ticket clears the instruction. [Testnet receipt](docs/testnet-settlement-trace.md#auto-cashout-audit)
 
 ## Deployment and operation
 

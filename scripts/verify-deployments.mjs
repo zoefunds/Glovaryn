@@ -23,6 +23,16 @@ import footballBook from '../deployments/football-sportsbook.json' with { type: 
 import autoCashoutBook from '../deployments/football-auto-cashout.json' with { type: 'json' };
 import resolver from '../deployments/football-studio.json' with { type: 'json' };
 import halfTimeResolver from '../deployments/football-half-time-studio.json' with { type: 'json' };
+import refreshToken from '../deployments/refresh/reserve-token.json' with { type: 'json' };
+import refreshRegistry from '../deployments/refresh/football-registry.json' with { type: 'json' };
+import refreshPricing from '../deployments/refresh/football-pricing.json' with { type: 'json' };
+import refreshModels from '../deployments/refresh/period-prices.json' with { type: 'json' };
+import refreshHalves from '../deployments/refresh/half-time-results.json' with { type: 'json' };
+import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
+import refreshLoss from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
+import refreshWins from '../deployments/refresh/win-claims.json' with { type: 'json' };
+import refreshStudio from '../deployments/refresh/football-studio.json' with { type: 'json' };
+import refreshHalfStudio from '../deployments/refresh/half-time-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { halfTimeResolverCode } from './football-half-time.mjs';
 import { artifact, chain, publicClient } from './litvm.mjs';
@@ -146,6 +156,41 @@ assert.ok(rulesCode && isAddressEqual(rulesBook, autoCashoutBook.address));
 verifyRuntime('AutoCashoutRules', rulesCode, rulesArtifact.deployedBytecode);
 litvm.push({ contract: 'AutoCashoutRules', address: rulesAddress, deployment: autoCashoutBook.tx, block: autoCashoutBook.block, runtimeHash: keccak256(rulesCode) });
 
+const freshChain = [refreshToken, refreshRegistry, refreshPricing, refreshModels, refreshHalves, refreshBook, refreshLoss, refreshWins];
+assert.ok(freshChain.every(record => record.chainId === litvmChainId));
+assert.ok([refreshPricing.registry, refreshHalves.registry, refreshBook.registry].every(address => isAddressEqual(address, refreshRegistry.market.address)));
+assert.ok([refreshRegistry.currency, refreshPricing.currency, refreshBook.currency].every(address => isAddressEqual(address, refreshToken.address)));
+assert.ok(isAddressEqual(refreshBook.halfTimeResults, refreshHalves.address) && isAddressEqual(refreshBook.periodPrices, refreshModels.address));
+const fresh = [];
+fresh.push(await verifyLitVM('ReserveZUSD', refreshToken, [refreshToken.legacy, refreshToken.treasury], {
+  legacyToken: refreshToken.legacy, name: 'Glovaryn Test USD', symbol: 'zUSDC',
+}));
+fresh.push(await verifyLitVM('FootballRegistry', refreshRegistry.market, [refreshRegistry.settlementSigner, refreshRegistry.registrar], {
+  fixtureRegistrar: refreshRegistry.registrar, settlementSigner: refreshRegistry.settlementSigner,
+  BRAND: 'Glovaryn', COMPETITION_COUNT: leagues.length,
+}));
+fresh.push(await verifyLitVM('Sportsbook', refreshPricing,
+  [refreshPricing.registry, refreshPricing.currency, refreshPricing.publisher, refreshPricing.treasury],
+  { sports: refreshPricing.registry, token: refreshPricing.currency, publisher: refreshPricing.publisher, treasury: refreshPricing.treasury }));
+fresh.push(await verifyLitVM('PeriodPrices', refreshModels, [], {}));
+fresh.push(await verifyLitVM('HalfTimeResults', refreshHalves, [refreshHalves.registry], { sports: refreshHalves.registry }));
+fresh.push(await verifyLitVM('AutoCashoutSportsbook', refreshBook,
+  [refreshBook.registry, refreshBook.currency, refreshBook.publisher, refreshBook.treasury, refreshBook.halfTimeResults, refreshBook.periodPrices], {
+    sports: refreshBook.registry, token: refreshBook.currency, publisher: refreshBook.publisher, treasury: refreshBook.treasury,
+    halfTimeResults: refreshBook.halfTimeResults, periodPrices: refreshBook.periodPrices, cashoutRules: refreshBook.cashoutRules,
+    BRAND: 'Glovaryn', PERIODS: 2,
+  }));
+const [freshRulesCode, freshRulesBook] = await Promise.all([
+  publicClient.getCode({ address: refreshBook.cashoutRules }),
+  publicClient.readContract({ address: refreshBook.cashoutRules, abi: rulesArtifact.abi, functionName: 'sportsbook' }),
+]);
+assert.ok(freshRulesCode && isAddressEqual(freshRulesBook, refreshBook.address));
+assert.ok(isAddressEqual(refreshBook.cashoutRules, getContractAddress({ from: refreshBook.address, nonce: 1n })));
+verifyRuntime('AutoCashoutRules', freshRulesCode, rulesArtifact.deployedBytecode);
+fresh.push({ contract: 'AutoCashoutRules', address: refreshBook.cashoutRules, deployment: refreshBook.tx, block: refreshBook.block });
+fresh.push(await verifyLitVM('LossSettlement', refreshLoss, [], { MAX_BATCH: 16n }));
+fresh.push(await verifyLitVM('MultiBookWinClaims', refreshWins, [], {}));
+
 const client = await studio();
 async function verifyStudio(record, source) {
   assert.equal(record.chainId, 61997);
@@ -165,4 +210,8 @@ async function verifyStudio(record, source) {
 
 const regulation = await verifyStudio(resolver, readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url)));
 const halfTime = await verifyStudio(halfTimeResolver, halfTimeResolverCode());
-console.log(JSON.stringify({ litvmChainId, litvm, studio: regulation, halfTimeStudio: halfTime }, null, 2));
+const freshRegulation = await verifyStudio(refreshStudio, readFileSync(new URL('../genlayer/football_resolver.py', import.meta.url)));
+const freshHalfTime = await verifyStudio(refreshHalfStudio, halfTimeResolverCode());
+console.log(JSON.stringify({ litvmChainId, litvm, studio: regulation, halfTimeStudio: halfTime,
+  refresh: { litvm: fresh, studio: freshRegulation, halfTimeStudio: freshHalfTime },
+}, null, 2));

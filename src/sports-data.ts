@@ -1,15 +1,17 @@
 import { isAddress, type Address } from 'viem';
 import { SportsHubAbi } from './abi';
 import adjudication from '../deployments/football-studio.json' with { type: 'json' };
+import refreshAdjudication from '../deployments/refresh/football-studio.json' with { type: 'json' };
 import previousResults from '../deployments/half-time-results.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
 import { fixtureNamespace } from './book-data';
+import { refreshActive } from './deployment';
 import { readStudioScore } from './studio-client';
 
 const hubAddress = fixtureNamespace;
-const resolverAddress = import.meta.env.VITE_FOOTBALL_RESOLVER || adjudication.resolver.address;
+const resolverAddress = refreshActive ? refreshAdjudication.resolver.address : import.meta.env.VITE_FOOTBALL_RESOLVER || adjudication.resolver.address;
 if (!isAddress(hubAddress) || !isAddress(resolverAddress)) throw new Error('Invalid sports deployment addresses.');
 
 export const sportsHub = { address: hubAddress as Address, abi: SportsHubAbi } as const;
@@ -33,7 +35,7 @@ export function matchRoute(path: string): MatchRoute | undefined {
   if (match) {
     const [, namespace, id] = match;
     if (namespace === matchNamespace(sportsHub.address)) return { id: BigInt(id), registry: sportsHub.address };
-    if (isAddress(previousRegistry ?? '') && namespace === matchNamespace(previousRegistry)) {
+    if (!refreshActive && isAddress(previousRegistry ?? '') && namespace === matchNamespace(previousRegistry)) {
       return { id: BigInt(id), registry: previousRegistry as Address, archived: true,
         halfTime: isAddress(previousHalfTime ?? '') ? previousHalfTime as Address : undefined };
     }

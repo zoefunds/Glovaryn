@@ -5,6 +5,8 @@ import periodBook from '../deployments/sportsbook-period.json' with { type: 'jso
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
 import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
+import refreshPricing from '../deployments/refresh/football-pricing.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { configuredAutoCashout } from './auto-cashout.mjs';
 import { publicClient, walletFor } from './litvm.mjs';
@@ -23,12 +25,20 @@ export function activeInPlayAddress() {
 
 export function footballBookActive(address = activeInPlayAddress()) {
   const auto = configuredAutoCashout();
-  return Boolean(address && (isAddressEqual(address, footballBook.address) || auto && isAddressEqual(address, auto.address)));
+  return Boolean(address && (isAddressEqual(address, footballBook.address) ||
+    auto && !refreshBookActive(address) && isAddressEqual(address, auto.address)));
+}
+
+export function refreshBookActive(address = activeInPlayAddress()) {
+  return Boolean(address && isAddressEqual(address, refreshBook.address));
 }
 
 export function liveAddressForRegistry(registry, active = activeInPlayAddress()) {
+  if (isAddressEqual(registry, refreshBook.registry)) return active ? refreshBook.address : undefined;
   if (isAddressEqual(registry, footballBook.registry)) return footballBookActive(active) ? active : active ? footballBook.address : undefined;
-  if (isAddressEqual(registry, bothHalvesBook.registry)) return footballBookActive(active) ? bothHalvesBook.address : active;
+  if (isAddressEqual(registry, bothHalvesBook.registry)) {
+    return refreshBookActive(active) || footballBookActive(active) ? bothHalvesBook.address : active;
+  }
   throw new Error('Unknown in-play registry.');
 }
 
@@ -43,6 +53,7 @@ function mirrorOperator(operator, book, lastFixture, periods, bothHalves = false
 export function earlierPriceOperators(operator, lastFixture = process.env.EARLIER_CASHOUT_LAST_FIXTURE,
   periodLastFixture = process.env.PERIOD_CASHOUT_LAST_FIXTURE) {
   if (!operator?.periods) return [];
+  if (isAddressEqual(operator.registry, refreshBook.registry)) return [];
   if (!isAddressEqual(operator.registry, bothHalvesBook.registry)) {
     const auto = configuredAutoCashout();
     const earlier = auto && isAddressEqual(operator.contract.address, auto.address) &&
@@ -57,8 +68,9 @@ export function earlierPriceOperators(operator, lastFixture = process.env.EARLIE
 export async function liveOperator(address = activeInPlayAddress()) {
   if (!address) return null;
   if (!isAddress(address) || isAddressEqual(address, prematch.address)) throw new Error('Set a dedicated in-play sportsbook address.');
+  const refreshed = refreshBookActive(address);
   const isFootballBook = footballBookActive(address);
-  const source = isFootballBook ? footballPricing : prematch;
+  const source = refreshed ? refreshPricing : isFootballBook ? footballPricing : prematch;
   const contract = { address, abi: liveAbi };
   const wallet = walletFor('IN_PLAY_PRICE_KEY');
   const [publisher, registry, token] = await Promise.all([
@@ -70,6 +82,6 @@ export async function liveOperator(address = activeInPlayAddress()) {
       !isAddressEqual(registry, source.registry) || !isAddressEqual(token, source.currency)) {
     throw new Error('The in-play sportsbook must use the active fixture registry, zUSDC and its dedicated publisher.');
   }
-  const bothHalves = isFootballBook || isAddressEqual(address, bothHalvesBook.address);
+  const bothHalves = refreshed || isFootballBook || isAddressEqual(address, bothHalvesBook.address);
   return { contract, wallet, registry, periods: bothHalves || isAddressEqual(address, periodBook.address), bothHalves };
 }
