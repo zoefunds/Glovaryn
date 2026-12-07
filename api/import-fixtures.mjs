@@ -1,7 +1,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
-import { recoverFirstHalf, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep } from '../scripts/settlement-queue.mjs';
+import { recoverFirstHalf, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { fixtureGroups } from '../shared/football-competitions.mjs';
 
@@ -14,9 +14,10 @@ export default async function handler(request, response) {
     return response.status(401).end();
   }
   const group = request.query.group;
-  if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
+  if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
+    if (group === 'stage-period-prices') return response.status(200).json({ stagedPricesQueued: await scheduleStagedPeriodPrices() });
     if (group === 'highlights') return response.status(200).json({ highlightsQueued: await recoverHighlights() });
     if (group === 'first-half-settlement') {
       const { fixture } = request.query;

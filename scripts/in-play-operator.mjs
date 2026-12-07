@@ -34,8 +34,7 @@ export function earlierPriceOperators(operator, lastFixture = process.env.EARLIE
   return earlier.filter(Boolean);
 }
 
-export async function liveOperator() {
-  const address = activeInPlayAddress();
+export async function liveOperator(address = activeInPlayAddress()) {
   if (!address) return null;
   if (!isAddress(address) || isAddressEqual(address, prematch.address)) throw new Error('Set a dedicated in-play sportsbook address.');
   const contract = { address, abi: liveAbi };

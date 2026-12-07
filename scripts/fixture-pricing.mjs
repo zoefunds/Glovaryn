@@ -1,13 +1,15 @@
 import { isAddressEqual, NonceTooLowError } from 'viem';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
+import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
+import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addPeriodMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
-import { earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
+import { activeInPlayAddress, earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -60,13 +62,38 @@ export async function syncPrematchPrices(id, { contract, wallet, client = public
   const [offers, model, current, currentModel] = await Promise.all([
     read(source, 'offersFor'), read(source, 'goalModel'), read(contract, 'offersFor'), read(contract, 'goalModel'),
   ]);
-  const useFirstHalf = periods && offers.length && model.home && (firstHalfCoverage ?? current.some(offer => offer.selection >= 800));
-  const selected = useFirstHalf ? addPeriodMarkets(offers, model, bothHalves) : offers;
+  const regulation = offers.filter(offer => offer.selection < 800);
+  const existingPeriodCoverage = current.some(offer => offer.selection >= 800) || regulation.length !== offers.length;
+  const useFirstHalf = periods && regulation.length && model.home && (firstHalfCoverage ?? existingPeriodCoverage);
+  const selected = useFirstHalf ? addPeriodMarkets(regulation, model, bothHalves) : regulation;
   if (queueFirstHalf && useFirstHalf && selected.some(offer => offer.selection >= 800)) await queueFirstHalf();
   if (sameOffers(selected, current) && model.home === currentModel.home && model.away === currentModel.away) return 'unchanged';
   if (model.home) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, selected, model], client);
   else await sendFixtureTransaction(wallet, contract, 'publishPrices', [id, selected], client);
   return selected.length ? 'updated' : 'suspended';
+}
+
+export const stagedPeriodCheckpoint = `seed-${bothHalvesBook.address}`;
+
+export function isStagedPeriodCheckpoint(checkpoint) {
+  return checkpoint?.startsWith(`${stagedPeriodCheckpoint}-`) && /^\d+$/.test(checkpoint.slice(stagedPeriodCheckpoint.length + 1));
+}
+
+export function canSeedStagedPeriods() {
+  const active = activeInPlayAddress();
+  return Boolean(active && isAddressEqual(active, periodBook.address));
+}
+
+export async function seedStagedPeriodPrices(id, scheduleFirstHalf) {
+  if (!canSeedStagedPeriods()) return 'inactive';
+  const [fixture, block, chainId] = await Promise.all([
+    publicClient.readContract({ ...hub, functionName: 'fixture', args: [id] }), publicClient.getBlock(), publicClient.getChainId(),
+  ]);
+  if (chainId !== chain.id || bothHalvesBook.chainId !== chain.id) throw new Error('Wrong LitVM chain for staged prices.');
+  if (fixture.result || fixture.kickoff - block.timestamp <= 330n) return 'closed';
+  const operator = await liveOperator(bothHalvesBook.address);
+  const source = { address: periodBook.address, abi: priceAbi };
+  return syncPrematchPrices(id, { ...operator, source }, undefined, () => scheduleFirstHalf(String(id), fixture.kickoff));
 }
 
 export function summaryPriceUpdate(data, fixture) {

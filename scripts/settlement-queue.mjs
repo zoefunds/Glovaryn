@@ -1,7 +1,7 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
 import { adjudicationDelay, hub, settlementWindow } from './automatic-settlement.mjs';
-import { pricingContract } from './fixture-pricing.mjs';
+import { canSeedStagedPeriods, pricingContract, stagedPeriodCheckpoint } from './fixture-pricing.mjs';
 import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
@@ -114,14 +114,35 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
   });
 }
 
-export async function scheduleFixturePrices(fixtures, recover = false) {
-  const ordered = [...fixtures].sort((first, next) => Number(first.kickoff - next.kickoff));
-  const messages = priceCheckpointMessages(ordered, Math.floor(Date.now() / 1000), recover, activeInPlayAddress());
+function kickoffOrder(fixtures) {
+  return [...fixtures].sort((first, next) => Number(first.kickoff - next.kickoff));
+}
+
+async function queueFixturePrices(messages) {
   for (let offset = 0; offset < messages.length; offset += 48) {
     const results = await priceQueue.sendBatch(pricingTopic, messages.slice(offset, offset + 48));
     if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected one or more price checks.');
   }
   return messages.length;
+}
+
+export async function scheduleFixturePrices(fixtures, recover = false) {
+  return queueFixturePrices(priceCheckpointMessages(kickoffOrder(fixtures), Math.floor(Date.now() / 1000), recover, activeInPlayAddress()));
+}
+
+export async function scheduleStagedPeriodPrices() {
+  if (!canSeedStagedPeriods()) return 0;
+  return queueFixturePrices(stagedPeriodPriceMessages(await recentFixtures(hub), Math.floor(Date.now() / 1000)));
+}
+
+export function stagedPeriodPriceMessages(fixtures, now) {
+  const checkpoint = `${stagedPeriodCheckpoint}-${Math.floor(now / 900)}`;
+  return kickoffOrder(fixtures).filter(({ kickoff }) => Number(kickoff) - now >= 360 && Number(kickoff) - now <= 172800)
+    .map(({ id, kickoff }, index) => {
+      const retentionSeconds = Math.min(900, Number(kickoff) - now - 300);
+      return { payload: { id: String(id), checkpoint }, idempotencyKey: priceKey(id, checkpoint), retentionSeconds,
+        delaySeconds: Math.min(index * 3, 90, retentionSeconds - 60) };
+    });
 }
 
 export async function scheduleFixtures(fixtures, contract = hub) {

@@ -1,4 +1,4 @@
-import { refreshFixturePrices } from '../scripts/fixture-pricing.mjs';
+import { isStagedPeriodCheckpoint, refreshFixturePrices, seedStagedPeriodPrices } from '../scripts/fixture-pricing.mjs';
 import { inPlayEnabled, processInPlaySlot } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, priceQueue, pricingTopic, scheduleNextInPlaySlot, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { handOffPriceCheck, scheduleFirstHalf } from '../scripts/settlement-queue.mjs';
@@ -26,6 +26,10 @@ export default priceQueue.handleNodeCallback(async (job, metadata) => {
   try {
     const destination = await workerDestination();
     if (destination || metadata.topicName !== pricingTopic) return await handOffPriceCheck(job, destination ?? priceQueue);
+    if (isStagedPeriodCheckpoint(job.checkpoint)) {
+      console.log('Staged period price check', job.id, await seedStagedPeriodPrices(BigInt(job.id), scheduleFirstHalf));
+      return;
+    }
     console.log('Pre-match price check', job.id, await refreshFixturePrices(BigInt(job.id), scheduleFirstHalf));
   } catch (error) {
     console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);

@@ -7,8 +7,8 @@ import periodBook from '../deployments/sportsbook-period.json' with { type: 'jso
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
 import vercel from '../vercel.json' with { type: 'json' };
 import { addPeriodMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
-import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
+import { isStagedPeriodCheckpoint, sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, scheduleFirstHalf, settlementTopic, stagedPeriodPriceMessages } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { earlierPriceOperators } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
@@ -224,6 +224,11 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   const nearlyClosed = simultaneous.map(item => ({ ...item, kickoff: BigInt(now + 365) }));
   const remaining = priceCheckpointMessages(nearlyClosed, now, true);
   assert.ok(remaining.length && remaining.every(message => message.delaySeconds + 60 <= message.retentionSeconds));
+  const incoming = stagedPeriodPriceMessages([fixture, { id: 2n, kickoff: BigInt(now + 900) }, { id: 3n, kickoff: BigInt(now + 345) }], now);
+  assert.deepEqual(incoming.map(message => message.payload.id), ['2', '1']);
+  assert.deepEqual(incoming.map(message => message.delaySeconds), [0, 3]);
+  assert.ok(incoming.every(message => isStagedPeriodCheckpoint(message.payload.checkpoint)));
+  assert.equal(new Set(incoming.map(message => message.idempotencyKey)).size, 2);
 });
 
 test('only the deployment serving the canonical site runs background jobs', async context => {
