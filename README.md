@@ -11,9 +11,10 @@ Glovaryn is a testnet football sportsbook for pre-match and in-play fixed-odds S
 | zUSDC and faucet | LitVM LiteForge, 4441 | [0x5b15a8b6c7bd8c3fb104332a61da2a5912290794](https://explorer.testnet.liteforge.zeeve.net/address/0x5b15a8b6c7bd8c3fb104332a61da2a5912290794) |
 | SportsHub fixture registry | LitVM LiteForge, 4441 | [0x1569be82c90551a4917ddf9ee313e8236a3f0512](https://explorer.testnet.liteforge.zeeve.net/address/0x1569be82c90551a4917ddf9ee313e8236a3f0512) |
 | Pre-match price book | LitVM LiteForge, 4441 | [0x3b6b53b69aa57b5c0cde31a452942891255fd2e3](https://explorer.testnet.liteforge.zeeve.net/address/0x3b6b53b69aa57b5c0cde31a452942891255fd2e3) |
-| Pre-match and in-play sportsbook | LitVM LiteForge, 4441 | [0xb459d7c5d3546c5db35c9d9a7bb14754de1b8bcf](https://explorer.testnet.liteforge.zeeve.net/address/0xb459d7c5d3546c5db35c9d9a7bb14754de1b8bcf) |
+| Pre-match and in-play sportsbook | LitVM LiteForge, 4441 | [0xc4b9c81f28cca0178fae80faaea86462b805da58](https://explorer.testnet.liteforge.zeeve.net/address/0xc4b9c81f28cca0178fae80faaea86462b805da58) |
+| Half-time results | LitVM LiteForge, 4441 | [0x72fdf49a27f711a21c4c8177a763470b0128e6a9](https://explorer.testnet.liteforge.zeeve.net/address/0x72fdf49a27f711a21c4c8177a763470b0128e6a9) |
 | LossSettlement | LitVM LiteForge, 4441 | [0x39505b6c275594342916abb7cfe8d2d7c0f1cfc0](https://explorer.testnet.liteforge.zeeve.net/address/0x39505b6c275594342916abb7cfe8d2d7c0f1cfc0) |
-| WinClaims | LitVM LiteForge, 4441 | [0x04c151ed06e5406679476f2e2f81c99296d25dc8](https://explorer.testnet.liteforge.zeeve.net/address/0x04c151ed06e5406679476f2e2f81c99296d25dc8) |
+| MultiBookWinClaims | LitVM LiteForge, 4441 | [0x5ed181bdadc804506c43602a81ece17fbe7e909a](https://explorer.testnet.liteforge.zeeve.net/address/0x5ed181bdadc804506c43602a81ece17fbe7e909a) |
 | GlovarynFootballResolver | GenLayer Studio Next preview, 61997 | [0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a](https://explorer-studio-dev.genlayer.com/address/0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a) |
 
 The verified deployment transactions are recorded in [deployments](deployments/). The browser uses the Zeeve LiteForge endpoint and the Studio development preview's canonical API. Studio Next is the preview UI alias when enabled.
@@ -43,7 +44,7 @@ Placed tickets also have a **Copy booking code** action in My bets. A ticket cod
 
 Public pre-match odds supply the listed results and goal totals where available. Glovaryn models alternate totals, both teams to score, double chance, team goals and exact scores. LitVM uses the posted model to price same-match picks jointly. The sportsbook starts with a 2 billion testnet zUSDC reserve and locks each accepted potential return. A ticket can stake up to 100 zUSDC. Its potential payout must be fully covered before the contract takes the stake. A void match has a multiplier of 1.00 in a Multiple or System combination. The match tracker shows reported score, clock, incidents and available event coordinates.
 
-First-half result and goal-total prices open before kickoff when the match feed has full play-by-play coverage. GenLayer independently verifies the first-half score after full time and the hosted relay certifies it on LitVM. [First-half testnet trace](docs/testnet-settlement-trace.md#atlético-vs-betis-on-december-6-2026)
+First-half and second-half prices open before kickoff when the match feed has full play-by-play coverage. GenLayer independently verifies the first-half score after full time. The relay certifies it on LitVM, and the sportsbook subtracts it from the certified regulation score to settle second-half tickets. [Second-half testnet trace](docs/testnet-settlement-trace.md#guadalajara-vs-monterrey-on-december-7-2026)
 
 The Cashout tab in My bets lists tickets with a current contract quote. Eligible Singles and cross-fixture Multiples support full and partial Cashout. Cashout uses the latest posted price and a 3% discount. Edit Bet applies the full available cashout as credit toward a replacement ticket at the current odds in one transaction.
 
@@ -67,7 +68,7 @@ For the unified sportsbook, configure `IN_PLAY_SPORTSBOOK`, `IN_PLAY_PRICE_KEY` 
 
 ### Tests and trust model
 
-`npm test` covers faucet timing, approvals, kickoff lock, pool accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser test covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. Submitting a new historical check requires a funded Studio account and must occur within seven days of kickoff.
+`npm test` covers faucet timing, approvals, kickoff lock, reserve accounting, rounding, authorization, supported selections, certification, voids, timeouts and redemption. Run `npx playwright install chromium` and `npm run test:e2e` for desktop and mobile checks against a local Anvil chain. The browser suite covers wallet connection, faucet, three-way total stake splitting, approval, accepted odds, cross-match slip persistence and redemption. It supplies the certified score at the relay boundary. Submitting a new historical check requires a funded Studio account and must occur within seven days of kickoff.
 
 See the [public testnet settlement trace](docs/testnet-settlement-trace.md) for the fresh reserve funding and instructions to verify the deployed contracts.
 
