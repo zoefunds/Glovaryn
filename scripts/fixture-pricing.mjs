@@ -85,9 +85,13 @@ export function summaryPriceUpdate(data, fixture) {
     return { offers: [], suspend: true };
   }
   if (status.name !== 'STATUS_SCHEDULED' || status.state !== 'pre' || !Array.isArray(data.pickcenter)) return null;
+  // Full coverage can be advertised before commentary starts, but some competitions
+  // use the full flag even when they do not publish a complete regulation timeline.
+  const firstHalfCoverage = match.playByPlaySource === 'full' &&
+    (match.commentaryAvailable === true || leagues[fixture.league].scheduledHalfTime === true);
   for (const provider of data.pickcenter) {
     const offers = readListedOdds([provider], { currentOnly: true, requireThreeWay: true });
-    if (fullTimeResult(offers)) return { offers, suspend: false, firstHalfCoverage: match.commentaryAvailable === true && match.playByPlaySource === 'full' };
+    if (fullTimeResult(offers)) return { offers, suspend: false, firstHalfCoverage };
   }
   return null;
 }

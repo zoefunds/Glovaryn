@@ -107,22 +107,32 @@ test('modeled score markets preserve listed prices and cover contract-supported 
 
 test('pre-match checks require the registered game and a current full-time result line', () => {
   const kickoff = '2026-12-06T11:15Z';
-  const fixture = { league: 6, eventId: 12n, kickoff: BigInt(Date.parse(kickoff) / 1000), homeId: 10, awayId: 11 };
+  const fixture = { league: 1, eventId: 12n, kickoff: BigInt(Date.parse(kickoff) / 1000), homeId: 10, awayId: 11 };
   const summary = {
-    header: { id: '12', league: { slug: 'ned.1', isTournament: false }, competitions: [{
+    header: { id: '12', league: { slug: 'esp.1', isTournament: false }, competitions: [{
       id: '12', date: kickoff, status: { type: { name: 'STATUS_SCHEDULED', state: 'pre' } },
       competitors: [{ homeAway: 'home', team: { id: '10' } }, { homeAway: 'away', team: { id: '11' } }],
     }] },
     pickcenter: [structuredClone(raw)],
   };
   assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: readListedOdds([raw]), suspend: false, firstHalfCoverage: false });
-  summary.header.competitions[0].commentaryAvailable = true;
-  summary.header.competitions[0].playByPlaySource = 'full';
+  const [match] = summary.header.competitions;
+  match.commentaryAvailable = false;
+  match.playByPlaySource = 'full';
   assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: readListedOdds([raw]), suspend: false, firstHalfCoverage: true });
+  const lowerDivision = structuredClone(summary);
+  lowerDivision.header.league.slug = 'esp.2';
+  const lowerDivisionFixture = { ...fixture, league: 20 };
+  assert.equal(summaryPriceUpdate(lowerDivision, lowerDivisionFixture).firstHalfCoverage, false);
+  lowerDivision.header.competitions[0].commentaryAvailable = true;
+  assert.equal(summaryPriceUpdate(lowerDivision, lowerDivisionFixture).firstHalfCoverage, true);
+  match.commentaryAvailable = true;
+  match.playByPlaySource = 'basic';
+  assert.equal(summaryPriceUpdate(summary, fixture).firstHalfCoverage, false);
   assert.equal(summaryPriceUpdate(summary, { ...fixture, homeId: 99 }), null);
   summary.pickcenter[0].moneyline.home = { open: { odds: '+135' } };
   assert.equal(summaryPriceUpdate(summary, fixture), null);
-  summary.header.competitions[0].status.type = { name: 'STATUS_FIRST_HALF', state: 'in' };
+  match.status.type = { name: 'STATUS_FIRST_HALF', state: 'in' };
   assert.deepEqual(summaryPriceUpdate(summary, fixture), { offers: [], suspend: true });
   assert.deepEqual(summaryPriceUpdate({ ...summary, pickcenter: [] }, fixture), { offers: [], suspend: true });
 });
