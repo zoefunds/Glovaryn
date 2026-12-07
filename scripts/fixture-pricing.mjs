@@ -12,7 +12,7 @@ import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { addPeriodMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
-import { activeInPlayAddress, earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
+import { activeInPlayAddress, earlierPriceOperators, liveAddressForRegistry, liveOperator } from './in-play-operator.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -155,13 +155,13 @@ export async function refreshFixturePrices(id, scheduleFirstHalf, registry = hub
     if (!isAddressEqual(wallet.account.address, record.publisher)) throw new Error('Wrong LitVM price publisher.');
     result = await publishFixturePrices(wallet, id, update.offers, update.suspend, record);
   }
-  const selected = await liveOperator(isFootball ? footballBook.address : activeInPlayAddress());
+  const selected = await liveOperator(isFootball ? footballBook.address : liveAddressForRegistry(registry));
   const operator = selected && isAddressEqual(selected.registry, registry) ? selected : undefined;
   if (operator) {
     const source = { address: record.address, abi: priceAbi };
     const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff, registry));
     console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, { ...operator, source }, update?.firstHalfCoverage, queueFirstHalf));
-    const earlierBooks = isFootball ? [] : earlierPriceOperators(operator).filter(book => id <= book.through);
+    const earlierBooks = earlierPriceOperators(operator).filter(book => id <= book.through);
     for (const earlier of earlierBooks) {
       const result = await syncPrematchPrices(id, { ...earlier, source }, update?.firstHalfCoverage, queueFirstHalf);
       console.log('Earlier sportsbook pre-match price check', String(id), result, earlier.contract.address);

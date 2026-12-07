@@ -6,7 +6,7 @@ import footballPricing from '../deployments/football-pricing.json' with { type: 
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { canSeedStagedPeriods, pricingContract, stagedPeriodCheckpoint } from './fixture-pricing.mjs';
 import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
-import { activeInPlayAddress } from './in-play-operator.mjs';
+import { liveAddressForRegistry } from './in-play-operator.mjs';
 import { queueRegion } from './worker-release.mjs';
 import { reserveBooks } from './reserve-sweep.mjs';
 import { highlightsArchiveEnabled, missingHighlights } from './highlights-archive.mjs';
@@ -175,7 +175,7 @@ async function queueFixturePrices(messages) {
 }
 
 export async function scheduleFixturePrices(fixtures, recover = false, contract = hub) {
-  const mirror = contract === footballHub ? footballBook.address : activeInPlayAddress();
+  const mirror = liveAddressForRegistry(contract.address);
   return queueFixturePrices(priceCheckpointMessages(kickoffOrder(fixtures), Math.floor(Date.now() / 1000), recover, mirror, contract));
 }
 
@@ -222,7 +222,11 @@ async function recentFixtures(contract, includeComplete = false) {
 
 export async function scheduleRecentFootballFixtures() {
   const fixtures = await recentFixtures(footballHub, true);
-  const report = { regulation: 0, firstHalf: 0 };
+  const open = fixtures.filter(fixture => fixture.result === 0);
+  const [pricesQueued, inPlayQueued] = await Promise.all([
+    scheduleFixturePrices(open, true, footballHub), scheduleInPlay(open, footballHub.address),
+  ]);
+  const report = { regulation: 0, firstHalf: 0, pricesQueued, inPlayQueued };
   for (const fixture of fixtures) {
     const queued = await queueFootballFixture(fixture, publicClient, queue);
     if (queued.regulationQueued) ++report.regulation;

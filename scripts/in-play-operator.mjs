@@ -20,6 +20,16 @@ export function activeInPlayAddress() {
   return process.env.IN_PLAY_AUDIT === '1' ? undefined : process.env.IN_PLAY_SPORTSBOOK;
 }
 
+export function footballBookActive(address = activeInPlayAddress()) {
+  return Boolean(address && isAddressEqual(address, footballBook.address));
+}
+
+export function liveAddressForRegistry(registry, active = activeInPlayAddress()) {
+  if (isAddressEqual(registry, footballBook.registry)) return active ? footballBook.address : undefined;
+  if (isAddressEqual(registry, bothHalvesBook.registry)) return footballBookActive(active) ? bothHalvesBook.address : active;
+  throw new Error('Unknown in-play registry.');
+}
+
 function mirrorOperator(operator, book, lastFixture, periods) {
   if (!lastFixture || !/^[1-9]\d{0,19}$/.test(lastFixture)) return;
   const through = BigInt(lastFixture);
@@ -30,7 +40,7 @@ function mirrorOperator(operator, book, lastFixture, periods) {
 
 export function earlierPriceOperators(operator, lastFixture = process.env.EARLIER_CASHOUT_LAST_FIXTURE,
   periodLastFixture = process.env.PERIOD_CASHOUT_LAST_FIXTURE) {
-  if (!operator?.periods) return [];
+  if (!operator?.periods || !isAddressEqual(operator.registry, bothHalvesBook.registry)) return [];
   const earlier = [mirrorOperator(operator, outgoing, lastFixture, false)];
   if (operator.bothHalves) earlier.unshift(mirrorOperator(operator, periodBook, periodLastFixture, true));
   return earlier.filter(Boolean);

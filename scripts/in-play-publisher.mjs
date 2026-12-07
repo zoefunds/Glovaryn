@@ -1,20 +1,19 @@
 import leagues from '../shared/leagues.json' with { type: 'json' };
-import sports from '../deployments/sports.json' with { type: 'json' };
-import settlementAbi from '../shared/settlement-abi.json' with { type: 'json' };
+import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
+import { hub, footballHub, settlementTarget } from './automatic-settlement.mjs';
 import { chain, publicClient } from './litvm.mjs';
 import { pricingContract, sendFixtureTransaction } from './fixture-pricing.mjs';
 import { corroborateInPlayScore, modelInPlayPrices, quoteSeconds } from './in-play-prices.mjs';
-import { earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
+import { earlierPriceOperators, liveAddressForRegistry, liveOperator } from './in-play-operator.mjs';
 
 export const inPlayWindow = 7200;
-const registry = { address: sports.market.address, abi: settlementAbi };
 const source = 'https://site.api.espn.com/apis/site/v2/sports/soccer/';
 
 export function inPlayEnabled() {
   return Boolean(process.env.IN_PLAY_SPORTSBOOK) || process.env.IN_PLAY_AUDIT === '1';
 }
 
-async function recentInPlayFixtures(client, block) {
+async function recentInPlayFixtures(client, block, registry) {
   const count = await client.readContract({ ...registry, functionName: 'fixtureCount', blockNumber: block.number });
   const length = Math.min(192, Number(count));
   const batches = Array.from({ length: Math.ceil(length / 32) }, (_, batch) =>
@@ -87,14 +86,18 @@ async function publishObservation(operator, fixture, state, observation, baselin
   }
 }
 
-export async function processInPlaySlot(continueMonitoring) {
+export async function processInPlaySlot(continueMonitoring, registry = hub.address) {
+  const target = settlementTarget(registry);
+  if (!target) throw new Error('Unknown in-play registry.');
+  const source = target.contract === footballHub ? { ...pricingContract, address: footballPricing.address } : pricingContract;
   const deadline = Date.now() + 25_000;
   const [block, chainId] = await Promise.all([publicClient.getBlock(), publicClient.getChainId()]);
   if (chainId !== chain.id) throw new Error('Wrong LitVM chain for in-play prices.');
-  const fixtures = await recentInPlayFixtures(publicClient, block);
+  const fixtures = await recentInPlayFixtures(publicClient, block, target.contract);
   if (!fixtures.length) return;
   await continueMonitoring();
-  const operator = await liveOperator();
+  const operator = await liveOperator(liveAddressForRegistry(registry));
+  if (operator && operator.registry.toLowerCase() !== registry.toLowerCase()) throw new Error('In-play operator and fixture registry do not match.');
   const earlierBooks = earlierPriceOperators(operator);
   const earlierUpdates = [];
   const observe = inPlayObservations();
@@ -104,7 +107,7 @@ export async function processInPlaySlot(continueMonitoring) {
   for (let i = 0; i < ordered.length; i += 8) {
     if (Date.now() >= deadline) break;
     const batch = ordered.slice(i, i + 8);
-    const calls = batch.map(fixture => ({ ...pricingContract, functionName: 'goalModel', args: [fixture.id] }));
+    const calls = batch.map(fixture => ({ ...source, functionName: 'goalModel', args: [fixture.id] }));
     if (operator) calls.push(...batch.map(fixture => ({ ...operator.contract, functionName: 'liveState', args: [fixture.id] })));
     const mirrors = earlierBooks.flatMap(earlier => batch.flatMap((fixture, index) => fixture.id <= earlier.through ? [{ earlier, fixture, index }] : []));
     calls.push(...mirrors.map(({ earlier, fixture }) => ({ ...earlier.contract, functionName: 'liveState', args: [fixture.id] })));

@@ -3,6 +3,7 @@ import footballRegistry from '../deployments/football-registry.json' with { type
 import footballPricing from '../deployments/football-pricing.json' with { type: 'json' };
 import { importFixtures } from '../scripts/fixture-import.mjs';
 import { footballHub, hub } from '../scripts/automatic-settlement.mjs';
+import { footballBookActive } from '../scripts/in-play-operator.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
 import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
@@ -48,13 +49,13 @@ export default async function handler(request, response) {
       return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued });
     }
     const fixtures = [];
-    const isFootball = target === 'football';
+    const isFootball = target === 'football' || footballBookActive();
     const contract = isFootball ? footballHub : hub;
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture),
       ...(isFootball ? { registry: footballRegistry, priceBook: footballPricing } : {}),
     });
     const [queued, pricesQueued, inPlayQueued] = await Promise.all([
-      scheduleFixtures(fixtures, contract), scheduleFixturePrices(fixtures, false, contract), isFootball ? 0 : scheduleInPlay(fixtures),
+      scheduleFixtures(fixtures, contract), scheduleFixturePrices(fixtures, false, contract), scheduleInPlay(fixtures, contract.address),
     ]);
     return response.status(report.errors.length || report.deferred > 0 ? 502 : 200)
       .json({ ...report, registry: contract.address, queued, pricesQueued, inPlayQueued });

@@ -7,12 +7,15 @@ import { hub, settlementTarget } from '../scripts/automatic-settlement.mjs';
 
 async function runInPlaySlot(job, metadata) {
   if (!validInPlaySlot(job.slot) || job.id !== undefined) throw new Error('Invalid in-play slot.');
+  const target = settlementTarget(job.hub ?? hub.address);
+  if (!target) throw new Error('Invalid in-play slot registry.');
+  const registry = target.contract.address;
   try {
     const destination = await workerDestination();
-    if (destination || metadata.topicName !== pricingTopic) return await handOffInPlaySlot(job.slot, destination ?? priceQueue);
-    if (inPlayEnabled()) await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot));
+    if (destination || metadata.topicName !== pricingTopic) return await handOffInPlaySlot(job.slot, destination ?? priceQueue, registry);
+    if (inPlayEnabled()) await processInPlaySlot(() => scheduleNextInPlaySlot(job.slot, registry), registry);
   } catch (error) {
-    console.error('In-play price job failed', job.slot, error.shortMessage ?? error.message);
+    console.error('In-play price job failed', registry, job.slot, error.shortMessage ?? error.message);
     throw new Error('In-play price job will retry.');
   }
 }

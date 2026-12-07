@@ -11,7 +11,7 @@ import { addPeriodMarkets, addModeledMarkets, decimalPrice, inferGoalModel, read
 import { isStagedPeriodCheckpoint, sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, recoverFootballSettlement, scheduleFirstHalf, settlementTopic, stagedPeriodPriceMessages } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
-import { earlierPriceOperators } from '../scripts/in-play-operator.mjs';
+import { earlierPriceOperators, footballBookActive, liveAddressForRegistry } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, pricingTopic, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
@@ -59,7 +59,8 @@ test('price publication refreshes a rejected nonce once and leaves ambiguous wri
 });
 
 test('a first-half cutover mirrors regulation odds to the earlier book only through the fixture cutoff', () => {
-  const operator = { periods: true, contract: { address: periodBook.address }, wallet: { account: { address: periodBook.publisher } } };
+  const operator = { periods: true, registry: periodBook.registry,
+    contract: { address: periodBook.address }, wallet: { account: { address: periodBook.publisher } } };
   const [earlier] = earlierPriceOperators(operator, '38');
   assert.equal(earlier.contract.address, earlierBook.address);
   assert.strictEqual(earlier.wallet, operator.wallet);
@@ -73,6 +74,18 @@ test('a first-half cutover mirrors regulation odds to the earlier book only thro
   const mirrors = earlierPriceOperators(replacement, '38', '50');
   assert.deepEqual(mirrors.map(({ contract, periods, bothHalves, through }) => [contract.address, periods, bothHalves, through]),
     [[periodBook.address, true, false, 50n], [earlierBook.address, false, false, 38n]]);
+  assert.deepEqual(earlierPriceOperators({ ...replacement, registry: footballBook.registry }, '38', '50'), []);
+});
+
+test('the football cutover keeps each set of live prices on its own registry', () => {
+  assert.equal(footballBookActive(bothHalvesBook.address), false);
+  assert.equal(footballBookActive(footballBook.address), true);
+  assert.equal(liveAddressForRegistry(hub.address, periodBook.address), periodBook.address);
+  assert.equal(liveAddressForRegistry(hub.address, footballBook.address), bothHalvesBook.address);
+  assert.equal(liveAddressForRegistry(footballHub.address, bothHalvesBook.address), footballBook.address);
+  assert.equal(liveAddressForRegistry(footballHub.address, footballBook.address), footballBook.address);
+  assert.equal(liveAddressForRegistry(footballHub.address, ''), undefined);
+  assert.throws(() => liveAddressForRegistry(`0x${'1'.repeat(40)}`, footballBook.address), /Unknown in-play registry/);
 });
 
 test('uses listed prices and derives monotonic alternate goal lines', () => {
@@ -547,4 +560,16 @@ test('in-play scheduling deduplicates overlapping kickoff slots and drops expire
   const now = 1_800_000_000;
   const fixtures = [1, 18, 44, -7310, -60, 180000].map(seconds => ({ kickoff: BigInt(now + seconds) }));
   assert.deepEqual(inPlaySeedSlots(fixtures, now), [now, now + 30, now + 60]);
+});
+
+test('live slots use separate queue keys and retain the registry across a worker handoff', async () => {
+  const calls = [];
+  const destination = { send: async (...message) => { calls.push(message); } };
+  const slot = Math.ceil(Date.now() / 30000) * 30 + 60;
+  await handOffInPlaySlot(slot, destination);
+  await handOffInPlaySlot(slot, destination, footballHub.address.toUpperCase());
+  assert.deepEqual(calls[0].slice(0, 2), [pricingTopic, { slot }]);
+  assert.deepEqual(calls[1].slice(0, 2), [pricingTopic, { slot, hub: footballHub.address }]);
+  assert.notEqual(calls[0][2].idempotencyKey, calls[1][2].idempotencyKey);
+  await assert.rejects(handOffInPlaySlot(slot, destination, `0x${'1'.repeat(40)}`), /Unknown in-play registry/);
 });
