@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { encodeFunctionData } from 'viem';
-import { bookFor, readCashoutQuote, TICKET_UNITS, type BookKind, type Leg } from './book-data';
+import { bookFor, readCashoutQuote, supportsInPlay, TICKET_UNITS, type BookKind, type Leg } from './book-data';
 import { useSlip } from './betslip';
 import { readBookedSelections } from './booking';
 import { useQuery } from './hooks';
@@ -23,7 +23,7 @@ export function CashoutPanel({ id, book, legs, stake, potentialReturn, retired, 
   const [editing, setEditing] = useState(false);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
-  const quote = useQuery(`cashout-${book}-${id}-${fraction}`, () => readCashoutQuote(id, fraction, book), session.refresh + retry, book === 'live' ? 8000 : 20000);
+  const quote = useQuery(`cashout-${book}-${id}-${fraction}`, () => readCashoutQuote(id, fraction, book), session.refresh + retry, supportsInPlay(book) ? 8000 : 20000);
   const [amount, units] = quote.data ?? [0n, 0];
   const canPartial = partials < (legs.length === 1 ? 10 : 5);
 

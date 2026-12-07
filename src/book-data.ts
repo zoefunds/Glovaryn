@@ -39,8 +39,10 @@ const earlierAddress = bothHalvesActive ? periodDeployment.address : import.meta
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
   (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
-export const originalSportsbook = bothHalvesActive && !isAddressEqual(liveDeployment.address as Address, sportsbook.address)
-  ? { address: liveDeployment.address as Address, abi: SportsbookAbi } : undefined;
+const originalAddress = bothHalvesActive ? liveDeployment.address : import.meta.env.DEV && import.meta.env.VITE_ORIGINAL_SPORTSBOOK;
+if (originalAddress && !isAddress(originalAddress)) throw new Error('Invalid original sportsbook address.');
+export const originalSportsbook = originalAddress && ![sportsbook, inPlaySportsbook, earlierSportsbook]
+  .some(book => book && isAddressEqual(originalAddress, book.address)) ? { address: originalAddress, abi: SportsbookAbi } : undefined;
 export type BookKind = 'prematch' | 'live' | 'earlier' | 'original';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
 export const bookKinds: BookKind[] = inPlaySportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1' ? ['prematch', 'live'] : [activeBook];
@@ -56,6 +58,11 @@ export function bookHistoryPath(kind: BookKind) {
   if (kind === activeBook) return '/portfolio';
   if (kind === 'original') return '/portfolio/original';
   return kind === 'earlier' || !earlierSportsbook ? '/portfolio/earlier' : '/portfolio/prematch';
+}
+export function supportsInPlay(kind: BookKind) {
+  return kind === 'live' || kind === 'original' || kind === 'earlier' && Boolean(earlierSportsbook &&
+    (isAddressEqual(earlierSportsbook.address, liveDeployment.address as Address) ||
+      isAddressEqual(earlierSportsbook.address, periodDeployment.address as Address) || import.meta.env.DEV && originalSportsbook));
 }
 const liveMarketAbi = parseAbi([
   'function liveOpen(uint64 id) view returns (bool)',
@@ -355,8 +362,8 @@ async function readLiveQuotes(ids: readonly bigint[], contract: ReturnType<typeo
   }));
 }
 
-export async function liveFixturePrices(ids: readonly bigint[]) {
-  const contract = await currentFixtureBook('live');
+export async function liveFixturePrices(ids: readonly bigint[], kind: BookKind) {
+  const contract = await currentFixtureBook(kind);
   const blockNumber = await rpcClient.getBlockNumber({ cacheTime: 0 });
   const [prices, states] = await Promise.all([
     rpcClient.readContract({ ...contract, functionName: 'matchPrices', args: [ids], blockNumber }),
@@ -389,7 +396,8 @@ export type PriceCursor = { block: bigint; logIndex?: number };
 
 export async function readPriceHistory(id: bigint, kind: BookKind, before?: PriceCursor) {
   const book = await currentFixtureBook(kind);
-  const record = [deployment, liveDeployment, periodDeployment].find(candidate => isAddressEqual(book.address, candidate.address as Address));
+  const record = [deployment, liveDeployment, periodDeployment, bothHalvesDeployment]
+    .find(candidate => isAddressEqual(book.address, candidate.address as Address));
   const first = record ? BigInt(record.block) : 0n;
   const end = before?.block ?? await rpcClient.getBlockNumber();
   const start = end - first >= priceHistoryWindow ? end - priceHistoryWindow + 1n : first;

@@ -2,7 +2,8 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, supportsInPlay, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { readSportsbookAllowance } from './data';
 import { MAX_FOOTBALL_SELECTION, selectionPeriod } from './football-periods';
 import { stakeAmount, token } from './network';
 import { navigate } from './routes';
@@ -62,7 +63,7 @@ export function SlipProvider({ children }: { children: ReactNode }) {
     change(picks.filter(pick => selectionKey(pick) !== key));
   }
   function toggle(pick: Selection) {
-    if (pick.live && kind !== 'live') return;
+    if (pick.live && !supportsInPlay(kind)) return;
     const key = selectionKey(pick);
     if (picks.some(old => selectionKey(old) === key)) {
       remove(key);
@@ -205,7 +206,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const priceCheck = useQuery(`slip-${kind}-${open}-${keys}-${needsJointQuote}`, () => open && picks.length ? verifySlip(picks, fixturesToQuote, kind) : Promise.resolve(undefined), session.refresh + retry, open && picks.length ? hasLivePicks ? 8000 : 30000 : 0);
   const editQuote = useQuery(`edit-quote-${kind}-${open}-${edit?.id}-${session.account}`,
     () => open && edit && edit.account === session.account ? readCashoutQuote(edit.id, TICKET_UNITS, kind) : Promise.resolve(undefined),
-    session.refresh + retry, open && edit ? kind === 'live' ? 8000 : 20000 : 0);
+    session.refresh + retry, open && edit ? supportsInPlay(kind) ? 8000 : 20000 : 0);
   const [credit, units] = editQuote.data ?? [0n, 0];
   const current = priceCheck.data;
   const checkingPrices = !current && !priceCheck.error;
@@ -247,14 +248,19 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const lowestSingle = singleReturns.reduce((lowest, amount) => amount < lowest ? amount : lowest, expected);
   const available = session.balance?.balance;
   const requiredFunds = committed > credit ? committed - credit : 0n;
-  const allowance = kind === 'live' ? session.balance?.liveAllowance : session.balance?.bookAllowance;
+  const account = session.account;
+  const needsEarlierAllowance = (kind === 'earlier' || kind === 'original') && open && edit?.account === account && requiredFunds > 0n;
+  const earlierAllowance = useQuery(`allowance-${contract.address}-${account}-${needsEarlierAllowance}`,
+    () => needsEarlierAllowance && account ? readSportsbookAllowance(account, contract.address) : Promise.resolve(undefined), session.refresh + retry);
+  const allowance = kind === 'live' ? session.balance?.liveAllowance : kind === 'prematch' ? session.balance?.bookAllowance : earlierAllowance.data;
   const authorize = allowance !== undefined && allowance < requiredFunds;
   const releasedReserve = edit ? edit.potentialReturn * BigInt(units) / BigInt(TICKET_UNITS) : 0n;
   const solvent = current && expected <= current.reserve + releasedReserve + committed - credit;
   const editAllowed = Boolean(!edit || (credit > 0n && !editQuote.error && session.confirmed !== undefined &&
     edit.account === session.account && stake >= edit.stake * BigInt(units) / BigInt(TICKET_UNITS)));
   const valid = validMode && perTicketValid && available !== undefined &&
-    requiredFunds <= available && Boolean(solvent) && !unavailable && !changed && !noJointQuote && !priceCheck.error && !session.busy && editAllowed;
+    requiredFunds <= available && (requiredFunds === 0n || allowance !== undefined && !earlierAllowance.error) &&
+    Boolean(solvent) && !unavailable && !changed && !noJointQuote && !priceCheck.error && !session.busy && editAllowed;
 
   function acceptPrices() {
     if (!current) return;
@@ -309,6 +315,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
     <div className="ticket-top"><div className="section-label"><BrandMark /> {edit ? `Edit ticket #${edit.id}` : 'Bet slip'}</div><button className="icon-button" type="button" aria-label="Close bet slip" onClick={() => setOpen(false)}><X size={19} /></button></div>
     <div className="site-slip-body">
       {edit && <p className="slip-note">Select the replacement picks and stake. A successful edit applies the original ticket’s Cashout offer. <button className="link-button" type="button" onClick={finishEdit}>Cancel edit</button></p>}
+      {Boolean(earlierAllowance.error) && <ErrorBox>Couldn’t check the earlier sportsbook’s zUSDC approval. <button className="link-button" type="button" onClick={() => setRetry(value => value + 1)}>Retry</button></ErrorBox>}
       {notice && <p className="slip-notice" role="status">{notice} <a href={history}>My bets</a></p>}
       {!picks.length ? <><p>Tap an available price to add a selection.</p>{!edit && <BookingTools close={() => setOpen(false)} />}</> : <>
         {!edit && <div className="filter-tabs slip-mode" role="group" aria-label="Ticket type">

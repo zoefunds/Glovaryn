@@ -28,6 +28,9 @@ export async function readTokenFunds(account: Address, spender: Address, address
   ]);
   return { balance, allowance };
 }
+export function readSportsbookAllowance(account: Address, sportsbookAddress: Address) {
+  return rpcClient.readContract({ ...token, functionName: 'allowance', args: [account, sportsbookAddress] });
+}
 export async function readPosition(id: bigint, account?: Address, blockNumber?: bigint) {
   if (!account) return;
   const at = blockNumber ?? await rpcClient.getBlockNumber({ cacheTime: 0 });

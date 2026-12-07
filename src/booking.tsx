@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { ArrowRight, Layers3 } from 'lucide-react';
-import { activeBook, decimalOdds, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, type BookKind, type PickId } from './book-data';
+import { activeBook, decimalOdds, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, supportsInPlay, type BookKind, type PickId } from './book-data';
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
 import { rpcClient } from './network';
@@ -18,7 +18,7 @@ export async function readBookedSelections(picks: PickId[], book: BookKind, useC
   const requested = picks.flatMap(pick => {
     const fixture = fixtures.get(pick.fixtureId);
     if (!fixture || fixture.result) return [];
-    const live = book === 'live' && (pick.live || (useCurrentPhase && block.timestamp >= fixture.kickoff));
+    const live = supportsInPlay(book) && (pick.live || (useCurrentPhase && block.timestamp >= fixture.kickoff));
     const quoted: PickId = { ...pick, live: live ? true : undefined };
     return [{ fixture, quoted }];
   });

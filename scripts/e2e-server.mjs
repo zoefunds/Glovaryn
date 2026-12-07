@@ -42,6 +42,7 @@ const winClaims = await deploy('MultiBookWinClaims', []);
 const periodResults = await deploy('HalfTimeResults', [hub.address]);
 const periodPrices = await deploy('PeriodPrices', []);
 const periodBook = await deploy('PeriodSportsbook', [hub.address, token.address, livePublisher, owner, periodResults.address, periodPrices.address]);
+const earlierPeriodBook = await deploy('PeriodSportsbook', [hub.address, token.address, livePublisher, owner, periodResults.address, periodPrices.address]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -69,16 +70,19 @@ for (const [target, functionName, args, account] of [
   const hash = await deployer.writeContract({ ...target, account, functionName, args });
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
-for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], ['15173', '', hub], ['15175', expandedBook.address, expandedHub], ['15176', periodBook.address, hub]]) {
+for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], ['15173', '', hub], ['15175', expandedBook.address, expandedHub],
+  ['15176', periodBook.address, hub], ['15177', periodBook.address, hub]]) {
   const migrated = registry.address === expandedHub.address;
+  const threeBooks = port === '15177';
   const server = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'], {
     stdio: 'inherit',
     env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_MULTI_BOOK_WIN_CLAIMS: winClaims.address,
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
-      VITE_EARLIER_SPORTSBOOK: migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
+      VITE_EARLIER_SPORTSBOOK: threeBooks ? earlierPeriodBook.address : migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
+      VITE_ORIGINAL_SPORTSBOOK: threeBooks ? liveBook.address : '',
       VITE_HALF_TIME_RESULTS: liveAddress === periodBook.address ? periodResults.address : '',
       VITE_BOTH_HALVES: liveAddress === periodBook.address ? '1' : '',
-      VITE_PREMATCH_HISTORY: '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
+      VITE_PREMATCH_HISTORY: threeBooks ? '' : '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
   });
   servers.push(server);
   server.once('exit', code => process.exit(code ?? 1));

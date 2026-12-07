@@ -5,7 +5,7 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, sportsHub, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, type Selection } from './book-data';
+import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, supportsInPlay, type Selection } from './book-data';
 import { normalizePeriodSelection } from './football-periods';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
@@ -90,9 +90,9 @@ export function SportsBoard({ session }: { session: Session }) {
     const odds = pricedIds.length ? await fixturePrices(pricedIds, slip.kind) : [];
     return new Map(pricedIds.map((id, index) => [id, odds[index]]));
   }, session.refresh + retry, pricedIds.length ? 60000 : 0);
-  const liveIds = slip.kind === 'live' && (filter === 'In play' || filter === 'All')
+  const liveIds = supportsInPlay(slip.kind) && (filter === 'In play' || filter === 'All')
     ? visible.filter(({ fixture }) => inPlayWindow(fixture, session.now)).map(({ fixture }) => fixture.id) : [];
-  const livePrices = useQuery(`board-live-${liveIds.join(',')}`, () => liveIds.length ? liveFixturePrices(liveIds) : Promise.resolve(undefined),
+  const livePrices = useQuery(`board-live-${slip.kind}-${liveIds.join(',')}`, () => liveIds.length ? liveFixturePrices(liveIds, slip.kind) : Promise.resolve(undefined),
     session.refresh + retry, liveIds.length ? 10000 : 0);
   const hasOlder = query.data && query.data.count > BigInt(query.data.rows.length);
   return <>
@@ -167,7 +167,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const matchPhase = tracker.match?.state;
   const upcoming = fixturePhase(fixture, session.now) === 'Open';
   const inPlay = inPlayWindow(fixture, session.now) && (matchPhase === undefined || matchPhase === 'in');
-  const earlierEdit = inPlay && slip.kind === 'prematch';
+  const earlierEdit = inPlay && !supportsInPlay(slip.kind);
   const offers = useQuery(`listed-odds-${slip.kind}-${inPlay}-${fixture.id}`, () => earlierEdit ? Promise.resolve(undefined) : readMarketOffers(fixture.id, slip.kind, inPlay), session.refresh + retry,
     inPlay && !earlierEdit ? 8000 : upcoming ? 30000 : 0);
   const live = offers.data?.live;

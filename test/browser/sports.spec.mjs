@@ -1189,3 +1189,84 @@ test('draft links from the earlier in-play sportsbook load at the current price 
     await client.request({ method: 'evm_revert', params: [snapshot] });
   }
 });
+
+test('all three sportsbook histories keep their routes, edit earlier tickets and claim together', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, registrar, signer, , bettor, , , , publisher] = await wallet.getAddresses();
+  const original = { address: getContractAddress({ from: owner, nonce: 4n }), abi: artifact('LiveSportsbook').abi };
+  const active = { address: getContractAddress({ from: owner, nonce: 10n }), abi: artifact('PeriodSportsbook').abi };
+  const earlier = { ...active, address: getContractAddress({ from: owner, nonce: 11n }) };
+  const results = { address: getContractAddress({ from: owner, nonce: 8n }), abi: artifact('HalfTimeResults').abi };
+  const claims = { address: getContractAddress({ from: owner, nonce: 7n }), abi: artifact('MultiBookWinClaims').abi };
+  const kickoff = (await client.getBlock()).timestamp + 3600n;
+  const id = (await client.readContract({ ...hub, functionName: 'fixtureCount' })) + 1n;
+  const match = 'Oakfield vs Lakeside';
+  const venue = 'http://127.0.0.1:15177';
+  const submitted = [];
+  const amount = 10_000_000n;
+  const sportsbookList = [active, earlier, original];
+  const reserveBefore = await Promise.all(sportsbookList.map(target => client.readContract({ ...target, functionName: 'reserved' })));
+  async function send(contract, account, functionName, args) {
+    const hash = await wallet.writeContract({ ...contract, account, functionName, args });
+    expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+  }
+  try {
+    await send(hub, registrar, 'registerFixture', [0, 16802n, kickoff, 62, 94, 'Oakfield', 'Lakeside']);
+    await send(book, owner, 'withdrawReserve', [300_000_000n]);
+    if ((await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })) < 40_000_000n) await send(token, bettor, 'claim', []);
+    for (const [target, selection, price] of [[active, 1502, 4_000_000], [earlier, 100, 2_000_000], [original, 100, 2_000_000]]) {
+      await send(token, owner, 'approve', [target.address, 100_000_000n]);
+      await send(target, owner, 'depositReserve', [100_000_000n]);
+      await send(target, publisher, 'publishModeledPrices', [id, [{ selection, price }], { home: 1400, away: 1100 }]);
+      await send(token, bettor, 'approve', [target.address, target === active ? 50_000_000n : amount]);
+      await send(target, bettor, 'placeSingles', [[{ fixtureId: id, selection, price }], amount, false]);
+    }
+
+    await client.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${(kickoff + 360n).toString(16)}`] });
+    await client.request({ method: 'evm_mine', params: [] });
+    await send(earlier, publisher, 'publishLivePrices', [id, (await client.getBlock()).timestamp, 360, 0, 0,
+      [{ selection: 100, price: 2_000_000 }], { home: 1300, away: 1000 }]);
+
+    await connectTestWallet(page, bettor, hash => submitted.push(hash));
+    await page.goto(`${venue}/portfolio`);
+    await page.locator('header').getByRole('button', { name: 'Connect wallet' }).click();
+    const tabs = page.getByRole('group', { name: 'Bet history markets' });
+    await tabs.getByRole('button', { name: 'Original tickets' }).click();
+    await expect(page).toHaveURL(`${venue}/portfolio/original`);
+    await tabs.getByRole('button', { name: 'Earlier tickets', exact: true }).click();
+    await expect(page).toHaveURL(`${venue}/portfolio/earlier`);
+    await page.goBack();
+    await expect(tabs.getByRole('button', { name: 'Original tickets' })).toHaveAttribute('aria-pressed', 'true');
+    await page.goForward();
+    await expect(tabs.getByRole('button', { name: 'Earlier tickets', exact: true })).toHaveAttribute('aria-pressed', 'true');
+    const group = page.locator('.history-group').filter({ has: page.getByRole('heading', { name: match, exact: true }) });
+    await group.getByRole('button', { name: 'Cashout', exact: true }).click();
+    await group.getByRole('button', { name: 'Edit bet', exact: true }).click();
+    const slip = page.getByRole('complementary', { name: 'Bet slip' });
+    await expect(slip.locator('.slip-pick')).toContainText('In-play');
+    await slip.getByRole('button', { name: 'Approve zUSDC', exact: true }).click();
+    await slip.getByRole('button', { name: 'Confirm edit', exact: true }).click();
+    await expect(page).toHaveURL(`${venue}/portfolio/earlier`);
+    expect(await client.readContract({ ...earlier, functionName: 'betCount' })).toBe(2n);
+    expect((await client.getTransaction({ hash: submitted[1] })).to.toLowerCase()).toBe(earlier.address.toLowerCase());
+    expect(await client.readContract({ ...active, functionName: 'betCount' })).toBe(1n);
+
+    await client.request({ method: 'evm_setNextBlockTimestamp', params: [`0x${(kickoff + 5400n).toString(16)}`] });
+    await client.request({ method: 'evm_mine', params: [] });
+    const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
+    await send(hub, signer, 'certifyFixture', [id, rules, 1, 2, 1, keccak256(stringToHex('three books regulation'))]);
+    await send(results, signer, 'certify', [id, rules, 2, 0, 2, 1, keccak256(stringToHex('three books half time'))]);
+    const balanceBefore = await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] });
+    await page.reload();
+    await page.getByRole('button', { name: 'Claim all wins', exact: true }).click();
+    await expect.poll(async () => client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(balanceBefore + 80_000_000n);
+    expect(submitted).toHaveLength(3);
+    expect((await client.getTransaction({ hash: submitted[2] })).to.toLowerCase()).toBe(claims.address.toLowerCase());
+    const receipt = await client.getTransactionReceipt({ hash: submitted[2] });
+    const settled = parseEventLogs({ abi: active.abi, eventName: 'BetSettled', logs: receipt.logs });
+    expect(settled.map(event => event.address.toLowerCase()).sort()).toEqual(sportsbookList.map(target => target.address.toLowerCase()).sort());
+    expect(await Promise.all(sportsbookList.map(target => client.readContract({ ...target, functionName: 'reserved' })))).toEqual(reserveBefore);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});

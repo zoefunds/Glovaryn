@@ -1,12 +1,13 @@
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, Copy } from 'lucide-react';
 import { encodeFunctionData, isAddressEqual, type Address } from 'viem';
-import { bookFor, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
+import { bookFor, bookHistoryPath, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, supportsInPlay, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixtureGroup, legLabel, matchPath, sportSourceLink, sportsHub, type Fixture } from './sports-data';
 import { Amount, ClubCrest, Empty, ErrorBox, Loading, State, type Session } from './ui';
 import { dateLabel, errorMessage } from './network';
+import { navigate as navigateRoute } from './routes';
 
 const firstPage = { offset: 0n };
 const emptyText: Record<TicketView, string> = {
@@ -45,8 +46,7 @@ function CopyTicketBooking({ code }: { code: string }) {
   </>;
 }
 
-export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: BookKind }) {
-  const [book, setBook] = useState(initialBook);
+export function BookPortfolio({ initialBook: book, ...props }: Props & { initialBook: BookKind }) {
   const [findingWins, setFindingWins] = useState(false);
   const [claimMessage, setClaimMessage] = useState('');
   const { session, account } = props;
@@ -78,7 +78,7 @@ export function BookPortfolio({ initialBook, ...props }: Props & { initialBook: 
     {claimMessage && <p role="status" className="history-feedback">{claimMessage}</p>}
     {bookKinds.length > 1 && <div className="filter-tabs ticket-views" role="group" aria-label="Bet history markets">
       {bookKinds.map(kind => <button type="button" className={kind === book ? 'selected' : ''} key={kind} aria-pressed={kind === book}
-        onClick={() => setBook(kind)}>{bookLabel[kind]}</button>)}
+        onClick={() => navigateRoute(bookHistoryPath(kind))}>{bookLabel[kind]}</button>)}
     </div>}
     <BookHistory key={book} {...props} book={book} />
   </section>;
@@ -210,7 +210,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
             </div>
             {cashoutId === ticket.id && !ticket.result && <CashoutPanel
               key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={(book === 'live' || book === 'prematch') && Boolean(data?.sameRegistry)} />}
+              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={(book === 'prematch' || supportsInPlay(book)) && Boolean(data?.sameRegistry)} />}
           </div>)}
         </div>
       </article>;
