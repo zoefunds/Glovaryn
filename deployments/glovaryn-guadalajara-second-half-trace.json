@@ -36,5 +36,18 @@
   "pricePublication": "0xb7a04059874a3b16d3e965621185af87fbd6190d5dabd8c80e7f06516de4dbcc",
   "stakeApproval": "0xaaa2aa66beda7f101ba1c98ad8877863d5c1cbfc46b6800f50a916e7af957bff",
   "reserveFunding": "0xcc78819451112c43789289f525a6444aeb208d6be44a53e1f6ce4165a81fb0c9",
-  "freeReserveAtFunding": "30000000"
+  "freeReserveAtFunding": "30000000",
+  "completion": {
+    "certification": "0xa4c735f85b983864bc84ea8fc4556d62b1aef2408754fe42e680d84eef9f9ff0",
+    "halfTime": {
+      "studio": "0x39f9d7ee60d958fa9164d9a5fdfb245ebd9c22eea2309e08e5f6492fc49ec4ed",
+      "certification": "0x57d604a10cbf5f596a191613a56db028887b6b89a8e59f6944a7ccb8fae11ef6"
+    },
+    "claim": "0x31ac1161b6b76dd79341d246e9b17af84c1969fc04910a8abef4f910a3d5b52b",
+    "claimMethod": "claimAcrossBooks",
+    "ticketId": "2",
+    "lossReleases": [
+      "0x6550798971da5a8870f4803a1a952a16e248d002e0dd44f005f9b979d2f04d07"
+    ]
+  }
 }
