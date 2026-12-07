@@ -1,6 +1,6 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
-import { scheduleInPlay } from '../scripts/in-play-queue.mjs';
+import { scheduleInPlay } from '../scripts/price-queue.mjs';
 import { recoverFirstHalf, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { fixtureGroups } from '../shared/football-competitions.mjs';

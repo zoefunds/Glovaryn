@@ -264,6 +264,12 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
   assert.equal(inPlay[2].idempotencyKey, `in-play-${inPlay[1].slot}`);
 });
 
+test('Vercel background entry points load their deployed imports', async () => {
+  for (const path of Object.keys(vercel.functions)) {
+    assert.equal(typeof (await import(new URL(`../${path}`, import.meta.url))).default, 'function', path);
+  }
+});
+
 test('certification accepts only a successful finalized Studio receipt for the exact fixture', async context => {
   const resolver = `0x${'a'.repeat(40)}`;
   const args = [hub.address, 1n, 6, 401875524n, 1796555700n, 42, 77];
