@@ -265,9 +265,7 @@ test('worker handoffs preserve receipt evidence and deduplicate work already sch
 });
 
 test('Vercel background entry points load their deployed imports', async () => {
-  for (const path of Object.keys(vercel.functions)) {
-    assert.equal(typeof (await import(new URL(`../${path}`, import.meta.url))).default, 'function', path);
-  }
+  await import('../scripts/check-worker-entrypoints.mjs');
 });
 
 test('certification accepts only a successful finalized Studio receipt for the exact fixture', async context => {

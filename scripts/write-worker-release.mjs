@@ -1,4 +1,5 @@
 import { writeFileSync } from 'node:fs';
+import './check-worker-entrypoints.mjs';
 import { deploymentIdFormat, releaseFile } from './worker-release.mjs';
 
 const deployment = process.env.VERCEL_DEPLOYMENT_ID;
