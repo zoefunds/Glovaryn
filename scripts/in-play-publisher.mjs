@@ -4,7 +4,7 @@ import settlementAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { chain, publicClient } from './litvm.mjs';
 import { pricingContract, sendFixtureTransaction } from './fixture-pricing.mjs';
 import { corroborateInPlayScore, modelInPlayPrices, quoteSeconds } from './in-play-prices.mjs';
-import { earlierPriceOperator, liveOperator } from './in-play-operator.mjs';
+import { earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
 
 export const inPlayWindow = 7200;
 const registry = { address: sports.market.address, abi: settlementAbi };
@@ -95,7 +95,7 @@ export async function processInPlaySlot(continueMonitoring) {
   if (!fixtures.length) return;
   await continueMonitoring();
   const operator = await liveOperator();
-  const earlier = earlierPriceOperator(operator);
+  const earlierBooks = earlierPriceOperators(operator);
   const earlierUpdates = [];
   const observe = inPlayObservations();
   const active = fixtures.filter(fixture => fixture.kickoff <= block.timestamp);
@@ -106,15 +106,22 @@ export async function processInPlaySlot(continueMonitoring) {
     const batch = ordered.slice(i, i + 8);
     const calls = batch.map(fixture => ({ ...pricingContract, functionName: 'goalModel', args: [fixture.id] }));
     if (operator) calls.push(...batch.map(fixture => ({ ...operator.contract, functionName: 'liveState', args: [fixture.id] })));
-    const earlierFixtures = earlier ? batch.filter(fixture => fixture.id <= earlier.through) : [];
-    if (earlier) calls.push(...earlierFixtures.map(fixture => ({ ...earlier.contract, functionName: 'liveState', args: [fixture.id] })));
+    const mirrors = earlierBooks.flatMap(earlier => batch.flatMap((fixture, index) => fixture.id <= earlier.through ? [{ earlier, fixture, index }] : []));
+    calls.push(...mirrors.map(({ earlier, fixture }) => ({ ...earlier.contract, functionName: 'liveState', args: [fixture.id] })));
     const [observations, values] = await Promise.all([
       Promise.all(batch.map(fixture => observe(fixture).catch(() => null))),
       publicClient.multicall({ deployless: true, contracts: calls, blockNumber: block.number }),
     ]);
     const head = operator && await publicClient.getBlock();
     if (head && head.timestamp - block.timestamp >= BigInt(quoteSeconds - 10)) break;
-    const earlierStates = new Map(earlierFixtures.map((fixture, index) => [fixture.id, values[batch.length * 2 + index]]));
+    for (const [offset, { earlier, fixture, index }] of mirrors.entries()) {
+      const match = observations[index];
+      const baseline = values[index];
+      const state = values[batch.length * 2 + offset];
+      if (state.status !== 'success' || baseline.status !== 'success' ||
+          match && BigInt(match.elapsed) > block.timestamp - fixture.kickoff + 30n) continue;
+      earlierUpdates.push({ earlier, fixture, state: state.result, observation: match, baseline: baseline.result });
+    }
     for (let index = 0; index < batch.length && Date.now() < deadline; ++index) {
       const fixture = batch[index];
       const observation = observations[index];
@@ -131,16 +138,12 @@ export async function processInPlaySlot(continueMonitoring) {
         continue;
       }
       if (observation && BigInt(observation.elapsed) > block.timestamp - fixture.kickoff + 30n) continue;
-      const earlierState = earlierStates.get(fixture.id);
-      if (earlierState?.status === 'success') earlierUpdates.push({ fixture, state: earlierState.result, observation, baseline: baseline.result });
       if (state.status === 'success') await publishObservation(operator, fixture, state.result, observation, baseline.result, block.timestamp);
       else console.error('In-play state read failed', String(fixture.id), state.error?.shortMessage);
     }
   }
-  if (earlier) {
-    for (const { fixture, state, observation, baseline } of earlierUpdates) {
-      if (Date.now() >= deadline) break;
-      await publishObservation(earlier, fixture, state, observation, baseline, block.timestamp);
-    }
+  for (const { earlier, fixture, state, observation, baseline } of earlierUpdates) {
+    if (Date.now() >= deadline) break;
+    await publishObservation(earlier, fixture, state, observation, baseline, block.timestamp);
   }
 }

@@ -137,35 +137,48 @@ export function addModeledMarkets(listedOffers, model) {
   return [...offers].sort(([first], [next]) => first - next).map(([selection, price]) => ({ selection, price }));
 }
 
-export function addFirstHalfMarkets(offers, model) {
+function modeledPeriodOffers(means, offset, extended) {
   const scale = 925_000;
-  const firstHalf = [model.home, model.away].map(mean => Math.floor(mean * 45 / 100) / 1000);
   const distribution = mean => {
     const weights = [Math.exp(-mean)];
     for (let score = 1; score <= 16; ++score) weights.push(weights[score - 1] * mean / score);
     return weights;
   };
   const outcomes = [0, 0, 0];
-  const home = distribution(firstHalf[0]);
-  const away = distribution(firstHalf[1]);
+  const home = distribution(means[0]);
+  const away = distribution(means[1]);
   for (let h = 0; h < home.length; ++h) {
     for (let a = 0; a < away.length; ++a) outcomes[h > a ? 0 : h === a ? 1 : 2] += home[h] * away[a];
   }
   const total = outcomes.reduce((sum, probability) => sum + probability, 0);
-  const markets = new Map();
+  const markets = [];
   function add(selection, probability) {
     const price = Math.floor(scale / probability);
-    if (price >= 1_010_000 && price <= MAX_PRICE) markets.set(selection, price);
+    if (price >= 1_010_000 && price <= MAX_PRICE) markets.push({ selection: selection + offset, price });
   }
-  outcomes.forEach((probability, side) => add(800 + side, probability / total));
+  outcomes.forEach((probability, side) => add(100 + side, probability / total));
   for (let line = 1; line <= 3; ++line) {
-    const over = goalTail(firstHalf[0] + firstHalf[1], line);
-    add(900 + line, over);
-    add(910 + line, 1 - over);
+    const over = goalTail(means[0] + means[1], line);
+    add(200 + line, over);
+    add(210 + line, 1 - over);
   }
+  if (extended) {
+    const bothScore = (1 - home[0]) * (1 - away[0]);
+    add(300, bothScore);
+    add(301, 1 - bothScore);
+    outcomes.forEach((probability, side) => add(500 + side, 1 - probability / total));
+  }
+  return markets;
+}
+
+export function addPeriodMarkets(offers, model, bothHalves = false) {
+  const means = [model.home, model.away];
+  const first = means.map(mean => Math.floor(mean * 45 / 100));
+  const markets = modeledPeriodOffers(first.map(mean => mean / 1000), 700, bothHalves);
+  if (bothHalves) markets.push(...modeledPeriodOffers(means.map((mean, index) => (mean - first[index]) / 1000), 1400, true));
   const supported = offers.filter(offer => offer.selection < 400 || offer.selection >= 500);
   const scores = offers.filter(offer => offer.selection >= 400 && offer.selection < 500).sort((a, b) => a.price - b.price);
-  const added = [...markets].map(([selection, price]) => ({ selection, price })).slice(0, Math.max(0, 64 - supported.length));
+  const added = markets.slice(0, Math.max(0, 64 - supported.length));
   return [...supported, ...added, ...scores.slice(0, Math.max(0, 64 - supported.length - added.length))].sort((a, b) => a.selection - b.selection);
 }
 

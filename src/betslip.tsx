@@ -3,6 +3,7 @@ import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
 import { activeBook, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { MAX_FOOTBALL_SELECTION, selectionPeriod } from './football-periods';
 import { stakeAmount, token } from './network';
 import { navigate } from './routes';
 import { Amount, BrandMark, ErrorBox, WalletGate, type Session } from './ui';
@@ -31,11 +32,11 @@ function storedPicks(): Selection[] {
     if (!Array.isArray(raw)) return [];
     const picks = raw.filter(pick =>
       pick && typeof pick.fixtureId === 'string' && /^[1-9]\d{0,19}$/.test(pick.fixtureId) && BigInt(pick.fixtureId) <= MAX_FIXTURE_ID &&
-      Number.isSafeInteger(pick.selection) && pick.selection > 0 && pick.selection < 1000 &&
+      Number.isSafeInteger(pick.selection) && pick.selection >= 100 && pick.selection <= MAX_FOOTBALL_SELECTION &&
       Number.isSafeInteger(pick.price) && pick.price >= 1_010_000 && pick.price <= 100_000_000 &&
       typeof pick.label === 'string' && pick.label.length <= 160 && typeof pick.match === 'string' &&
       pick.match.length <= 160 && Number.isSafeInteger(pick.kickoff) &&
-      (pick.live === undefined || (pick.live === true && activeBook === 'live')),
+      (pick.live === undefined || (pick.live === true && activeBook === 'live' && selectionPeriod(pick.selection) === 0)),
     ) as Selection[];
     return [...new Map(picks.map(pick => [selectionMarket(pick), pick])).values()].slice(0, MAX_LEGS);
   } catch { return []; }

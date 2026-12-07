@@ -15,8 +15,9 @@ import { studio } from './studio.mjs';
 
 if (!process.argv[2]) throw new Error('Usage: node scripts/verify-testnet-trace.mjs <manifest.json>');
 const trace = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const halfTimeMarket = trace.market === 'half-time-result';
-assert.ok(trace.market === undefined || halfTimeMarket, 'Unsupported market in testnet trace');
+const marketBase = new Map([[undefined, 100], ['half-time-result', 800], ['second-half-result', 1500]]).get(trace.market);
+assert.ok(marketBase, 'Unsupported market in testnet trace');
+const periodMarket = marketBase !== 100;
 const book = {
   address: trace.sportsbook,
   abi: parseAbi([
@@ -27,6 +28,7 @@ const book = {
     'function publisher() view returns (address)',
     'function depositReserve(uint256 amount)',
     'function placeSingles((uint64 fixtureId,uint16 selection,uint32 price)[] legs,uint128 amount,bool splitTotal)',
+    'function publishModeledPrices(uint64 fixtureId,(uint16 selection,uint32 price)[] offers,(uint16 home,uint16 away) goals)',
     'function publishLivePrices(uint64 fixtureId,uint64 observedAt,uint16 elapsed,uint8 homeGoals,uint8 awayGoals,(uint16 selection,uint32 price)[] offers,(uint16 home,uint16 away) remainingGoals)',
     'function settle(uint256 id)',
     'function currentGrade(uint256 id) view returns (uint8 grade,uint256 payout)',
@@ -117,15 +119,24 @@ async function verifyLiveQuote(fixture, funded) {
   return { block: receipt.blockNumber, timestamp, expires, offers, elapsed, homeGoals, awayGoals };
 }
 
-async function verifyPlacement(placement, fixture, funded, live) {
+async function verifyPrematchPrices(fixture) {
+  const { tx, receipt, args: [fixtureId, offers, goals] } = await transaction(trace.pricePublication, book, 'publishModeledPrices');
+  const publisher = await litvm.readContract({ ...book, functionName: 'publisher' });
+  const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
+  assert.ok(isAddressEqual(tx.from, publisher) && fixtureId === id && timestamp < fixture.kickoff - 300n);
+  assert.ok(goals.home >= 50 && goals.away >= 50);
+  return { block: receipt.blockNumber, offers, timestamp };
+}
+
+async function verifyPlacement(placement, fixture, funded, market) {
   const { tx, receipt, args: [legs, stake, split] } = await transaction(placement.transaction, book, 'placeSingles');
   assert.ok(isAddressEqual(tx.from, trace.bettor));
   assert.equal(split, false);
   assert.equal(legs.length, 1);
   assert.equal(legs[0].fixtureId, id);
   assert.equal(legs[0].selection, placement.selection);
-  if (halfTimeMarket) {
-    assert.ok([800, 801, 802].includes(placement.selection), 'Expected a first-half result selection');
+  if (periodMarket) {
+    assert.ok(placement.selection >= marketBase && placement.selection <= marketBase + 2, 'Expected the selected period result');
     assert.equal(legs[0].price, placement.price);
   }
   const paid = getEvent(receipt, token, 'Transfer');
@@ -138,11 +149,11 @@ async function verifyPlacement(placement, fixture, funded, live) {
   assert.equal(placed.potentialReturn, stake * BigInt(legs[0].price) / 1_000_000n);
   assert.ok(receipt.blockNumber > BigInt(funded.block));
   const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
-  if (live) {
-    assert.ok(receipt.blockNumber > live.block && timestamp >= live.timestamp && timestamp < live.expires, 'The in-play quote was open at placement');
-    assert.equal(legs[0].price, live.offers.find(offer => offer.selection === placement.selection)?.price);
-  } else {
-    assert.ok(timestamp < fixture.kickoff - 300n, 'The ticket was placed before betting closed');
+  const cutoff = market?.expires ?? (fixture.kickoff - 300n);
+  assert.ok(timestamp < cutoff, 'The ticket was placed before betting closed');
+  if (market) {
+    assert.ok(receipt.blockNumber > market.block && timestamp >= market.timestamp, 'The price was published before placement');
+    assert.equal(legs[0].price, market.offers.find(offer => offer.selection === placement.selection)?.price);
   }
   return { ...placement, block: String(receipt.blockNumber), placedAt: utc(timestamp),
     stake: amount(stake), potentialReturn: amount(placed.potentialReturn) };
@@ -210,15 +221,15 @@ async function verifyCompletion(fixture, placements) {
     return { ...claimProof, result: 'void', refunds: verifiedRefunds };
   }
 
-  assert.equal(Boolean(halfTime), halfTimeMarket, 'Expected a first-half certificate for a first-half ticket');
+  assert.equal(Boolean(halfTime), periodMarket, 'Period bets require a half-time certificate');
   const period = halfTime ? await verifyHalfTime(halfTime, fixture, rules, signer, relay.receipt, client) : undefined;
-  const [gradeHome, gradeAway] = period?.score ?? [home, away];
-  const base = period ? 800 : 100;
+  const secondHalf = marketBase === 1500 ? [home - period.score[0], away - period.score[1]] : undefined;
+  const [gradeHome, gradeAway] = secondHalf ?? period?.score ?? [home, away];
   const settlementBlock = period ? BigInt(period.certificationBlock) : relay.receipt.blockNumber;
   const winner = placements.find(placement => placement.id === ticketId);
-  assert.equal(winner?.selection, base + (gradeHome > gradeAway ? 0 : gradeHome === gradeAway ? 1 : 2));
+  assert.equal(winner?.selection, marketBase + (gradeHome > gradeAway ? 0 : gradeHome === gradeAway ? 1 : 2));
   return { ...claimProof, result: 'full time', score: [home, away],
-    ...(period ? { halfTime: period } : {}),
+    ...(period ? { halfTime: period } : {}), ...(secondHalf ? { secondHalf } : {}),
     ...await verifyClaim({ claim, claimMethod, ticketId }, placements, settlementBlock, 1),
     ...(lossReleases ? { lossReleases: await verifyLossReleases(lossReleases, placements.filter(ticket => ticket.id !== ticketId),
       settlementBlock) } : {}) };
@@ -317,18 +328,20 @@ const [registry, currency, fixture, funded, currentFreeReserve] = await Promise.
 assert.ok(isAddressEqual(registry, hub.address) && isAddressEqual(currency, token.address));
 assert.equal(fixture.eventId, BigInt(trace.eventId));
 assert.equal(fixture.kickoff, BigInt(trace.kickoff));
-if (halfTimeMarket) {
+if (periodMarket) {
   assert.equal(halfTimeResultsDeployment.chainId, chainId);
   assert.ok(isAddressEqual(halfTimeResultsDeployment.registry, hub.address));
   const reference = await litvm.readContract({ ...book, functionName: 'halfTimeResults' });
   assert.ok(isAddressEqual(reference, halfTimeResults.address));
-  assert.equal(trace.inPlayQuote, undefined, 'First-half prices are published before kickoff');
+  assert.equal(trace.inPlayQuote, undefined, 'Period prices are published before kickoff');
 }
 const live = trace.inPlayQuote ? await verifyLiveQuote(fixture, funded) : undefined;
-const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded, live)));
+const preMatch = trace.pricePublication ? await verifyPrematchPrices(fixture) : undefined;
+const placements = await Promise.all(trace.placements.map(placement => verifyPlacement(placement, fixture, funded, live ?? preMatch)));
 const bettorFunding = trace.faucetClaim && trace.stakeApproval ? await verifyBettorFunding(placements) : undefined;
 const completion = trace.completion ? await verifyCompletion(fixture, placements) : undefined;
 console.log(JSON.stringify({ fixture: `${fixture.home} vs ${fixture.away}`, funded, currentFreeReserve: amount(currentFreeReserve),
+  preMatchPublication: preMatch && { transaction: trace.pricePublication, publishedAt: utc(preMatch.timestamp), offers: preMatch.offers.length },
   inPlayQuote: live && { transaction: trace.inPlayQuote, publishedAt: utc(live.timestamp), expiresAt: utc(live.expires),
     elapsedSeconds: live.elapsed, score: [live.homeGoals, live.awayGoals], offers: live.offers.length },
   bettorFunding, placements, status: completion ? 'complete' : fixture.result ? 'awaiting claim evidence' : 'awaiting finalized result', completion }, null, 2));

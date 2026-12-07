@@ -2,5 +2,10 @@
   "chainId": 4441,
   "address": "0x3381ae35ef414fe742fcf489d518d55e5ae86ffa",
   "tx": "0xce4c708ffef136b19bb957a1914a63a798f1d268e0ce31da4069ed9aa56c51eb",
-  "block": "78567923"
+  "block": "78567923",
+  "verifiedBuild": {
+    "sourceRevision": "21b34e8066b692a1711407233c9f254821129f8f",
+    "creationHash": "0x92bd71874d3fd850ad2a1349eaa577aa5ed4b1c7b538c39686ece2cdd4721c86",
+    "runtimeHash": "0xb296591cdb59b99c3312e008e1ed7af6e6e84dba6286a61738786fadddbaa757"
+  }
 }

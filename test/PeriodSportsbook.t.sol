@@ -48,13 +48,16 @@ contract PeriodSportsbookTest {
         fixture = uint64(sports.registerFixture(0, 1, KICKOFF, 42, 77, "Home FC", "Away FC"));
         rules = sports.fixtureHash(fixture);
 
-        Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](6);
+        Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](9);
         offers[0] = Sportsbook.Offer(100, 2_000_000);
         offers[1] = Sportsbook.Offer(211, 8_000_000);
         offers[2] = Sportsbook.Offer(800, 3_000_000);
         offers[3] = Sportsbook.Offer(801, 2_000_000);
         offers[4] = Sportsbook.Offer(901, 2_000_000);
         offers[5] = Sportsbook.Offer(911, 2_000_000);
+        offers[6] = Sportsbook.Offer(1501, 3_000_000);
+        offers[7] = Sportsbook.Offer(1502, 3_000_000);
+        offers[8] = Sportsbook.Offer(1611, 2_000_000);
         vm.prank(PUBLISHER);
         book.publishModeledPrices(fixture, offers, Sportsbook.Goals(1400, 1100));
 
@@ -106,6 +109,37 @@ contract PeriodSportsbookTest {
         book.settle(half);
         require(token.balanceOf(BETTOR) == 990e6);
         require(book.reserved() == 20e6);
+    }
+
+    function testSecondHalfUsesPeriodGoalsAndPaysTheCorrelatedTicket() public {
+        uint16[] memory picks = new uint16[](2);
+        picks[0] = 1502;
+        picks[1] = 1611;
+        require(book.matchQuote(fixture, picks) == 0, "a scoreless second half cannot have an away win");
+        picks = new uint16[](3);
+        picks[0] = 100;
+        picks[1] = 800;
+        picks[2] = 1502;
+        uint32 odds = book.matchQuote(fixture, picks);
+        require(odds > book.MIN_PRICE());
+        Sportsbook.MatchGroup[] memory groups = new Sportsbook.MatchGroup[](1);
+        groups[0] = Sportsbook.MatchGroup(fixture, picks, odds);
+        vm.prank(BETTOR);
+        uint256 multiple = book.placeGroupedMultiple(groups, 10e6);
+        uint256 won = _placeSingle(1502, 3e6);
+        uint256 lost = _placeSingle(1501, 3e6);
+        _completeRegulation();
+        _assertGrade(won, Sportsbook.Grade.Pending, 0);
+        vm.prank(SIGNER);
+        results.certify(fixture, rules, 2, 0, 2, 1, HALF_TIME_TX);
+        _assertGrade(multiple, Sportsbook.Grade.Won, uint256(odds) * 10);
+        _assertGrade(won, Sportsbook.Grade.Won, 30e6);
+        _assertGrade(lost, Sportsbook.Grade.Lost, 0);
+        book.settle(won);
+        book.settle(lost);
+        book.settle(multiple);
+        require(token.balanceOf(BETTOR) == 1_000e6 + uint256(odds) * 10);
+        require(book.reserved() == 0);
     }
 
     function testCutoverMovesFreeReserveAndBothBooksPayTheSameWallet() public {
@@ -163,10 +197,15 @@ contract PeriodSportsbookTest {
         require(outgoing.freeReserve() == 300e6 && outgoing.reserved() == 0 && book.reserved() == 0);
     }
 
-    function testFirstHalfPricesCannotBePublishedInPlay() public {
+    function testHalfPricesCannotBePublishedInPlay() public {
         vm.warp(KICKOFF + 60);
         Sportsbook.Offer[] memory offers = new Sportsbook.Offer[](1);
         offers[0] = Sportsbook.Offer(800, 3e6);
+        vm.expectRevert(Sportsbook.InvalidOffer.selector);
+        vm.prank(PUBLISHER);
+        book.publishLivePrices(fixture, KICKOFF + 60, 60, 0, 0, offers, Sportsbook.Goals(1200, 900));
+
+        offers[0] = Sportsbook.Offer(1501, 3e6);
         vm.expectRevert(Sportsbook.InvalidOffer.selector);
         vm.prank(PUBLISHER);
         book.publishLivePrices(fixture, KICKOFF + 60, 60, 0, 0, offers, Sportsbook.Goals(1200, 900));
@@ -180,9 +219,10 @@ contract PeriodSportsbookTest {
     }
 
     function testMixedQuoteFitsTheReadBudget() public view {
-        uint16[] memory picks = new uint16[](2);
+        uint16[] memory picks = new uint16[](3);
         picks[0] = 500;
         picks[1] = 911;
+        picks[2] = 1900;
         uint256 start = gasleft();
         uint32 quote = prices.quote(picks, 4000, 4000, 0, 0);
         uint256 used = start - gasleft();

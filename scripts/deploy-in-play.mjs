@@ -6,7 +6,7 @@ const cli = process.argv.slice(2);
 const periods = cli[0] === '--period';
 const [resumeHash, extra] = periods ? cli.slice(1) : cli;
 if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');
-const defaultRecord = periods ? 'sportsbook-period.json' : 'sportsbook-in-play.json';
+const defaultRecord = periods ? 'sportsbook-both-halves.json' : 'sportsbook-in-play.json';
 const output = process.env.IN_PLAY_DEPLOYMENT_RECORD || new URL(`../deployments/${defaultRecord}`, import.meta.url);
 const prematch = JSON.parse(readFileSync(process.env.SPORTSBOOK_DEPLOYMENT_RECORD || new URL('../deployments/sportsbook.json', import.meta.url)));
 if (existsSync(output)) throw new Error('In-play deployment record already exists.');
@@ -24,10 +24,10 @@ const registry = registryRecord?.market.address ?? prematch.registry;
 if ([prematch.publisher, treasury, wallet.account.address].some(address => isAddressEqual(address, publisher))) {
   throw new Error('The in-play sportsbook needs a dedicated publisher.');
 }
-const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/period-prices.json', import.meta.url))) : undefined;
+const publication = periods ? JSON.parse(readFileSync(new URL('../deployments/both-halves-prices.json', import.meta.url))) : undefined;
 const results = periods ? JSON.parse(readFileSync(new URL('../deployments/half-time-results.json', import.meta.url))) : undefined;
-if (periods && (publication.chainId !== chain.id || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {
-  throw new Error('Expected deployed first-half contracts for this fixture registry.');
+if (periods && (publication.chainId !== chain.id || publication.periods !== 2 || results.chainId !== chain.id || !isAddressEqual(results.registry, registry))) {
+  throw new Error('Expected deployed period contracts for this fixture registry.');
 }
 const { abi, bytecode, deployedBytecode } = artifact(periods ? 'PeriodSportsbook' : 'LiveSportsbook');
 const args = [registry, currency, publisher, treasury, ...(periods ? [results.address, publication.address] : [])];
@@ -72,15 +72,16 @@ if (code?.length !== deployedBytecode.object.length || !isAddressEqual(activeReg
   throw new Error('The staged sportsbook configuration did not match the expected deployment.');
 }
 if (periods) {
-  const [halfTimeResults, periodPrices] = await Promise.all([
+  const [halfTimeResults, periodPrices, supportedPeriods] = await Promise.all([
     publicClient.readContract({ ...contract, functionName: 'halfTimeResults' }),
     publicClient.readContract({ ...contract, functionName: 'periodPrices' }),
+    publicClient.readContract({ ...contract, functionName: 'PERIODS' }),
   ]);
-  if (!isAddressEqual(halfTimeResults, results.address) || !isAddressEqual(periodPrices, publication.address)) {
-    throw new Error('The first-half contract configuration differs.');
+  if (!isAddressEqual(halfTimeResults, results.address) || !isAddressEqual(periodPrices, publication.address) || supportedPeriods !== 2) {
+    throw new Error('The period contract configuration differs.');
   }
 }
 const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber),
-  ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address } : {}) };
+  ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address, periods: 2 } : {}) };
 writeFileSync(output, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log(record);

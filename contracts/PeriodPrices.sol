@@ -2,6 +2,7 @@
 pragma solidity 0.8.28;
 
 import {FootballRules} from "./FootballRules.sol";
+import {FootballPeriods} from "./FootballPeriods.sol";
 import {ScoreModel} from "./ScoreModel.sol";
 
 contract PeriodPrices {
@@ -21,8 +22,12 @@ contract PeriodPrices {
     }
 
     function _wins(uint16 selection, uint8[4] calldata goals) private pure returns (bool) {
-        return selection >= 800 ? FootballRules.winsSingle(selection - 700, goals[2], goals[3])
-            : FootballRules.winsSingle(selection, goals[0], goals[1]);
+        uint16 pick = FootballPeriods.normalize(selection);
+        if (!FootballRules.validSingle(pick)) return false;
+        uint8 period = FootballPeriods.period(selection);
+        if (period == 0) return FootballRules.winsSingle(pick, goals[0], goals[1]);
+        if (period == 1) return FootballRules.winsSingle(pick, goals[2], goals[3]);
+        return FootballRules.winsSingle(pick, goals[0] - goals[2], goals[1] - goals[3]);
     }
 
     function quote(uint16[] calldata selections, uint16 homeMean, uint16 awayMean, uint8 homeGoals, uint8 awayGoals)
@@ -30,16 +35,16 @@ contract PeriodPrices {
     {
         if (selections.length == 0 || selections.length > 8 || uint256(homeMean) + awayMean > 8000 ||
             homeGoals > 99 || awayGoals > 99) return 0;
-        uint16[] memory half = new uint16[](selections.length);
-        uint16[] memory full = new uint16[](selections.length);
-        uint256 halfCount;
-        uint256 fullCount;
+        uint16[8][3] memory picks;
+        uint256[3] memory counts;
         for (uint256 i; i < selections.length; ++i) {
             uint16 selection = selections[i];
-            if (selection >= 800) half[halfCount++] = selection - 700;
-            else full[fullCount++] = selection;
+            uint8 period = FootballPeriods.period(selection);
+            uint16 pick = FootballPeriods.normalize(selection);
+            if (!FootballRules.validSingle(pick)) return 0;
+            picks[period][counts[period]++] = pick;
         }
-        if (halfCount == 0) return ScoreModel.quoteAtScore(selections, homeMean, awayMean, homeGoals, awayGoals);
+        if (counts[1] == 0 && counts[2] == 0) return ScoreModel.quoteAtScore(selections, homeMean, awayMean, homeGoals, awayGoals);
         if (homeGoals != 0 || awayGoals != 0) return 0;
 
         // Split each pre-match goal mean into first-half and second-half rates.
@@ -48,7 +53,11 @@ contract PeriodPrices {
         uint16 awayFirst = uint16(uint256(awayMean) * 45 / 100);
         PeriodWeights memory weights = PeriodWeights(_weights(homeFirst), _weights(awayFirst),
             _weights(homeMean - homeFirst), _weights(awayMean - awayFirst));
-        uint256 winning = _weightedWins(_winningScores(half, halfCount), _winningScores(full, fullCount), weights);
+        bool[OUTCOMES][3] memory winsByPeriod;
+        for (uint256 period; period < 3; ++period) {
+            winsByPeriod[period] = _winningScores(picks[period], counts[period]);
+        }
+        uint256 winning = _weightedWins(winsByPeriod, weights);
         if (winning == 0) return 0;
         uint256 total = _total(weights.homeFirst, weights.homeSecond) * _total(weights.awayFirst, weights.awaySecond);
         uint256 odds = total * 925_000 / winning;
@@ -56,17 +65,19 @@ contract PeriodPrices {
         return odds > 100_000_000 ? 100_000_000 : uint32(odds);
     }
 
-    function _weightedWins(bool[OUTCOMES] memory firstWins, bool[OUTCOMES] memory fullWins, PeriodWeights memory weights)
+    function _weightedWins(bool[OUTCOMES][3] memory winsByPeriod, PeriodWeights memory weights)
         private pure returns (uint256 winning)
     {
         for (uint256 h; h < SCORES && weights.homeFirst[h] != 0; ++h) {
             for (uint256 a; a < SCORES && weights.awayFirst[a] != 0; ++a) {
-                if (!firstWins[h * SCORES + a]) continue;
+                if (!winsByPeriod[1][h * SCORES + a]) continue;
                 uint256 afterHalf;
                 for (uint256 h2; h + h2 < SCORES && weights.homeSecond[h2] != 0; ++h2) {
                     uint256 row = (h + h2) * SCORES + a;
                     for (uint256 a2; a + a2 < SCORES && weights.awaySecond[a2] != 0; ++a2) {
-                        if (fullWins[row + a2]) afterHalf += weights.homeSecond[h2] * weights.awaySecond[a2];
+                        if (winsByPeriod[0][row + a2] && winsByPeriod[2][h2 * SCORES + a2]) {
+                            afterHalf += weights.homeSecond[h2] * weights.awaySecond[a2];
+                        }
                     }
                 }
                 winning += weights.homeFirst[h] * weights.awayFirst[a] * afterHalf;
@@ -74,7 +85,7 @@ contract PeriodPrices {
         }
     }
 
-    function _winningScores(uint16[] memory picks, uint256 count) private pure returns (bool[OUTCOMES] memory accepted) {
+    function _winningScores(uint16[8] memory picks, uint256 count) private pure returns (bool[OUTCOMES] memory accepted) {
         for (uint8 h; h < SCORES; ++h) {
             for (uint8 a; a < SCORES; ++a) {
                 uint256 i;

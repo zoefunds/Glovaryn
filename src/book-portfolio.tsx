@@ -210,7 +210,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
             </div>
             {cashoutId === ticket.id && !ticket.result && <CashoutPanel
               key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={book !== 'earlier' && Boolean(data?.sameRegistry)} />}
+              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={(book === 'live' || book === 'prematch') && Boolean(data?.sameRegistry)} />}
           </div>)}
         </div>
       </article>;

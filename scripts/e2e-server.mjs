@@ -77,6 +77,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
       VITE_EARLIER_SPORTSBOOK: migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
       VITE_HALF_TIME_RESULTS: liveAddress === periodBook.address ? periodResults.address : '',
+      VITE_BOTH_HALVES: liveAddress === periodBook.address ? '1' : '',
       VITE_PREMATCH_HISTORY: '1', VITE_SPORTS_DEPLOY_BLOCK: String(registry.block) },
   });
   servers.push(server);

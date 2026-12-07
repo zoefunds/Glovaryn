@@ -4,12 +4,13 @@ import { abi } from 'genlayer-js';
 import { NonceTooLowError } from 'viem';
 import earlierBook from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
+import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
 import vercel from '../vercel.json' with { type: 'json' };
-import { addFirstHalfMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
+import { addPeriodMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
 import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, scheduleFirstHalf, settlementTopic } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
-import { earlierPriceOperator } from '../scripts/in-play-operator.mjs';
+import { earlierPriceOperators } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, pricingTopic, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
@@ -58,15 +59,19 @@ test('price publication refreshes a rejected nonce once and leaves ambiguous wri
 
 test('a first-half cutover mirrors regulation odds to the earlier book only through the fixture cutoff', () => {
   const operator = { periods: true, contract: { address: periodBook.address }, wallet: { account: { address: periodBook.publisher } } };
-  const earlier = earlierPriceOperator(operator, '38');
+  const [earlier] = earlierPriceOperators(operator, '38');
   assert.equal(earlier.contract.address, earlierBook.address);
   assert.strictEqual(earlier.wallet, operator.wallet);
   assert.equal(earlier.periods, false);
   assert.equal(earlier.through, 38n);
-  assert.equal(earlierPriceOperator({ ...operator, periods: false }, '38'), undefined);
-  assert.equal(earlierPriceOperator(operator, '0'), undefined);
-  assert.equal(earlierPriceOperator(operator, '18446744073709551616'), undefined);
-  assert.equal(earlierPriceOperator({ ...operator, wallet: { account: { address: periodBook.treasury } } }, '38'), undefined);
+  assert.deepEqual(earlierPriceOperators({ ...operator, periods: false }, '38'), []);
+  assert.deepEqual(earlierPriceOperators(operator, '0'), []);
+  assert.deepEqual(earlierPriceOperators(operator, '18446744073709551616'), []);
+  assert.deepEqual(earlierPriceOperators({ ...operator, wallet: { account: { address: periodBook.treasury } } }, '38'), []);
+  const replacement = { ...operator, bothHalves: true, contract: { address: bothHalvesBook.address } };
+  const mirrors = earlierPriceOperators(replacement, '38', '50');
+  assert.deepEqual(mirrors.map(({ contract, periods, bothHalves, through }) => [contract.address, periods, bothHalves, through]),
+    [[periodBook.address, true, false, 50n], [earlierBook.address, false, false, 38n]]);
 });
 
 test('uses listed prices and derives monotonic alternate goal lines', () => {
@@ -141,11 +146,17 @@ test('pre-match checks require the registered game and a current full-time resul
 test('first-half markets include result and goal lines within the publication limit', () => {
   const listed = readListedOdds([raw]);
   const base = addModeledMarkets(listed, { home: 1400, away: 1100 });
-  const published = addFirstHalfMarkets(base, { home: 1400, away: 1100 });
+  const published = addPeriodMarkets(base, { home: 1400, away: 1100 });
   assert.ok(published.length <= 64);
   assert.deepEqual(published.filter(offer => offer.selection < 400), base.filter(offer => offer.selection < 400));
   assert.ok([800, 801, 802, 901, 911].every(selection => published.some(offer => offer.selection === selection)));
   assert.equal(new Set(published.map(offer => offer.selection)).size, published.length);
+  assert.ok(published.every(offer => offer.selection < 1000));
+  const both = addPeriodMarkets(base, { home: 1400, away: 1100 }, true);
+  const prices = new Map(both.map(({ selection, price }) => [selection, price]));
+  assert.ok([800, 801, 802, 1000, 1200, 1500, 1501, 1502, 1601, 1611, 1700, 1900].every(selection => prices.has(selection)));
+  assert.ok(prices.get(1501) !== prices.get(801));
+  assert.ok(both.length <= 64 && prices.size === both.length);
 });
 
 test('first-half settlement has a distinct queue identity and survives worker handoff', async () => {

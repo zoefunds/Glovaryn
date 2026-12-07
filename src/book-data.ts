@@ -3,8 +3,10 @@ import { SportsbookAbi } from './abi';
 import deployment from '../deployments/sportsbook.json';
 import liveDeployment from '../deployments/sportsbook-in-play.json';
 import periodDeployment from '../deployments/sportsbook-period.json';
+import bothHalvesDeployment from '../deployments/sportsbook-both-halves.json';
 import winClaimsDeployment from '../deployments/multi-book-win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
+import { MAX_FOOTBALL_SELECTION, normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
@@ -15,8 +17,12 @@ if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sport
   throw new Error('Invalid in-play sportsbook address.');
 }
 export const inPlaySportsbook = liveAddress ? { address: liveAddress as Address, abi: SportsbookAbi } : undefined;
+const bothHalvesActive = !!inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, bothHalvesDeployment.address as Address);
+export const bothHalvesAvailable = bothHalvesActive || import.meta.env.DEV && import.meta.env.VITE_BOTH_HALVES === '1';
+const periodBook = inPlaySportsbook && [periodDeployment, bothHalvesDeployment]
+  .find(book => isAddressEqual(inPlaySportsbook.address, book.address as Address));
 const halfTimeAddress = import.meta.env.DEV && import.meta.env.VITE_HALF_TIME_RESULTS ||
-  (inPlaySportsbook && isAddressEqual(inPlaySportsbook.address, periodDeployment.address as Address) ? periodDeployment.halfTimeResults : undefined);
+  periodBook?.halfTimeResults;
 if (halfTimeAddress && !isAddress(halfTimeAddress)) throw new Error('Invalid half-time results address.');
 const halfTimeResults = halfTimeAddress ? { address: halfTimeAddress as Address, abi: parseAbi([
   'function scores(uint256 id) view returns (bytes32 resolutionTx, uint8 homeGoals, uint8 awayGoals)',
@@ -29,21 +35,26 @@ export async function readHalfTimeResult(id: bigint) {
   if (transaction !== zeroHash) return { address: halfTimeResults.address, transaction, home, away };
 }
 
-const earlierAddress = import.meta.env.VITE_EARLIER_SPORTSBOOK;
+const earlierAddress = bothHalvesActive ? periodDeployment.address : import.meta.env.VITE_EARLIER_SPORTSBOOK;
 if (earlierAddress && !isAddress(earlierAddress)) throw new Error('Invalid earlier sportsbook address.');
 export const earlierSportsbook = earlierAddress && !isAddressEqual(earlierAddress, sportsbook.address) &&
   (!inPlaySportsbook || !isAddressEqual(earlierAddress, inPlaySportsbook.address)) ? { address: earlierAddress, abi: SportsbookAbi } : undefined;
-export type BookKind = 'prematch' | 'live' | 'earlier';
+export const originalSportsbook = bothHalvesActive && !isAddressEqual(liveDeployment.address as Address, sportsbook.address)
+  ? { address: liveDeployment.address as Address, abi: SportsbookAbi } : undefined;
+export type BookKind = 'prematch' | 'live' | 'earlier' | 'original';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
 export const bookKinds: BookKind[] = inPlaySportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1' ? ['prematch', 'live'] : [activeBook];
 if (earlierSportsbook) bookKinds.push('earlier');
+if (originalSportsbook) bookKinds.push('original');
 export const bookLabel = {
   prematch: inPlaySportsbook ? earlierSportsbook ? 'Earlier pre-match tickets' : 'Earlier tickets' : 'Current sportsbook',
   live: 'Current sportsbook',
   earlier: 'Earlier tickets',
+  original: 'Original tickets',
 } as const;
 export function bookHistoryPath(kind: BookKind) {
   if (kind === activeBook) return '/portfolio';
+  if (kind === 'original') return '/portfolio/original';
   return kind === 'earlier' || !earlierSportsbook ? '/portfolio/earlier' : '/portfolio/prematch';
 }
 const liveMarketAbi = parseAbi([
@@ -55,6 +66,10 @@ export function bookFor(kind: BookKind) {
   if (kind === 'earlier') {
     if (!earlierSportsbook) throw new Error('Earlier tickets are unavailable.');
     return earlierSportsbook;
+  }
+  if (kind === 'original') {
+    if (!originalSportsbook) throw new Error('Original tickets are unavailable.');
+    return originalSportsbook;
   }
   if (!inPlaySportsbook) throw new Error('In-play betting is unavailable.');
   return inPlaySportsbook;
@@ -81,13 +96,12 @@ const bookingPrefix = `G2-${fixtureNamespace.slice(2)}-`;
 const livePrefixFor = (address: Address) => `G2L-${fixtureNamespace.slice(2)}-${address.slice(2).toLowerCase()}-`;
 const liveBookingPrefix = inPlaySportsbook ? livePrefixFor(inPlaySportsbook.address) : undefined;
 const mixedBookingPrefix = liveBookingPrefix?.replace('G2L-', 'G3-');
-const earlierLivePrefix = liveBookingPrefix && earlierSportsbook ? livePrefixFor(earlierSportsbook.address) : undefined;
+const historicalLivePrefixes = [earlierSportsbook, originalSportsbook].flatMap(book => book ? [livePrefixFor(book.address)] : []);
 const bookingFormats = [
   { prefix: bookingPrefix, phase: 'prematch' },
   { prefix: liveBookingPrefix, phase: 'live' },
   { prefix: mixedBookingPrefix, phase: 'mixed' },
-  { prefix: earlierLivePrefix, phase: 'live' },
-  { prefix: earlierLivePrefix?.replace('G2L-', 'G3-'), phase: 'mixed' },
+  ...historicalLivePrefixes.flatMap(prefix => [{ prefix, phase: 'live' }, { prefix: prefix.replace('G2L-', 'G3-'), phase: 'mixed' }]),
 ] as const;
 export const MAX_STAKE = 100_000_000n;
 export const MIN_STAKE = 1_000_000n;
@@ -98,7 +112,7 @@ export const MAX_GROUP_PICKS = 8;
 export const ONE = 1_000_000n;
 export const TICKET_UNITS = 10_000;
 export const MAX_FIXTURE_ID = 2n ** 64n - 1n;
-export const BOOKING_LIMIT = (liveBookingPrefix ?? bookingPrefix).length + 5 + MAX_LEGS * 26;
+export const BOOKING_LIMIT = (liveBookingPrefix ?? bookingPrefix).length + 5 + MAX_LEGS * 27;
 export type SlipMode = 'singles' | 'multiple' | 'system';
 
 export type Selection = {
@@ -120,7 +134,8 @@ export function selectionKey(selection: PickId) {
 
 export function selectionMarket(selection: PickId) {
   const family = Math.floor(selection.selection / 100);
-  const group = [2, 6, 7, 9].includes(family) ? family * 100 + selection.selection % 10 : family * 100;
+  const baseFamily = Math.floor(normalizePeriodSelection(selection.selection) / 100);
+  const group = [2, 6, 7].includes(baseFamily) ? family * 100 + selection.selection % 10 : family * 100;
   return `${selection.fixtureId}/${group}`;
 }
 
@@ -148,25 +163,25 @@ function winsAtScore(code: number, home: number, away: number) {
 
 export function findScoreConflict(picks: readonly Selection[]) {
   function canWinTogether(group: readonly Selection[]) {
-    const fullTime = group.filter(pick => pick.selection < 800);
-    const firstHalf = group.filter(pick => pick.selection >= 800);
-    const halfScores: [number, number][] = [];
-    if (firstHalf.length) {
-      for (let home = 0; home <= 8; home++) {
-        for (let away = 0; away <= 8; away++) {
-          if (firstHalf.every(pick => winsAtScore(pick.selection - 700, home, away))) halfScores.push([home, away]);
+    const byPeriod: number[][] = [[], [], []];
+    group.forEach(pick => byPeriod[selectionPeriod(pick.selection)].push(normalizePeriodSelection(pick.selection)));
+    const [fullTime, firstHalf, secondHalf] = byPeriod;
+    // The contract model considers up to 16 goals per team across both halves.
+    const scores = (periodPicks: number[]) => {
+      const result: [number, number][] = [];
+      for (let home = 0; home <= 16; home++) {
+        for (let away = 0; away <= 16; away++) {
+          if (periodPicks.every(pick => winsAtScore(pick, home, away))) result.push([home, away]);
         }
       }
-    }
-    // Seven exceeds every fixed score and goal line in FootballRules. Eight also
-    // allows a winning margin when both sides exceed those thresholds.
-    for (let home = 0; home <= 8; home++) {
-      for (let away = 0; away <= 8; away++) {
-        if (fullTime.every(pick => winsAtScore(pick.selection, home, away)) &&
-            (!firstHalf.length || halfScores.some(([firstHome, firstAway]) => firstHome <= home && firstAway <= away))) return true;
-      }
-    }
-    return false;
+      return result;
+    };
+    const finalScores = scores(fullTime);
+    if (!firstHalf.length && !secondHalf.length) return Boolean(finalScores.length);
+    const firstScores = scores(firstHalf);
+    const secondScores = new Set(scores(secondHalf).map(([home, away]) => home * 17 + away));
+    return finalScores.some(([home, away]) => firstScores.some(([firstHome, firstAway]) =>
+      firstHome <= home && firstAway <= away && secondScores.has((home - firstHome) * 17 + away - firstAway)));
   }
 
   if (canWinTogether(picks)) return [];
@@ -190,7 +205,7 @@ export function parseBooking(code: string) {
   const namespace = bookingFormats.find(({ prefix }) => prefix && lowered.startsWith(prefix.toLowerCase()));
   if (!namespace?.prefix || code.length > BOOKING_LIMIT) return null;
   const body = code.slice(namespace.prefix.length);
-  const format = namespace.phase === 'mixed' ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2})+$/i;
+  const format = namespace.phase === 'mixed' ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3})+$/i;
   if (!format.test(body)) return null;
   const [prefix, ...selections] = body.split('-');
   if (selections.length > MAX_LEGS) return null;
@@ -199,10 +214,11 @@ export function parseBooking(code: string) {
   const size = mode === 'system' ? Number(prefix.slice(1)) : undefined;
   const picks: PickId[] = selections.map(item => {
     const [fixtureId, code] = item.split('.');
-    return { fixtureId, selection: Number(code.slice(0, 3)), live: namespace.phase === 'live' || code.length > 3 ? true : undefined };
+    const hasLiveFlag = /L$/i.test(code);
+    return { fixtureId, selection: Number(hasLiveFlag ? code.slice(0, -1) : code), live: namespace.phase === 'live' || hasLiveFlag ? true : undefined };
   });
   const groups = [...groupByFixture(picks).values()];
-  if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID) ||
+  if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID || pick.selection > MAX_FOOTBALL_SELECTION || pick.live && selectionPeriod(pick.selection) !== 0) ||
       new Set(picks.map(selectionMarket)).size !== picks.length ||
       groups.some(group => group.some(pick => pick.live !== group[0].live)) ||
       (mode === 'multiple' && (picks.length < 2 || groups.some(group => group.length > MAX_GROUP_PICKS))) ||

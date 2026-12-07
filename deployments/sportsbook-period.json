@@ -9,5 +9,10 @@
   "tx": "0x1d265115842a264c24d610ae278840abfef779e8560fea6096e9a48a9f91a39a",
   "block": "78568040",
   "halfTimeResults": "0x72fdf49a27f711a21c4c8177a763470b0128e6a9",
-  "periodPrices": "0x3381ae35ef414fe742fcf489d518d55e5ae86ffa"
+  "periodPrices": "0x3381ae35ef414fe742fcf489d518d55e5ae86ffa",
+  "verifiedBuild": {
+    "sourceRevision": "21b34e8066b692a1711407233c9f254821129f8f",
+    "creationHash": "0xdde3ccbb7234b0697f5e86483f552c4b1a6d3a030d14103e2e1a689d6fdd32e6",
+    "runtimeHash": "0xe4d5382ce1d7d2ad30c85213ff928675e1ceaf385cc8cce3f45e18c59a25ffb8"
+  }
 }

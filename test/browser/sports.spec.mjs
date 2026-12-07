@@ -1063,7 +1063,7 @@ test('fixtures show the verified crests when ESPN has no image', async ({ page }
   }
 });
 
-test('first-half markets book and settle a mixed-period Multiple through the normal slip', async ({ page }) => {
+test('both halves book and settle a mixed-period Multiple through the normal slip', async ({ page }) => {
   const snapshot = await client.request({ method: 'evm_snapshot' });
   const [owner, registrar, signer, , , , , , publisher, bettor] = await wallet.getAddresses();
   const results = { address: getContractAddress({ from: owner, nonce: 8n }), abi: artifact('HalfTimeResults').abi };
@@ -1079,7 +1079,7 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
   try {
     await send(hub, registrar, 'registerFixture', [0, 16401n, kickoff, 42, 77, 'Orchard FC', 'Seaside']);
     await send(book, registrar, 'publishModeledPrices', [id, [{ selection: 100, price: 2e6 }, { selection: 211, price: 7e6 }], { home: 1400, away: 1100 }]);
-    const operator = { contract: period, wallet: createWalletClient({ account: publisher, chain, transport: http() }), client, source: book, periods: true };
+    const operator = { contract: period, wallet: createWalletClient({ account: publisher, chain, transport: http() }), client, source: book, periods: true, bothHalves: true };
     expect(await syncPrematchPrices(id, operator, false)).toBe('updated');
     expect((await client.readContract({ ...period, functionName: 'offersFor', args: [id] })).every(offer => offer.selection < 800)).toBe(true);
     const failedQueue = async () => { throw new Error('First-half queue unavailable'); };
@@ -1108,11 +1108,17 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
     await expect(slip).toContainText('These picks can’t all win together.');
     await slip.getByRole('button', { name: 'Remove Under 0.5 goals' }).click();
     await page.getByRole('button', { name: /^Orchard FC to win / }).click();
+    await tabs.getByRole('button', { name: 'Second half', exact: true }).click();
+    await page.getByRole('button', { name: /^Draw in the second half / }).click();
+    await page.reload();
+    await page.getByRole('button', { name: 'Bet slip (3)' }).click();
+    await expect(slip.getByRole('button', { name: 'Remove Draw in the second half' })).toBeVisible();
     await slip.getByRole('button', { name: 'Multiple', exact: true }).click();
     await slip.getByRole('button', { name: 'Book bet' }).click();
     await page.goto(await slip.getByLabel('Booking link').inputValue());
-    await expect(page.locator('.booking-pick')).toHaveCount(2);
+    await expect(page.locator('.booking-pick')).toHaveCount(3);
     await expect(page.locator('.booking-pick').filter({ hasText: 'Orchard FC to lead at half time' })).toBeVisible();
+    await expect(page.locator('.booking-pick').filter({ hasText: 'Draw in the second half' })).toBeVisible();
     await page.getByRole('button', { name: 'Replace current slip' }).click();
     await slip.locator('#book-stake').fill('10');
     await slip.getByRole('button', { name: 'Place bet' }).click();
@@ -1129,6 +1135,7 @@ test('first-half markets book and settle a mixed-period Multiple through the nor
     await page.goto(`${staged}/sports/${id}`);
     const evidence = page.getByRole('region', { name: 'Settlement' });
     await expect(evidence.getByRole('link', { name: '1–0 certified' })).toHaveAttribute('href', new RegExp(`${halfTimeHash}$`));
+    await expect(evidence.getByText('Second-half score', { exact: true }).locator('..')).toContainText('1–1');
     await expect(evidence.getByRole('link', { name: 'View LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${regulationHash}$`));
     await expect(evidence.getByRole('link', { name: 'View first-half LitVM certification', exact: true })).toHaveAttribute('href', new RegExp(`${firstHalfCertification}$`));
     await page.goto(`${staged}/portfolio`);

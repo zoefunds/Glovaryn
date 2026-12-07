@@ -5,7 +5,8 @@ import { useQuery } from './hooks';
 import { dateLabel, duration, errorMessage, explorer, poolShare, total } from './network';
 import { fixturePhase, leagues, legLabel, matchPath, readCertificationDelay, readFixture, readFixtures, readFootballDecision, readOffer, sportSourceLink, sportsHub, type Fixture, type Market } from './sports-data';
 import { BetTicket } from './ticket';
-import { decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, type Selection } from './book-data';
+import { bothHalvesAvailable, decimalOdds, firstHalfMarketsAvailable, fixturePrices, inPlaySportsbook, liveFixturePrices, readHalfTimeResult, readMarketOffers, selectionKey, type Selection } from './book-data';
+import { normalizePeriodSelection } from './football-periods';
 import { useSlip } from './betslip';
 import { MatchPitch } from './match-pitch';
 import { useMatchTracker } from './live-match';
@@ -36,7 +37,8 @@ const inPlayWindow = (fixture: Fixture, now: number) => Boolean(inPlaySportsbook
   now >= Number(fixture.kickoff) && now < Number(fixture.kickoff) + 7200);
 const fixtureTabs = [
   { label: 'Popular', families: [1, 2, 3, 5] },
-  { label: 'First half', families: [8, 9] },
+  { label: 'First half', families: [8, 9, 10, 11, 12, 13, 14] },
+  { label: 'Second half', families: [15, 16, 17, 18, 19, 20, 21] },
   { label: 'Team goals', families: [6, 7] },
   { label: 'Correct score', families: [4] },
 ];
@@ -183,13 +185,15 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
   const groups = new Map<number, { family: number; line?: number; prices: { selection: number; price: number }[] }>();
   (offers.data?.offers ?? []).forEach(offer => {
     const family = Math.floor(offer.selection / 100);
-    const line = [2, 6, 7, 9].includes(family) ? offer.selection % 10 - 0.5 : undefined;
+    const baseFamily = Math.floor(normalizePeriodSelection(offer.selection) / 100);
+    const line = [2, 6, 7].includes(baseFamily) ? offer.selection % 10 - 0.5 : undefined;
     const key = family * 100 + (line === undefined ? 0 : line + 0.5);
     const group = groups.get(key) ?? { family, line, prices: [] };
     group.prices.push(offer);
     groups.set(key, group);
   });
-  const titles: Record<number, string> = { 1: 'Full-time result', 2: 'Over / Under', 3: 'Both teams to score', 4: 'Correct score', 5: 'Double chance', 6: 'Home goals', 7: 'Away goals', 8: 'Half-time result', 9: 'First-half goals' };
+  const titles = ['Full-time result', 'Over / Under', 'Both teams to score', 'Correct score', 'Double chance', 'Home goals', 'Away goals'];
+  const periodTitles: Record<number, string> = { 8: 'Half-time result', 9: 'First-half goals', 15: 'Second-half result', 16: 'Second-half goals' };
   const families = new Set([...groups.values()].map(group => group.family));
   const availableTabs = fixtureTabs.filter(tab => tab.families.some(family => families.has(family)));
   const activeTab = availableTabs.find(tab => tab.label === marketTab) ?? availableTabs[0];
@@ -217,7 +221,7 @@ function FixtureContent({ fixture, selected, session }: { fixture: Fixture; sele
             {availableTabs.map(tab => <button type="button" key={tab.label} aria-pressed={tab === activeTab} className={tab === activeTab ? 'selected' : ''} onClick={() => setMarketTab(tab.label)}>{tab.label}</button>)}
           </div>}
           {[...groups].filter(([, group]) => activeTab?.families.includes(group.family)).sort(([first], [next]) => first - next).map(([key, group]) => <div key={key} className="offer-group">
-            <h3>{titles[group.family] ?? 'Other markets'}{group.line !== undefined ? ` · ${group.line}` : ''}</h3><div className="offer-choices odds-choices">{group.prices.map(({ selection, price }) => {
+            <h3>{periodTitles[group.family] ?? titles[(group.family - 1) % titles.length]}{group.line !== undefined ? ` · ${group.line}` : ''}</h3><div className="offer-choices odds-choices">{group.prices.map(({ selection, price }) => {
               const pick = pickedOffer(fixture, selection, price, inPlay);
               const active = slip.picks.some(old => selectionKey(old) === selectionKey(pick));
               return <button className={active ? 'offer-choice chosen' : 'offer-choice'} aria-pressed={active} disabled={!canBet || !!offers.error}
@@ -267,6 +271,8 @@ function Settlement({ fixture, tracker, session }: {
       }} label="View LitVM certification" /></dd></div>}
       {halfTime.data && <div><dt>Half-time score</dt><dd><a className="text-link" href={`${studioExplorer}/tx/${halfTime.data.transaction}`} target="_blank" rel="noreferrer">
         {halfTime.data.home}–{halfTime.data.away} certified <ExternalLink size={13} /></a></dd></div>}
+      {halfTime.data && bothHalvesAvailable && <div><dt>Second-half score</dt><dd>
+        {fixture.homeGoals - halfTime.data.home}–{fixture.awayGoals - halfTime.data.away}</dd></div>}
       {halfTime.data && <div><dt>Half-time LitVM receipt</dt><dd><SettlementReceipt certificate={{
         address: halfTime.data.address, fixtureId: fixture.id, resolutionTx: halfTime.data.transaction, regulationTx: fixture.resolutionTx,
         home: halfTime.data.home, away: halfTime.data.away,

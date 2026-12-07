@@ -11,7 +11,7 @@ import { FixturePage, SportsBoard } from './sports';
 import { BookSlip, SlipButton, SlipProvider, useSlip } from './betslip';
 import { BookPortfolio } from './book-portfolio';
 import { BookingPage } from './booking';
-import { bookHistoryPath, bookKinds, earlierSportsbook, inPlaySportsbook, sportsbook, type BookKind } from './book-data';
+import { bookHistoryPath, bookKinds, earlierSportsbook, inPlaySportsbook, originalSportsbook, sportsbook, type BookKind } from './book-data';
 import { currentPath, restoreLegacyPath, watchNavigation } from './routes';
 import { useTransactions } from './transactions';
 import './style.css';
@@ -76,7 +76,7 @@ function App() {
         : <Empty title="Page unavailable"><a className="text-link" href="/">Browse fixtures <ArrowRight size={15} /></a></Empty>}
     </main>
     <BookSlip session={session} /></div>
-    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{previousBook && <a href={`${net.explorer}/address/${previousBook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
+    <footer className="footer"><div><Brand /><span>Testnet football sportsbook</span></div><a href={`${net.explorer}/address/${(inPlaySportsbook ?? sportsbook).address}`} target="_blank" rel="noreferrer">Sportsbook contract <ExternalLink size={12} /></a>{previousBook && <a href={`${net.explorer}/address/${previousBook.address}`} target="_blank" rel="noreferrer">Earlier sportsbook <ExternalLink size={12} /></a>}{originalSportsbook && <a href={`${net.explorer}/address/${originalSportsbook.address}`} target="_blank" rel="noreferrer">Original sportsbook <ExternalLink size={12} /></a>}<a href={`${studioExplorer}/address/${sportsResolver}`} target="_blank" rel="noreferrer">GenLayer resolver <ExternalLink size={12} /></a></footer>
     {tx && <aside className={`toast ${tx.phase}`} role={tx.phase === 'error' ? 'alert' : 'status'}>
       {busy ? <LoaderCircle className="spin" size={23} /> : tx.phase === 'error' ? <CircleAlert size={23} /> : <CircleCheck size={23} />}
       <div><strong>{tx.label}</strong><p>{tx.message ?? (tx.phase === 'signature' ? 'Review the request in your wallet.' :

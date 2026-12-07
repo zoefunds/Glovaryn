@@ -2,7 +2,7 @@ import { existsSync, writeFileSync } from 'node:fs';
 import { isHash, keccak256 } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
-const output = new URL('../deployments/period-prices.json', import.meta.url);
+const output = new URL('../deployments/both-halves-prices.json', import.meta.url);
 if (existsSync(output)) throw new Error('The period pricing contract is already recorded.');
 const [resumeHash, extra] = process.argv.slice(2);
 if (extra || (resumeHash && !isHash(resumeHash))) throw new Error('Pass a deployment transaction hash to resume.');
@@ -23,6 +23,6 @@ const { contractAddress: address, blockNumber } = receipt;
 const tx = await publicClient.getTransaction({ hash });
 if (receipt.status !== 'success' || !address || tx.to !== null || tx.input !== data ||
     await publicClient.getCode({ address }) !== deployedBytecode.object) throw new Error('Period pricing deployment failed verification.');
-const record = { chainId: chain.id, address, tx: hash, block: String(blockNumber) };
+const record = { chainId: chain.id, address, tx: hash, block: String(blockNumber), periods: 2 };
 writeFileSync(output, JSON.stringify(record, null, 2) + '\n', { flag: 'wx' });
 console.log(record);

@@ -5,9 +5,9 @@ import leagues from '../shared/leagues.json' with { type: 'json' };
 import { competitionHeaderMatches } from '../shared/football-competitions.mjs';
 import registrarAbi from '../shared/registrar-abi.json' with { type: 'json' };
 import priceAbi from '../shared/price-abi.json' with { type: 'json' };
-import { addFirstHalfMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
+import { addPeriodMarkets, addModeledMarkets, inferGoalModel, readListedOdds } from './price-feed.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
-import { earlierPriceOperator, liveOperator } from './in-play-operator.mjs';
+import { earlierPriceOperators, liveOperator } from './in-play-operator.mjs';
 
 export const pricingContract = { address: deployment.address, abi: priceAbi };
 const hub = { address: sports.market.address, abi: registrarAbi };
@@ -54,14 +54,14 @@ export async function publishFixturePrices(wallet, id, offers, suspend = false) 
   return suspend ? 'suspended' : 'updated';
 }
 
-export async function syncPrematchPrices(id, { contract, wallet, client = publicClient, source = pricingContract, periods = false }, firstHalfCoverage, queueFirstHalf) {
+export async function syncPrematchPrices(id, { contract, wallet, client = publicClient, source = pricingContract, periods = false, bothHalves = false }, firstHalfCoverage, queueFirstHalf) {
   const blockNumber = await client.getBlockNumber({ cacheTime: 0 });
   const read = (target, functionName) => client.readContract({ ...target, functionName, args: [id], blockNumber });
   const [offers, model, current, currentModel] = await Promise.all([
     read(source, 'offersFor'), read(source, 'goalModel'), read(contract, 'offersFor'), read(contract, 'goalModel'),
   ]);
   const useFirstHalf = periods && offers.length && model.home && (firstHalfCoverage ?? current.some(offer => offer.selection >= 800));
-  const selected = useFirstHalf ? addFirstHalfMarkets(offers, model) : offers;
+  const selected = useFirstHalf ? addPeriodMarkets(offers, model, bothHalves) : offers;
   if (queueFirstHalf && useFirstHalf && selected.some(offer => offer.selection >= 800)) await queueFirstHalf();
   if (sameOffers(selected, current) && model.home === currentModel.home && model.away === currentModel.away) return 'unchanged';
   if (model.home) await sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [id, selected, model], client);
@@ -124,9 +124,9 @@ export async function refreshFixturePrices(id, scheduleFirstHalf) {
   if (operator) {
     const queueFirstHalf = scheduleFirstHalf && (() => scheduleFirstHalf(String(id), fixture.kickoff));
     console.log('Unified sportsbook pre-match price check', String(id), await syncPrematchPrices(id, operator, update?.firstHalfCoverage, queueFirstHalf));
-    const earlier = earlierPriceOperator(operator);
-    if (earlier && id <= earlier.through) {
-      console.log('Earlier sportsbook pre-match price check', String(id), await syncPrematchPrices(id, earlier));
+    for (const earlier of earlierPriceOperators(operator).filter(book => id <= book.through)) {
+      const result = await syncPrematchPrices(id, earlier, update?.firstHalfCoverage, queueFirstHalf);
+      console.log('Earlier sportsbook pre-match price check', String(id), result, earlier.contract.address);
     }
   }
   if (feedError) throw feedError;

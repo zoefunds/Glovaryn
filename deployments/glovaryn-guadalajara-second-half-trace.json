@@ -1,0 +1,40 @@
+{
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "market": "second-half-result",
+  "fixtureId": "19",
+  "fixture": "Guadalajara vs Monterrey",
+  "eventId": "401931987",
+  "kickoff": "1796609220",
+  "sportsbook": "0xc4b9c81f28cca0178fae80faaea86462b805da58",
+  "sportsbookDeployment": "0xd7fb145224a36a33963fd7af296d7bcd9a04d9ea9c24fc9a810f98414886e943",
+  "registry": "0x1569be82c90551a4917ddf9ee313e8236a3f0512",
+  "token": "0x5b15a8b6c7bd8c3fb104332a61da2a5912290794",
+  "resolver": "0x6a4CF653070beC9d707C6f6f98f78B7e7b7aB04a",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "faucetClaim": "0xa17949da8b5937f94b2662f65e1e06fe0a28b6c24f078e754213b1c78a73c4d2",
+  "placements": [
+    {
+      "id": "1",
+      "selection": 1500,
+      "price": 2191006,
+      "transaction": "0x5e2c8ae0d9ec20a7cd6d5c898bcacd55cbd2effe3c64adc5f5f2b8de5084b7df"
+    },
+    {
+      "id": "2",
+      "selection": 1501,
+      "price": 2562709,
+      "transaction": "0xe9e5229d76047b8c81b59314d050cb97f47f4ca9aad210506405f8f2a8a96acf"
+    },
+    {
+      "id": "3",
+      "selection": 1502,
+      "price": 4265157,
+      "transaction": "0xa8ed2ca895d1cc191b37c9e8dd4afc719c61431ea415e8657b527714a128d18b"
+    }
+  ],
+  "pricePublication": "0xb7a04059874a3b16d3e965621185af87fbd6190d5dabd8c80e7f06516de4dbcc",
+  "stakeApproval": "0xaaa2aa66beda7f101ba1c98ad8877863d5c1cbfc46b6800f50a916e7af957bff",
+  "reserveFunding": "0xcc78819451112c43789289f525a6444aeb208d6be44a53e1f6ce4165a81fb0c9",
+  "freeReserveAtFunding": "30000000"
+}

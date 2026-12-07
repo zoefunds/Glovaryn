@@ -3,6 +3,7 @@ import { SportsHubAbi } from './abi';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import adjudication from '../deployments/football-studio.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
+import { normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
 import { readStudioScore } from './studio-client';
 
@@ -99,17 +100,21 @@ export const offerGroups = [
   { title: 'Team goals', legs: [601, 602, 611, 612, 701, 702, 711, 712] },
 ];
 export function legLabel(leg: number, fixture: Pick<Fixture, 'home' | 'away'>) {
-  const family = Math.floor(leg / 100);
+  const period = selectionPeriod(leg);
+  const family = Math.floor(normalizePeriodSelection(leg) / 100);
   const value = leg % 100;
-  if (family === 8) return [`${fixture.home} to lead at half time`, 'Draw at half time', `${fixture.away} to lead at half time`][value];
+  if (period === 1 && family === 1) return [`${fixture.home} to lead at half time`, 'Draw at half time', `${fixture.away} to lead at half time`][value];
+  if (period === 2 && family === 1) return [`${fixture.home} to win the second half`, 'Draw in the second half', `${fixture.away} to win the second half`][value];
   if (family === 1) return [`${fixture.home} to win`, 'Draw', `${fixture.away} to win`][value];
-  if (family === 3) return value === 0 ? 'Both teams to score' : 'At least one team to stay scoreless';
-  if (family === 4) return `Correct score · ${Math.floor(value / 10)}–${value % 10}`;
-  if (family === 5) return [`Draw or ${fixture.away}`, `${fixture.home} or ${fixture.away}`, `${fixture.home} or draw`][value];
+  const half = period === 1 ? 'first half' : period === 2 ? 'second half' : '';
+  const suffix = half ? ` · ${half}` : '';
+  if (family === 3) return (value === 0 ? 'Both teams to score' : 'At least one team to stay scoreless') + suffix;
+  if (family === 4) return `Correct score · ${Math.floor(value / 10)}–${value % 10}${suffix}`;
+  if (family === 5) return [`Draw or ${fixture.away}`, `${fixture.home} or ${fixture.away}`, `${fixture.home} or draw`][value] + suffix;
   const line = value % 10 - .5;
-  if (family === 9) return `${value < 10 ? 'Over' : 'Under'} ${line} first-half goals`;
   const team = family === 6 ? ` · ${fixture.home}` : family === 7 ? ` · ${fixture.away}` : '';
-  return `${value < 10 ? 'Over' : 'Under'} ${line} goals${team}`;
+  const prefix = half ? `${half.replace(' ', '-')} ` : '';
+  return `${value < 10 ? 'Over' : 'Under'} ${line} ${prefix}goals${team}`;
 }
 
 export async function readFootballDecision(fixture: Fixture) {
