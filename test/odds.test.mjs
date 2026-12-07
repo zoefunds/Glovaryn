@@ -5,16 +5,17 @@ import { NonceTooLowError } from 'viem';
 import earlierBook from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import vercel from '../vercel.json' with { type: 'json' };
 import { addPeriodMarkets, addModeledMarkets, decimalPrice, inferGoalModel, readListedOdds } from '../scripts/price-feed.mjs';
 import { isStagedPeriodCheckpoint, sendFixtureTransaction, summaryPriceUpdate } from '../scripts/fixture-pricing.mjs';
-import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, scheduleFirstHalf, settlementTopic, stagedPeriodPriceMessages } from '../scripts/settlement-queue.mjs';
+import { handOffPriceCheck, handOffSettlement, priceCheckpointMessages, recoverFirstHalf, recoverFootballSettlement, scheduleFirstHalf, settlementTopic, stagedPeriodPriceMessages } from '../scripts/settlement-queue.mjs';
 import { corroborateInPlayScore, modelInPlayPrices } from '../scripts/in-play-prices.mjs';
 import { earlierPriceOperators } from '../scripts/in-play-operator.mjs';
 import { inPlayObservations } from '../scripts/in-play-publisher.mjs';
 import { handOffInPlaySlot, inPlaySeedSlots, pricingTopic, validInPlaySlot } from '../scripts/price-queue.mjs';
 import { confirmedFootballResult, footballResultHint } from '../scripts/final-score-feed.mjs';
-import { hub, scoreCheckInterval, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
+import { footballHub, hub, scoreCheckInterval, settlementTarget, timeUntilVoidCanResolve } from '../scripts/automatic-settlement.mjs';
 import { halfTimeMethod, halfTimeView, verifiedHalfTimeScore } from '../scripts/football-half-time.mjs';
 import { discoverResolution, submitHostedResolution, verifiedScore } from '../scripts/settlement-core.mjs';
 import { readWorkerRelease, workerDestination } from '../scripts/worker-release.mjs';
@@ -197,6 +198,40 @@ test('first-half recovery only queues a registered fixture within its settlement
   fixture = { kickoff: start, result: 1 };
   assert.equal(await recoverFirstHalf(12n, client, destination), true);
   assert.deepEqual(messages[0][1], { id: '12', hub: hub.address, step: 0, firstHalf: true });
+});
+
+test('staged football settlement queues both proofs under its registry even when fixture IDs overlap', async () => {
+  const messages = [];
+  const destination = { send: async (...args) => { messages.push(args); } };
+  const kickoff = 1_796_587_200n;
+  let status = 0;
+  let selections = [100, 1501];
+  const client = {
+    getBlock: async () => ({ number: 321n, timestamp: kickoff + 7500n }),
+    readContract: async ({ address, functionName, blockNumber }) => {
+      assert.equal(blockNumber, 321n);
+      if (functionName === 'offersFor') {
+        assert.equal(address, footballBook.address);
+        return selections.map(selection => ({ selection }));
+      }
+      assert.equal(address, footballHub.address);
+      return functionName === 'fixtureCount' ? 1n : { kickoff, result: status };
+    },
+  };
+  assert.equal(await recoverFootballSettlement(2n, client, destination), undefined);
+  assert.deepEqual(await recoverFootballSettlement(1n, client, destination), { regulationQueued: true, firstHalfQueued: true });
+  assert.deepEqual(messages.map(([topic, job, options]) => [topic, job.hub, options.idempotencyKey]), [
+    [settlementTopic, footballHub.address, `fixture-${footballHub.address}-1-settlement`],
+    [settlementTopic, footballHub.address, `fixture-${footballHub.address}-1-half-time`],
+  ]);
+  assert.equal(settlementTarget(footballHub.address).halves.address, footballBook.halfTimeResults);
+  assert.notEqual(settlementTarget(hub.address).halves.address, footballBook.halfTimeResults);
+  await handOffSettlement({ ...messages[1][1], step: 12 }, destination);
+  assert.deepEqual(messages[2][1], messages[1][1]);
+  status = 1;
+  selections = [100];
+  assert.deepEqual(await recoverFootballSettlement(1n, client, destination), { regulationQueued: false, firstHalfQueued: false });
+  assert.equal(messages.length, 3);
 });
 
 test('price checkpoints queue at one hour and fifteen minutes and expire at the betting cutoff', () => {

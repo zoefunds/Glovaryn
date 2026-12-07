@@ -4,6 +4,7 @@ import current from '../deployments/sportsbook.json' with { type: 'json' };
 import live from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import period from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalves from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
 import { chain, publicClient, walletFor } from './litvm.mjs';
 
 const bookAbi = parseAbi([
@@ -18,7 +19,7 @@ const releaseContract = { address: deployed.address, abi: parseAbi([
 const pageSize = 8n;
 const pagesPerJob = 4;
 const releaseLimit = 8;
-export const reserveBooks = [current, live, period, bothHalves];
+export const reserveBooks = [current, live, period, bothHalves, footballBook];
 
 async function findPageLosses(client, address, end) {
   const count = end < pageSize ? end : pageSize;

@@ -1,7 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
-import halfTimeResultsDeployment from '../deployments/half-time-results.json' with { type: 'json' };
 import halfTimeResolverDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
 import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
 import multiBookClaimsDeployment from '../deployments/multi-book-win-claims.json' with { type: 'json' };
@@ -9,6 +8,7 @@ import winClaimsDeployment from '../deployments/win-claims.json' with { type: 'j
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { halfTimeResultsAbi, verifiedHalfTimeScore, verifyHalfTimeCertificate } from './football-half-time.mjs';
+import { settlementTarget } from './automatic-settlement.mjs';
 import { publicClient as litvm } from './litvm.mjs';
 import { fixtureArgs, verifiedScore } from './settlement-core.mjs';
 import { studio } from './studio.mjs';
@@ -43,7 +43,9 @@ const lossSettlement = { address: lossDeployment.address, abi: parseAbi(['functi
 const winClaims = { address: winClaimsDeployment.address, abi: parseAbi(['function claimWins(address sportsbook,uint256[] ids) returns (uint256 claimed)']) };
 const multiBookClaims = { address: multiBookClaimsDeployment.address,
   abi: parseAbi(['function claimAcrossBooks((address sportsbook,uint256[] ids)[] books) returns (uint256 claimed)']) };
-const halfTimeResults = { address: halfTimeResultsDeployment.address, abi: halfTimeResultsAbi };
+const halfTimeResultsDeployment = settlementTarget(trace.registry)?.halves;
+if (periodMarket) assert.ok(halfTimeResultsDeployment, 'Unrecognized period settlement registry');
+const halfTimeResults = { address: halfTimeResultsDeployment?.address, abi: halfTimeResultsAbi };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
 const transfer = parseAbiItem('event Transfer(address indexed from,address indexed to,uint256 value)');
 const token = { address: trace.token, abi: [transfer, ...parseAbi([

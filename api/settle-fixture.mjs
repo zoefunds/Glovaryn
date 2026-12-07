@@ -28,7 +28,7 @@ export default queue.handleNodeCallback(async (job, metadata) => {
       retentionSeconds: settlementWindow,
     });
   } catch (error) {
-    console.error('Settlement attempt failed', job.id, error.shortMessage ?? error.message);
+    console.error('Settlement attempt failed', job.hub, job.id, error.shortMessage ?? error.message);
     throw new Error('Fixture settlement will be retried.');
   }
 }, { retry: (_, metadata) => ({ afterSeconds: Math.min(900, 60 * 2 ** Math.min(4, metadata.deliveryCount - 1)) }) });

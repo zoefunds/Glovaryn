@@ -1,7 +1,8 @@
 import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
+import { footballHub } from '../scripts/automatic-settlement.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
-import { recoverFirstHalf, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
+import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
 import { fixtureGroups } from '../shared/football-competitions.mjs';
 
@@ -14,7 +15,7 @@ export default async function handler(request, response) {
     return response.status(401).end();
   }
   const group = request.query.group;
-  if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
+  if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices', 'stage-football-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
     if (group === 'stage-period-prices') {
@@ -25,16 +26,21 @@ export default async function handler(request, response) {
       return response.status(200).json({ stagedPricesQueued: await scheduleStagedPeriodPrices(fixture ? BigInt(fixture) : undefined) });
     }
     if (group === 'highlights') return response.status(200).json({ highlightsQueued: await recoverHighlights() });
-    if (group === 'first-half-settlement') {
+    if (group === 'first-half-settlement' || group === 'stage-football-settlement') {
       const { fixture } = request.query;
       if (typeof fixture !== 'string' || !/^[1-9]\d{0,19}$/.test(fixture)) return response.status(400).json({ error: 'Invalid fixture ID.' });
+      if (group === 'stage-football-settlement') {
+        const report = await recoverFootballSettlement(BigInt(fixture));
+        if (!report) return response.status(404).json({ error: 'Fixture is unavailable for football settlement.' });
+        return response.status(200).json({ fixture, registry: footballHub.address, ...report });
+      }
       if (!await recoverFirstHalf(BigInt(fixture))) return response.status(404).json({ error: 'Fixture is unavailable for first-half verification.' });
       return response.status(200).json({ fixture, firstHalfQueued: true });
     }
     if (group === 'settlement') {
       await scheduleReserveSweep();
-      const [report, highlightsQueued] = await Promise.all([scheduleRecentFixtures(), recoverHighlights()]);
-      return response.status(200).json({ ...report, highlightsQueued });
+      const [report, highlightsQueued, stagedFootballQueued] = await Promise.all([scheduleRecentFixtures(), recoverHighlights(), scheduleRecentFootballFixtures()]);
+      return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued });
     }
     const fixtures = [];
     const report = await importFixtures({ privateKey: process.env.REGISTRAR_KEY, group, onFixture: fixture => fixtures.push(fixture) });

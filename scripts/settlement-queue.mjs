@@ -1,6 +1,8 @@
 import { QueueClient } from '@vercel/queue';
 import { publicClient } from './litvm.mjs';
-import { adjudicationDelay, hub, settlementWindow } from './automatic-settlement.mjs';
+import { adjudicationDelay, footballHub, hub, settlementTarget, settlementWindow } from './automatic-settlement.mjs';
+import footballBook from '../deployments/football-sportsbook.json' with { type: 'json' };
+import priceAbi from '../shared/price-abi.json' with { type: 'json' };
 import { canSeedStagedPeriods, pricingContract, stagedPeriodCheckpoint } from './fixture-pricing.mjs';
 import { priceQueue, pricingTopic, scheduleInPlay } from './price-queue.mjs';
 import { activeInPlayAddress } from './in-play-operator.mjs';
@@ -17,21 +19,27 @@ export const settlementKey = (id, hub, firstHalf = false) => `fixture-${hub}-${i
 const reserveKey = ({ address, slot, through }) => `reserve-${address}-${slot}-${through ?? 'start'}`;
 
 export async function scheduleHighlights(id, registry, destination = queue) {
-  if (!highlightsArchiveEnabled() || registry.toLowerCase() !== hub.address.toLowerCase()) return;
-  await destination.send(highlightsTopic, { id }, { idempotencyKey: `highlights-${hub.address}-${id}`,
+  const target = settlementTarget(registry);
+  if (!highlightsArchiveEnabled() || !target) return;
+  const address = target.contract.address;
+  await destination.send(highlightsTopic, { id, hub: address }, { idempotencyKey: `highlights-${address}-${id}`,
     retentionSeconds: settlementWindow });
 }
 
 export async function recoverHighlights() {
-  const ids = await missingHighlights();
-  for (let i = 0; i < ids.length; i += 48) {
-    const results = await queue.sendBatch(highlightsTopic, ids.slice(i, i + 48).map(id => ({
-      payload: { id }, idempotencyKey: `highlights-recovery-${hub.address}-${id}-${Math.floor(Date.now() / 86400000)}`,
-      retentionSeconds: settlementWindow,
-    })));
-    if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected a highlight archive job.');
+  let queued = 0;
+  for (const contract of [hub, footballHub]) {
+    const ids = await missingHighlights(contract);
+    for (let i = 0; i < ids.length; i += 48) {
+      const results = await queue.sendBatch(highlightsTopic, ids.slice(i, i + 48).map(id => ({
+        payload: { id, hub: contract.address }, idempotencyKey: `highlights-recovery-${contract.address}-${id}-${Math.floor(Date.now() / 86400000)}`,
+        retentionSeconds: settlementWindow,
+      })));
+      if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected a highlight archive job.');
+    }
+    queued += ids.length;
   }
-  return ids.length;
+  return queued;
 }
 
 export async function scheduleReserveSweep(registry) {
@@ -61,30 +69,62 @@ export async function handOffPriceCheck(job, destination) {
 }
 
 export async function handOffSettlement(job, destination) {
-  if (job.hub?.toLowerCase() !== hub.address.toLowerCase()) return;
-  const registry = hub.address;
+  const target = settlementTarget(job.hub);
+  if (!target) return;
+  const registry = target.contract.address;
   await destination.send(settlementTopic, {
     id: job.id, hub: registry, step: 0, ...(job.hash ? { hash: job.hash, address: job.address } : {}),
     ...(job.observation ? { observation: job.observation } : {}), ...(job.firstHalf ? { firstHalf: true } : {}),
   }, { idempotencyKey: settlementKey(job.id, registry, job.firstHalf), retentionSeconds: settlementWindow });
 }
 
-export async function scheduleFirstHalf(id, kickoff, destination = queue) {
-  await destination.send(settlementTopic, { id, hub: hub.address, step: 0, firstHalf: true }, {
-    idempotencyKey: settlementKey(id, hub.address, true),
-    delaySeconds: Math.max(0, Number(kickoff) + adjudicationDelay - Math.floor(Date.now() / 1000)),
+function settlementMessage(id, kickoff, contract, firstHalf, now) {
+  return {
+    payload: { id: String(id), hub: contract.address, step: 0, ...(firstHalf ? { firstHalf: true } : {}) },
+    idempotencyKey: settlementKey(id, contract.address, firstHalf),
+    delaySeconds: Math.max(0, Number(kickoff) + adjudicationDelay - now),
     retentionSeconds: settlementWindow,
-  });
+  };
+}
+
+export async function scheduleFirstHalf(id, kickoff, destination = queue) {
+  const { payload, ...options } = settlementMessage(id, kickoff, hub, true, Math.floor(Date.now() / 1000));
+  await destination.send(settlementTopic, payload, options);
+}
+
+async function readFixtureWithinSettlementWindow(id, contract, client) {
+  const block = await client.getBlock();
+  const count = await client.readContract({ ...contract, functionName: 'fixtureCount', blockNumber: block.number });
+  if (id < 1n || id > count) return;
+  const fixture = await client.readContract({ ...contract, functionName: 'fixture', args: [id], blockNumber: block.number });
+  if (fixture.result === 2 || block.timestamp >= fixture.kickoff + BigInt(settlementWindow)) return;
+  return { ...fixture, id, blockNumber: block.number };
 }
 
 export async function recoverFirstHalf(id, client = publicClient, destination = queue) {
-  const block = await client.getBlock();
-  const count = await client.readContract({ ...hub, functionName: 'fixtureCount', blockNumber: block.number });
-  if (id < 1n || id > count) return false;
-  const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [id], blockNumber: block.number });
-  if (fixture.result === 2 || block.timestamp >= fixture.kickoff + BigInt(settlementWindow)) return false;
+  const fixture = await readFixtureWithinSettlementWindow(id, hub, client);
+  if (!fixture) return false;
   await scheduleFirstHalf(String(id), fixture.kickoff, destination);
   return true;
+}
+
+async function queueFootballFixture(fixture, client, destination) {
+  const { id, kickoff, result, blockNumber } = fixture;
+  const offers = await client.readContract({ address: footballBook.address, abi: priceAbi, functionName: 'offersFor', args: [id], blockNumber });
+  const firstHalfQueued = offers.some(({ selection }) => selection >= 800);
+  const regulationQueued = result === 0;
+  const now = Math.floor(Date.now() / 1000);
+  const messages = [];
+  if (regulationQueued) messages.push(settlementMessage(id, kickoff, footballHub, false, now));
+  if (firstHalfQueued) messages.push(settlementMessage(id, kickoff, footballHub, true, now));
+  await Promise.all(messages.map(({ payload, ...options }) => destination.send(settlementTopic, payload, options)));
+  return { regulationQueued, firstHalfQueued };
+}
+
+export async function recoverFootballSettlement(id, client = publicClient, destination = queue) {
+  const fixture = await readFixtureWithinSettlementWindow(id, footballHub, client);
+  if (!fixture) return;
+  return await queueFootballFixture(fixture, client, destination);
 }
 
 export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAddress) {
@@ -150,29 +190,36 @@ export function stagedPeriodPriceMessages(fixtures, now) {
 export async function scheduleFixtures(fixtures, contract = hub) {
   if (!fixtures.length) return 0;
   const now = Math.floor(Date.now() / 1000);
-  const results = await queue.sendBatch(settlementTopic, fixtures.map(({ id, kickoff }) => ({
-    payload: { id: String(id), step: 0, hub: contract.address },
-    idempotencyKey: settlementKey(id, contract.address),
-    delaySeconds: Math.max(0, Number(kickoff) + adjudicationDelay - now),
-    retentionSeconds: settlementWindow,
-  })));
+  const results = await queue.sendBatch(settlementTopic, fixtures.map(({ id, kickoff }) => settlementMessage(id, kickoff, contract, false, now)));
   if (results.some(result => result.status === 'failed')) throw new Error('Queue rejected one or more fixture jobs.');
   return fixtures.length;
 }
 
-async function recentFixtures(contract) {
-  const count = await publicClient.readContract({ ...contract, functionName: 'fixtureCount' });
-  const now = (await publicClient.getBlock()).timestamp;
+async function recentFixtures(contract, includeComplete = false) {
+  const block = await publicClient.getBlock();
+  const count = await publicClient.readContract({ ...contract, functionName: 'fixtureCount', blockNumber: block.number });
   const candidates = [];
   for (let offset = 0n; offset < count && offset < 144n; offset += 18n) {
     const size = Math.min(18, Number(count - offset));
     const rows = await Promise.all(Array.from({ length: size }, async (_, index) => {
       const id = count - offset - BigInt(index);
-      return { id, ...await publicClient.readContract({ ...contract, functionName: 'fixture', args: [id] }) };
+      return { id, blockNumber: block.number, ...await publicClient.readContract({ ...contract, functionName: 'fixture', args: [id], blockNumber: block.number }) };
     }));
-    candidates.push(...rows.filter(fixture => !fixture.result && now < fixture.kickoff + BigInt(settlementWindow)));
+    candidates.push(...rows.filter(fixture => (fixture.result === 0 || includeComplete && fixture.result === 1) &&
+      block.timestamp < fixture.kickoff + BigInt(settlementWindow)));
   }
   return candidates;
+}
+
+export async function scheduleRecentFootballFixtures() {
+  const fixtures = await recentFixtures(footballHub, true);
+  const report = { regulation: 0, firstHalf: 0 };
+  for (const fixture of fixtures) {
+    const queued = await queueFootballFixture(fixture, publicClient, queue);
+    if (queued.regulationQueued) ++report.regulation;
+    if (queued.firstHalfQueued) ++report.firstHalf;
+  }
+  return report;
 }
 
 export async function scheduleRecentFixtures() {

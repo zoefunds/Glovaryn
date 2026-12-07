@@ -22,9 +22,9 @@ export async function readHighlightsArchive(day, league, event) {
   return JSON.parse(gunzipSync(bytes, { maxOutputLength: 500_000 }).toString('utf8'));
 }
 
-export async function archiveFixtureHighlights(id) {
+export async function archiveFixtureHighlights(id, contract = registry) {
   if (!highlightsArchiveEnabled()) return;
-  const fixture = await publicClient.readContract({ ...registry, functionName: 'fixture', args: [id] });
+  const fixture = await publicClient.readContract({ ...contract, functionName: 'fixture', args: [id] });
   if (!fixture.result) return;
   const league = leagues[fixture.league].slug;
   const { header, keyEvents } = await fetchHighlights(league, String(fixture.eventId), 240);
@@ -52,17 +52,17 @@ export async function archiveFixtureHighlights(id) {
   return { id: String(id), path, count: keyEvents.length };
 }
 
-export async function missingHighlights() {
+export async function missingHighlights(contract = registry) {
   if (!highlightsArchiveEnabled()) return [];
   const head = await publicClient.getBlock();
   const cutoff = head.timestamp - 2n * 86400n;
-  const count = await publicClient.readContract({ ...registry, functionName: 'fixtureCount', blockNumber: head.number });
+  const count = await publicClient.readContract({ ...contract, functionName: 'fixtureCount', blockNumber: head.number });
   const completedFixtures = [];
   for (let offset = 0n; offset < count && offset < 320n; offset += 32n) {
     const ids = Array.from({ length: Math.min(32, Number(count - offset)) }, (_, index) => count - offset - BigInt(index));
     const fixtures = await publicClient.multicall({
       deployless: true, allowFailure: false, batchSize: 0, blockNumber: head.number,
-      contracts: ids.map(id => ({ ...registry, functionName: 'fixture', args: [id] })),
+      contracts: ids.map(id => ({ ...contract, functionName: 'fixture', args: [id] })),
     });
     fixtures.forEach((fixture, index) => {
       if (fixture.result && fixture.kickoff >= cutoff) completedFixtures.push({ id: ids[index], ...fixture });
