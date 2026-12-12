@@ -1,10 +1,12 @@
 import { deepEqual, equal } from 'node:assert/strict';
 import test from 'node:test';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
+import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
+import currentLossHelper from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
 import { releaseLosses, reserveBooks } from '../scripts/reserve-sweep.mjs';
 import { scanAutoCashout } from '../scripts/auto-cashout.mjs';
 
-const address = reserveBooks.at(-1).address;
+const address = bankerBook.address;
 const eventAbi = parseAbi(['event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)']);
 
 function reserve(total, losses) {
@@ -13,10 +15,11 @@ function reserve(total, losses) {
   const writes = [];
   const client = {
     getChainId: async () => 4441,
-    async readContract({ functionName, args }) {
+    async readContract({ address: target, functionName, args }) {
       if (functionName === 'reserved') return 1n;
       if (functionName === 'betCount') return total;
       equal(functionName, 'findLosses');
+      equal(target, currentLossHelper.address);
       const [book, first, count] = args;
       equal(book, address);
       pages.push([first, count]);
@@ -26,8 +29,9 @@ function reserve(total, losses) {
       }
       return mask;
     },
-    async simulateContract({ functionName, args }) {
+    async simulateContract({ address: target, functionName, args }) {
       equal(functionName, 'release');
+      equal(target, currentLossHelper.address);
       equal(args[0], address);
       return { request: args[1] };
     },

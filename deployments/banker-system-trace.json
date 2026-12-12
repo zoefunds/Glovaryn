@@ -1,0 +1,194 @@
+{
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "registry": "0x590083c42563a04e6bc2c1cb05ddaf19878b38de",
+  "sportsbook": "0xb67adce27475633fb2b5d52a9b2e0cd03dc538c4",
+  "sportsbookDeployment": "0xab49962cb087cd852a70a3d08f776d6f8dee95d109c6481ecae6c16664ad5832",
+  "token": "0xdb491ddd9e5cc37d54a03e07902e849fb489002e",
+  "resolver": "0x319AC4C8bF2ee4eCcc1A2A2E18F9BB24a7b7294E",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "priceSource": "0x5ccc7a98ca527f3825d9e920a0617709a03752c8",
+  "reserveFunding": "0x6b37733770ea2dad938ae15dc1d297c62c869d26bca688708285958d88921797",
+  "freeReserveAtFunding": "1000000000",
+  "fixtures": [
+    {
+      "id": "137",
+      "eventId": "401892124",
+      "kickoff": "1797064800",
+      "home": "Melbourne V",
+      "away": "Newcastle Jets",
+      "publication": "0x567dee40797f050610c69b225eb93141cbd096c7f19c8758baa395a2122a0a57"
+    },
+    {
+      "id": "140",
+      "eventId": "401885023",
+      "kickoff": "1797076800",
+      "home": "E Braunschweig",
+      "away": "Karlsruher",
+      "publication": "0xf7ea11b2ad0917d57ea798b5d2418eda923b6032df9b62e5130e2c3ea444d524"
+    },
+    {
+      "id": "190",
+      "eventId": "401888221",
+      "kickoff": "1797071400",
+      "home": "Erzurum",
+      "away": "Kasimpasa",
+      "publication": "0x6e7b60576fe9d8ec97ac0cd5120c026acac260bdbd1ffa1dd5deed6cba762047"
+    }
+  ],
+  "placements": [
+    {
+      "id": "1",
+      "transaction": "0xf1f56981ae107961573c75447a160e1be5c20e0ffd85a5cf8cebd698e4a3cd9e",
+      "stake": "1000001",
+      "potentialReturn": "3677944",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 100,
+          "price": 2050000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 203,
+          "price": 1588235
+        },
+        {
+          "fixtureId": "190",
+          "selection": 203,
+          "price": 2000000
+        }
+      ]
+    },
+    {
+      "id": "2",
+      "transaction": "0x613ac5a618c824f115166a52b1a6c86aa0a7f0f8f1e83e061ba1b17fed69885c",
+      "stake": "1000001",
+      "potentialReturn": "4119714",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 100,
+          "price": 2050000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 213,
+          "price": 2250000
+        },
+        {
+          "fixtureId": "190",
+          "selection": 213,
+          "price": 1769230
+        }
+      ]
+    },
+    {
+      "id": "3",
+      "transaction": "0x1cdd7542e32a78b7fa57e8ffe1f48a291d80b13842081cb89165c128a1a1666e",
+      "stake": "1000001",
+      "potentialReturn": "6997063",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 101,
+          "price": 3900000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 203,
+          "price": 1588235
+        },
+        {
+          "fixtureId": "190",
+          "selection": 203,
+          "price": 2000000
+        }
+      ]
+    },
+    {
+      "id": "4",
+      "transaction": "0x9722d137df0c720f1d58be9fc7e5c573ec4d54054f24c925d9b28dbe724835bb",
+      "stake": "1000001",
+      "potentialReturn": "7837504",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 101,
+          "price": 3900000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 213,
+          "price": 2250000
+        },
+        {
+          "fixtureId": "190",
+          "selection": 213,
+          "price": 1769230
+        }
+      ]
+    },
+    {
+      "id": "5",
+      "transaction": "0xa491c7306e3d6e95309e204e4844e2b3afcffdcdc42d10344cf4c9bc50951d01",
+      "stake": "1000001",
+      "potentialReturn": "5561769",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 102,
+          "price": 3100000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 203,
+          "price": 1588235
+        },
+        {
+          "fixtureId": "190",
+          "selection": 203,
+          "price": 2000000
+        }
+      ]
+    },
+    {
+      "id": "6",
+      "transaction": "0x7119a2ffe94528f3d4cd48c062c57e4fc237ea2d8a4d53dc199eb34f4728a7c5",
+      "stake": "1000001",
+      "potentialReturn": "6229812",
+      "size": 2,
+      "bankers": 1,
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 102,
+          "price": 3100000
+        },
+        {
+          "fixtureId": "140",
+          "selection": 213,
+          "price": 2250000
+        },
+        {
+          "fixtureId": "190",
+          "selection": 213,
+          "price": 1769230
+        }
+      ]
+    }
+  ],
+  "priceSourceBlock": "80446212",
+  "faucetClaim": "0x93c7ac960b12db5918271e6c9fcf1d03cfd73d11f88ea0e9e739572c494b41ff",
+  "stakeApproval": "0x00eae11fef54e4f529013acdebb8e4bf0283f82e6d94047a1e91ce2065f91303"
+}

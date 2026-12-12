@@ -36,5 +36,19 @@
       "price": 3386590,
       "transaction": "0x96ecd2bf049391f26157463851f067c9ec210d26d7002fac62407d3131cffa65"
     }
-  ]
+  ],
+  "completion": {
+    "studio": "0x7d36677145597423585f9c8addb6d28a519c80ccb5a3571a9fb4872340e33667",
+    "certification": "0x3194222177b547f8d1aef045e644f3cca9ee51dc443182689c7ba9525f2cad9b",
+    "halfTime": {
+      "studio": "0x20fbc9b8fc13a430fbc7591def2714e4c5b9c1825cdd3aa042ab12963e286027",
+      "certification": "0xd50456c1a9954d41745b3dd58cb3d5a1287189a7e455a8f9da21c307e98ba649"
+    },
+    "claim": "0x60e7c26ca81649c5325894283b14c3c9218127a4aa9a2b0d3e11f0263f9befef",
+    "ticketId": "1",
+    "claimMethod": "claimAcrossBooks",
+    "lossReleases": [
+      "0xb7f2abdcaefef4775d62f81af7a098ddfb520b219455114dcd6e2d3eaf6c18ae"
+    ]
+  }
 }

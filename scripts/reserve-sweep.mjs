@@ -8,6 +8,7 @@ import footballBook from '../deployments/football-sportsbook.json' with { type: 
 import stagedAutoBook from '../deployments/football-auto-cashout.json' with { type: 'json' };
 import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
 import refreshLoss from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
+import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
 import { configuredAutoCashout } from './auto-cashout.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
 
@@ -25,6 +26,7 @@ const pagesPerJob = 4;
 const releaseLimit = 8;
 const autoCashout = configuredAutoCashout();
 export const reserveBooks = [current, live, period, bothHalves, footballBook, stagedAutoBook, refreshBook];
+if (!isAddressEqual(bankerBook.address, refreshBook.address)) reserveBooks.push(bankerBook);
 if (autoCashout && !reserveBooks.some(book => isAddressEqual(book.address, autoCashout.address))) {
   reserveBooks.push({ address: autoCashout.address, registry: footballBook.registry });
 }
@@ -41,7 +43,8 @@ async function findPageLosses(client, releaseContract, address, end) {
 }
 
 export async function releaseLosses({ address, through }, client = publicClient, signer) {
-  const helper = isAddressEqual(address, refreshBook.address) ? refreshLoss : deployed;
+  const bookDeployment = reserveBooks.find(book => isAddressEqual(address, book.address));
+  const helper = bookDeployment && isAddressEqual(bookDeployment.registry, refreshBook.registry) ? refreshLoss : deployed;
   if (helper.chainId !== chain.id || await client.getChainId() !== chain.id) throw new Error('Wrong LitVM reserve network.');
   const releaseContract = { address: helper.address, abi: releaseAbi };
   const book = { address, abi: bookAbi };
