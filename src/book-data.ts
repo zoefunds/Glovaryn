@@ -11,12 +11,12 @@ import refreshClaims from '../deployments/refresh/win-claims.json';
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { MAX_FOOTBALL_SELECTION, normalizePeriodSelection, selectionPeriod } from './football-periods';
 import { rpcClient } from './network';
-import { refreshActive } from './deployment';
+import { frontendInPlayAddress, refreshActive } from './deployment';
 
 const address = import.meta.env.VITE_SPORTSBOOK || deployment.address;
 if (!isAddress(address)) throw new Error('Invalid sportsbook address.');
 export const sportsbook = { address: address as Address, abi: SportsbookAbi } as const;
-const liveAddress = import.meta.env.VITE_IN_PLAY_SPORTSBOOK;
+const liveAddress = frontendInPlayAddress;
 if (liveAddress && (!isAddress(liveAddress) || isAddressEqual(liveAddress, sportsbook.address))) {
   throw new Error('Invalid in-play sportsbook address.');
 }

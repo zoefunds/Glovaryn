@@ -67,7 +67,7 @@ Upcoming fixtures also get price checks one hour and 15 minutes before kickoff. 
 
 Open Odds history on a fixture to see full-time result prices from actual LitVM publications. Each row links to its transaction. The app loads history on demand and keeps log requests within LiteForge's 3,000-block limit.
 
-For the unified sportsbook, configure `IN_PLAY_SPORTSBOOK`, `IN_PLAY_PRICE_KEY` and `VITE_IN_PLAY_SPORTSBOOK` in production. The pre-match worker mirrors offers onto the unified contract. During a match the in-play worker posts short-lived odds when the match summary and scoreboard agree. When a quote expires or trading pauses, users can follow the match and wait for the next verified quote. The same slip accepts eligible pre-match and live picks. [Reserve funding and contract history](docs/testnet-settlement-trace.md#reserve-for-the-unified-sportsbook)
+Production uses the sportsbook address recorded in [the current deployment manifest](deployments/refresh/sportsbook.json). Set `IN_PLAY_SPORTSBOOK` to that address and configure `IN_PLAY_PRICE_KEY` for the workers. The pre-match worker mirrors offers onto the unified contract. During a match the in-play worker posts short-lived odds when the match summary and scoreboard agree. When a quote expires or trading pauses, users can follow the match and wait for the next verified quote. The same slip accepts eligible pre-match and live picks. [Reserve funding and contract history](docs/testnet-settlement-trace.md#reserve-for-the-unified-sportsbook)
 
 ### Tests and trust model
 

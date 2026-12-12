@@ -1,11 +1,17 @@
+import { refreshActive } from './deployment';
+
 const routeEvent = 'glovaryn:navigate';
+const retiredPortfolio = /^\/portfolio\/(?:live|earlier|original|prematch|both-halves|previous-football)\/?$/;
 
 export function restoreLegacyPath() {
   const { pathname, hash, search, origin } = window.location;
-  if (pathname !== '/' || !/^#\/(?![/\\])/.test(hash)) return;
-  const legacy = new URL(hash.slice(1), origin);
-  if (legacy.origin === origin) {
-    window.history.replaceState(window.history.state, '', `${legacy.pathname}${legacy.search || search}${legacy.hash}`);
+  const hashRoute = pathname === '/' && /^#\/(?![/\\])/.test(hash);
+  const url = hashRoute ? new URL(hash.slice(1), origin) : window.location;
+  if (url.origin !== origin) return;
+  const retired = refreshActive && retiredPortfolio.test(url.pathname);
+  if (hashRoute || retired) {
+    const path = retired ? '/portfolio' : url.pathname;
+    window.history.replaceState(window.history.state, '', `${path}${url.search || search}${url.hash}`);
   }
 }
 
