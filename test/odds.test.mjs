@@ -280,9 +280,15 @@ test('price checkpoints queue at one hour and fifteen minutes and expire at the 
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 350) }], now, true), []);
   assert.deepEqual(priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 180000) }], now, true), []);
   const mirror = '0x0000000000000000000000000000000000000001';
-  const mirrored = priceCheckpointMessages([{ ...fixture, kickoff: BigInt(now + 50000) }], now, true, mirror);
+  const distant = { ...fixture, kickoff: BigInt(now + 50000) };
+  const mirrored = priceCheckpointMessages([distant], now, false, mirror);
   assert.equal(mirrored.filter(message => message.delaySeconds === 0).length, 1);
-  assert.ok(mirrored.some(message => message.idempotencyKey.endsWith(`seed-${mirror}`)));
+  const seed = mirrored.find(message => message.idempotencyKey.endsWith(`seed-${mirror}`));
+  assert.ok(seed);
+  const repair = priceCheckpointMessages([distant], now, true, mirror).filter(message => message.delaySeconds === 0);
+  assert.equal(repair.length, 1);
+  assert.notEqual(repair[0].idempotencyKey, seed.idempotencyKey);
+  assert.equal(repair[0].payload.checkpoint, `recovery-${Math.floor(now / 86400)}`);
   assert.equal(priceCheckpointMessages([fixture], now, true, mirror).filter(message => message.delaySeconds === 0).length, 1);
   const simultaneous = Array.from({ length: 40 }, (_, index) => ({ ...fixture, id: BigInt(index + 1) }));
   const seedDelays = priceCheckpointMessages(simultaneous, now, true).filter(message => message.payload.checkpoint.startsWith('recovery-'))

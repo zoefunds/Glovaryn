@@ -165,7 +165,9 @@ export function priceCheckpointMessages(fixtures, now, recover = false, mirrorAd
       checkpoints.push({ slot: `recovery-${Math.floor(now / 86400)}`, delaySeconds: 0 });
     }
     if (mirrorAddress && checkpoints.every(checkpoint => checkpoint.delaySeconds > 300)) {
-      checkpoints.push({ slot: `seed-${mirrorAddress}`, delaySeconds: 0 });
+      // A failed import seed can still hold its queue key until kickoff. Give daily recovery its own key.
+      const slot = recover ? `recovery-${Math.floor(now / 86400)}` : `seed-${mirrorAddress}`;
+      checkpoints.push({ slot, delaySeconds: 0 });
     }
     return checkpoints.map(({ slot, delaySeconds }) => {
       const collisions = sameTime.get(delaySeconds) ?? 0;
