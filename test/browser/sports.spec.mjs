@@ -446,6 +446,53 @@ test('System and compatible same-match Multiple selections can be placed on-chai
   await expect(page.locator('.booking-pick')).toHaveCount(3);
 });
 
+test('a Banker System keeps the fixed selection in draft bookings and the on-chain ticket', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const bettor = (await wallet.getAddresses())[9];
+  try {
+    await connectTestWallet(page, bettor);
+    await page.goto('/faucet');
+    await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+    await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
+    await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+    for (const [id, name] of [[4, 'Eastgate'], [2, 'Westport'], [3, 'Milltown']]) {
+      await page.goto(`/sports/${id}`);
+      await page.getByRole('button', { name: `${name} to win 2.00` }).click();
+    }
+    const slip = page.getByRole('complementary', { name: 'Bet slip' });
+    await slip.getByRole('button', { name: 'System' }).click();
+    const banker = slip.getByRole('button', { name: /^Banker for Milltown to win/ });
+    await banker.click();
+    await expect(banker).toHaveAttribute('aria-pressed', 'true');
+    await expect(slip.getByLabel('System size').locator('option:checked')).toContainText('2 combinations');
+    await slip.getByRole('button', { name: 'Book bet' }).click();
+    const link = await slip.getByLabel('Booking link').inputValue();
+    expect(link).toMatch(/-3\.100B(?:-|$)/);
+    await page.goto(link);
+    await expect(page.locator('.booking-pick').filter({ hasText: 'Milltown to win' })).toContainText('Banker');
+    await page.getByRole('button', { name: 'Replace current slip' }).click();
+    await expect(banker).toHaveAttribute('aria-pressed', 'true');
+    await slip.locator('#book-stake').fill('10');
+    await expect(slip.getByText('40 zUSDC', { exact: true })).toBeVisible();
+    await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+    await slip.getByRole('button', { name: 'Place bet' }).click();
+    await expect(slip).toContainText('Your bet is booked.');
+
+    const [count, ids, tickets] = await client.readContract({ ...book, functionName: 'myBets', args: [bettor, 0n, 1n] });
+    expect(count).toBe(1n);
+    expect(tickets[0].stake).toBe(10_000_000n);
+    const [legs, size, , bankers] = await client.readContract({ ...book, functionName: 'ticketDetails', args: [ids[0]] });
+    expect(size).toBe(2);
+    expect(bankers).toBe(2);
+    expect(legs.map(leg => leg.fixtureId)).toEqual([2n, 3n, 4n]);
+    await page.goto('/portfolio');
+    await page.getByRole('button', { name: 'Expand System · 2 of 3' }).click();
+    await expect(page.locator('.history-leg').filter({ hasText: 'Milltown to win' })).toContainText('Banker');
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
 test('a bettor can partially cash out, edit the remaining ticket, and cash out the replacement', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[6];
   await connectTestWallet(page, bettor);

@@ -1,5 +1,5 @@
 import { existsSync, readFileSync, writeFileSync } from 'node:fs';
-import { encodeDeployData, isAddressEqual, isHash, keccak256 } from 'viem';
+import { encodeDeployData, getContractAddress, isAddressEqual, isHash, keccak256, parseAbi } from 'viem';
 import { artifact, chain, publicClient, walletFor } from './litvm.mjs';
 
 const cli = process.argv.slice(2);
@@ -61,7 +61,7 @@ if (!isAddressEqual(transaction.from, wallet.account.address) || transaction.to 
 }
 
 const contract = { address, abi };
-const [code, activeRegistry, activeToken, activePublisher, activeTreasury, state, reserve, brand] = await Promise.all([
+const [code, activeRegistry, activeToken, activePublisher, activeTreasury, state, reserve, brand, ticket] = await Promise.all([
   publicClient.getCode({ address }),
   publicClient.readContract({ ...contract, functionName: 'sports' }),
   publicClient.readContract({ ...contract, functionName: 'token' }),
@@ -70,11 +70,20 @@ const [code, activeRegistry, activeToken, activePublisher, activeTreasury, state
   publicClient.readContract({ ...contract, functionName: 'liveState', args: [1n] }),
   publicClient.readContract({ ...contract, functionName: 'freeReserve' }),
   publicClient.readContract({ ...contract, functionName: 'BRAND' }),
+  publicClient.readContract({ ...contract, functionName: 'ticketDetails', args: [0n] }),
 ]);
 if (code?.length !== deployedBytecode.object.length || !isAddressEqual(activeRegistry, registry) ||
     !isAddressEqual(activeToken, currency) || !isAddressEqual(activePublisher, publisher) ||
     !isAddressEqual(activeTreasury, treasury) || state[0] !== 0n || state[4] || reserve !== 0n || brand !== 'Glovaryn') {
   throw new Error('The staged sportsbook configuration did not match the expected deployment.');
+}
+const bankerSystems = ticket.length === 4 && ticket[3] === 0;
+const systemPayout = bankerSystems ? getContractAddress({ from: address, nonce: 1n }) : undefined;
+if (systemPayout) {
+  const systems = { address: systemPayout,
+    abi: parseAbi(['function calculate(uint32[] prices, uint8 size, uint16 bankers, uint128 stake) pure returns (uint256)']) };
+  const quote = await publicClient.readContract({ ...systems, functionName: 'calculate', args: [[2_000_000, 2_000_000, 2_000_000], 2, 2, 1_000_001n] });
+  if (quote !== 4_000_004n) throw new Error('The deployed System payout module returned an unexpected quote.');
 }
 if (periods) {
   const [halfTimeResults, periodPrices, supportedPeriods] = await Promise.all([
@@ -87,7 +96,8 @@ if (periods) {
   }
 }
 const record = { chainId: chain.id, brand, registry, currency, publisher, treasury, address, tx: hash, block: String(blockNumber),
-  ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address, periods: 2 } : {}) };
+  ...(periods ? { halfTimeResults: results.address, periodPrices: publication.address, periods: 2 } : {}),
+  ...(bankerSystems ? { bankerSystems, systemPayout } : {}) };
 if (autoCashout) {
   const rules = await publicClient.readContract({ ...contract, functionName: 'cashoutRules' });
   const { abi } = artifact('AutoCashoutRules');

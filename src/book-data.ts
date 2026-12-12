@@ -61,6 +61,9 @@ const previousFootballBook = !refreshActive && autoCashoutActive && footballBook
 const prematchHistoryBook = footballBookActive ? { address: deployment.address as Address, abi: SportsbookAbi } : sportsbook;
 export type BookKind = 'prematch' | 'live' | 'earlier' | 'original' | 'both-halves' | 'previous-football';
 export const activeBook: BookKind = inPlaySportsbook ? 'live' : 'prematch';
+export const bankerSystemsAvailable = refreshActive
+  ? 'bankerSystems' in refreshBook && refreshBook.bankerSystems === true
+  : import.meta.env.DEV && import.meta.env.VITE_BANKER_SYSTEMS === '1';
 export const bookKinds: BookKind[] = !refreshActive && inPlaySportsbook && !previousSportsbook && import.meta.env.VITE_PREMATCH_HISTORY === '1'
   ? ['prematch', 'live'] : [activeBook];
 if (previousSportsbook) bookKinds.push('both-halves');
@@ -163,10 +166,11 @@ export type Selection = {
   match: string;
   kickoff: number;
   live?: true;
+  banker?: true;
 };
 
 export type Leg = { fixtureId: bigint; selection: number; price: number };
-export type PickId = Pick<Selection, 'fixtureId' | 'selection' | 'live'>;
+export type PickId = Pick<Selection, 'fixtureId' | 'selection' | 'live' | 'banker'>;
 
 export function selectionKey(selection: PickId) {
   return `${selection.fixtureId}/${selection.selection}${selection.live ? 'L' : ''}`;
@@ -237,7 +241,7 @@ export function bookingCode(picks: readonly PickId[], mode: SlipMode, size?: num
   const prefix = mode === 'system' ? `Y${size}` : mode === 'multiple' ? 'M' : 'S';
   const namespace = picks.some(pick => pick.live) ? mixedBookingPrefix : bookingPrefix;
   if (!namespace) throw new Error('In-play betting is unavailable.');
-  return `${namespace}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}${pick.live ? 'L' : ''}`).join('-')}`;
+  return `${namespace}${prefix}-${picks.map(pick => `${pick.fixtureId}.${pick.selection}${pick.live ? 'L' : ''}${mode === 'system' && pick.banker ? 'B' : ''}`).join('-')}`;
 }
 
 export function parseBooking(code: string) {
@@ -245,7 +249,8 @@ export function parseBooking(code: string) {
   const namespace = bookingFormats.find(({ prefix }) => prefix && lowered.startsWith(prefix.toLowerCase()));
   if (!namespace?.prefix || code.length > BOOKING_LIMIT) return null;
   const body = code.slice(namespace.prefix.length);
-  const format = namespace.phase === 'mixed' ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3}L?)+$/i : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3})+$/i;
+  const format = namespace.phase === 'mixed' ? /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3}L?B?)+$/i
+    : /^(?:[MS]|Y\d{1,2})(?:-[1-9]\d{0,19}\.[1-9]\d{2,3}B?)+$/i;
   if (!format.test(body)) return null;
   const [prefix, ...selections] = body.split('-');
   if (selections.length > MAX_LEGS) return null;
@@ -254,14 +259,17 @@ export function parseBooking(code: string) {
   const size = mode === 'system' ? Number(prefix.slice(1)) : undefined;
   const picks: PickId[] = selections.map(item => {
     const [fixtureId, code] = item.split('.');
-    const hasLiveFlag = /L$/i.test(code);
-    return { fixtureId, selection: Number(hasLiveFlag ? code.slice(0, -1) : code), live: namespace.phase === 'live' || hasLiveFlag ? true : undefined };
+    const banker = /B$/i.test(code) ? true : undefined;
+    const live = namespace.phase === 'live' || /LB?$/i.test(code) ? true : undefined;
+    return { fixtureId, selection: Number(code.replace(/L?B?$/i, '')), live, banker };
   });
   const groups = [...groupByFixture(picks).values()];
+  const bankers = picks.filter(pick => pick.banker).length;
   if (picks.some(pick => BigInt(pick.fixtureId) > MAX_FIXTURE_ID || pick.selection > MAX_FOOTBALL_SELECTION || pick.live && selectionPeriod(pick.selection) !== 0) ||
       new Set(picks.map(selectionMarket)).size !== picks.length ||
       groups.some(group => group.some(pick => pick.live !== group[0].live)) ||
       (mode === 'multiple' && (picks.length < 2 || groups.some(group => group.length > MAX_GROUP_PICKS))) ||
+      (bankers > 0 && (size === undefined || bankers >= size)) ||
       (size !== undefined && (size < 2 || size >= picks.length || picks.length > MAX_SYSTEM_LEGS || groups.length !== picks.length))) return null;
   return { mode, picks, size };
 }
@@ -279,14 +287,23 @@ export function parseTicketBooking(code: string) {
   return { id, kind };
 }
 
-export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typeof parseTicketBooking>>) {
+const originalTicketDetails = parseAbi([
+  'function ticketDetails(uint256 id) view returns ((uint64 fixtureId, uint16 selection, uint32 price)[] legs, uint8 size, uint16[][] groups)',
+]);
+
+function ticketDetailsCall(id: bigint, kind: BookKind) {
   const book = bookFor(kind);
-  const [registry, [legs, size, groups]] = await Promise.all([
-    readBookRegistry(kind), rpcClient.readContract({ ...book, functionName: 'ticketDetails', args: [id] }),
+  const abi = bankerSystemsAvailable && kind === activeBook ? book.abi : originalTicketDetails;
+  return { address: book.address, abi, functionName: 'ticketDetails' as const, args: [id] as const };
+}
+
+export async function readTicketBooking({ id, kind }: NonNullable<ReturnType<typeof parseTicketBooking>>) {
+  const [registry, [legs, size, groups, bankers = 0]] = await Promise.all([
+    readBookRegistry(kind), rpcClient.readContract(ticketDetailsCall(id, kind)),
   ]);
   if (!legs.length) return;
   const picks: PickId[] = legs.flatMap((leg, index) => (groups[index].length ? groups[index] : [leg.selection])
-    .map(selection => ({ fixtureId: String(leg.fixtureId), selection })));
+    .map(selection => ({ fixtureId: String(leg.fixtureId), selection, banker: isBanker(bankers, index) ? true : undefined })));
   const mode: SlipMode = size ? 'system' : picks.length > 1 ? 'multiple' : 'singles';
   return { picks, mode, size: size || undefined, registry };
 }
@@ -348,11 +365,17 @@ export function combinationCount(length: number, size: number) {
   return count;
 }
 
-export function systemReturn(stake: bigint, legs: readonly Pick<Selection, 'price'>[], size: number) {
-  const count = BigInt(combinationCount(legs.length, size));
+export function isBanker(mask: number, index: number) {
+  return (mask & 1 << index) !== 0;
+}
+
+export function systemReturn(stake: bigint, legs: readonly Pick<Selection, 'price' | 'banker'>[], size: number) {
+  const bankers = legs.filter(leg => leg.banker);
+  const prices = legs.filter(leg => !leg.banker).map(leg => BigInt(leg.price));
+  const remaining = size - bankers.length;
+  const count = BigInt(combinationCount(prices.length, remaining));
   let remainder = stake % count;
   let payout = 0n;
-  const prices = legs.map(leg => BigInt(leg.price));
   function addCombinations(start: number, remaining: number, low: bigint, high: bigint) {
     if (!remaining) {
       payout += remainder > 0n ? high : low;
@@ -363,7 +386,7 @@ export function systemReturn(stake: bigint, legs: readonly Pick<Selection, 'pric
       addCombinations(i + 1, remaining - 1, low * prices[i] / ONE, high * prices[i] / ONE);
     }
   }
-  addCombinations(0, size, stake / count, stake / count + 1n);
+  addCombinations(0, remaining, exactReturn(stake / count, bankers), exactReturn(stake / count + 1n, bankers));
   return payout;
 }
 
@@ -580,18 +603,18 @@ export async function readMyTickets(account: Address, cursor: TicketCursor, view
       const detailReads = [];
       for (let offset = 0; offset < matches.length; offset += ticketDetailsReadSize) {
         const contracts = matches.slice(offset, offset + ticketDetailsReadSize)
-          .map(ticket => ({ ...contract, functionName: 'ticketDetails' as const, args: [ticket.id] as const }));
+          .map(ticket => ticketDetailsCall(ticket.id, kind));
         detailReads.push(rpcClient.multicall({ deployless: true, allowFailure: false, batchSize: 0, blockNumber, contracts }));
       }
       const details = (await Promise.all(detailReads)).flat();
       let detailIndex = 0;
       for (const ticket of candidates) {
         if (ticket) {
-          const [legs, size, groups] = details[detailIndex++];
+          const [legs, size, groups, bankers = 0] = details[detailIndex++];
           const groupKey = legs.length === 1 && (groups[0]?.length ?? 0) < 2 ? `fixture-${legs[0].fixtureId}` : `ticket-${ticket.id}`;
           if (!groupKeys.has(groupKey) && groupKeys.size === ticketGroupsPerPage) break scan;
           groupKeys.add(groupKey);
-          tickets.push({ ...ticket, legs, size, groups, groupKey });
+          tickets.push({ ...ticket, legs, size, groups, groupKey, bankers });
         }
         ++scanned;
       }

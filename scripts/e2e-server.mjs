@@ -82,7 +82,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
   const earlierBooks = port === '15177' || footballCutover;
   const server = spawn('node', ['node_modules/vite/bin/vite.js', '--host', '127.0.0.1', '--port', port, '--strictPort'], {
     stdio: 'inherit',
-    env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_MULTI_BOOK_WIN_CLAIMS: winClaims.address,
+    env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_MULTI_BOOK_WIN_CLAIMS: winClaims.address, VITE_BANKER_SYSTEMS: '1',
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
       VITE_AUTO_CASHOUT_SPORTSBOOK: liveAddress === autoBook.address ? liveAddress : '',
       VITE_EARLIER_SPORTSBOOK: earlierBooks ? earlierPeriodBook.address : migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',

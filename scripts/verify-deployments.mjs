@@ -3,7 +3,7 @@ import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { isSuccessful } from 'genlayer-js';
 import { TransactionHashVariant } from 'genlayer-js/types';
-import { encodeAbiParameters, encodeDeployData, getContractAddress, isAddress, isAddressEqual, keccak256 } from 'viem';
+import { encodeAbiParameters, encodeDeployData, getContractAddress, isAddress, isAddressEqual, keccak256, parseAbi, parseEther } from 'viem';
 import token from '../deployments/reserve-token.json' with { type: 'json' };
 import registry from '../deployments/sports.json' with { type: 'json' };
 import sportsbook from '../deployments/sportsbook.json' with { type: 'json' };
@@ -33,6 +33,8 @@ import refreshLoss from '../deployments/refresh/loss-settlement.json' with { typ
 import refreshWins from '../deployments/refresh/win-claims.json' with { type: 'json' };
 import refreshStudio from '../deployments/refresh/football-studio.json' with { type: 'json' };
 import refreshHalfStudio from '../deployments/refresh/half-time-studio.json' with { type: 'json' };
+import operatorGas from '../deployments/refresh/operator-gas.json' with { type: 'json' };
+import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { halfTimeResolverCode } from './football-half-time.mjs';
 import { artifact, chain, publicClient } from './litvm.mjs';
@@ -147,13 +149,13 @@ litvm.push(await verifyLitVM('AutoCashoutSportsbook', autoCashoutBook,
   }));
 const rulesAddress = autoCashoutBook.cashoutRules;
 assert.ok(isAddressEqual(rulesAddress, getContractAddress({ from: autoCashoutBook.address, nonce: 1n })));
-const rulesArtifact = JSON.parse(readFileSync(new URL('../out/AutoCashoutRules.sol/AutoCashoutRules.via-ir.json', import.meta.url)));
+const rulesAbi = parseAbi(['function sportsbook() view returns (address)']);
 const [rulesCode, rulesBook] = await Promise.all([
   publicClient.getCode({ address: rulesAddress }),
-  publicClient.readContract({ address: rulesAddress, abi: rulesArtifact.abi, functionName: 'sportsbook' }),
+  publicClient.readContract({ address: rulesAddress, abi: rulesAbi, functionName: 'sportsbook' }),
 ]);
 assert.ok(rulesCode && isAddressEqual(rulesBook, autoCashoutBook.address));
-verifyRuntime('AutoCashoutRules', rulesCode, rulesArtifact.deployedBytecode);
+assert.equal(keccak256(rulesCode), autoCashoutBook.cashoutRulesRuntimeHash, 'Historical Auto Cashout rules bytecode differs');
 litvm.push({ contract: 'AutoCashoutRules', address: rulesAddress, deployment: autoCashoutBook.tx, block: autoCashoutBook.block, runtimeHash: keccak256(rulesCode) });
 
 const freshChain = [refreshToken, refreshRegistry, refreshPricing, refreshModels, refreshHalves, refreshBook, refreshLoss, refreshWins];
@@ -182,14 +184,48 @@ fresh.push(await verifyLitVM('AutoCashoutSportsbook', refreshBook,
   }));
 const [freshRulesCode, freshRulesBook] = await Promise.all([
   publicClient.getCode({ address: refreshBook.cashoutRules }),
-  publicClient.readContract({ address: refreshBook.cashoutRules, abi: rulesArtifact.abi, functionName: 'sportsbook' }),
+  publicClient.readContract({ address: refreshBook.cashoutRules, abi: rulesAbi, functionName: 'sportsbook' }),
 ]);
 assert.ok(freshRulesCode && isAddressEqual(freshRulesBook, refreshBook.address));
 assert.ok(isAddressEqual(refreshBook.cashoutRules, getContractAddress({ from: refreshBook.address, nonce: 1n })));
-verifyRuntime('AutoCashoutRules', freshRulesCode, rulesArtifact.deployedBytecode);
+assert.equal(keccak256(freshRulesCode), refreshBook.cashoutRulesRuntimeHash, 'Historical Auto Cashout rules bytecode differs');
 fresh.push({ contract: 'AutoCashoutRules', address: refreshBook.cashoutRules, deployment: refreshBook.tx, block: refreshBook.block });
 fresh.push(await verifyLitVM('LossSettlement', refreshLoss, [], { MAX_BATCH: 16n }));
 fresh.push(await verifyLitVM('MultiBookWinClaims', refreshWins, [], {}));
+
+assert.equal(operatorGas.chainId, litvmChainId);
+const operators = operatorGas.operators.map(({ wallet, minimum, target }) =>
+  ({ wallet, minimum: parseEther(minimum), target: parseEther(target) }));
+fresh.push(await verifyLitVM('OperatorGasSponsor', operatorGas, [operatorGas.treasury, operators],
+  { treasury: refreshBook.treasury, COOLDOWN: 86400n }));
+assert.equal(fresh.at(-1).runtimeHash, operatorGas.runtimeHash);
+const [gasDeposit, gasReceipt] = await Promise.all([
+  publicClient.getTransaction({ hash: operatorGas.initialFunding.transaction }),
+  publicClient.getTransactionReceipt({ hash: operatorGas.initialFunding.transaction }),
+]);
+assert.ok(gasReceipt.status === 'success' && gasDeposit.to && isAddressEqual(gasDeposit.to, operatorGas.address));
+assert.equal(gasDeposit.value, parseEther(operatorGas.initialFunding.zkLTC));
+
+assert.ok(bankerBook.chainId === litvmChainId && bankerBook.bankerSystems &&
+  isAddressEqual(bankerBook.registry, refreshBook.registry) && isAddressEqual(bankerBook.currency, refreshBook.currency));
+const banker = await verifyLitVM('AutoCashoutSportsbook', bankerBook,
+  [bankerBook.registry, bankerBook.currency, bankerBook.publisher, bankerBook.treasury, bankerBook.halfTimeResults, bankerBook.periodPrices], {
+    sports: refreshBook.registry, token: refreshBook.currency, publisher: refreshBook.publisher, treasury: refreshBook.treasury,
+    halfTimeResults: refreshBook.halfTimeResults, periodPrices: refreshBook.periodPrices, cashoutRules: bankerBook.cashoutRules,
+    BRAND: 'Glovaryn', PERIODS: 2,
+  });
+const systemPayout = {
+  address: bankerBook.systemPayout,
+  abi: parseAbi(['function calculate(uint32[] prices, uint8 size, uint16 bankers, uint128 stake) pure returns (uint256)']),
+};
+assert.ok(isAddressEqual(systemPayout.address, getContractAddress({ from: bankerBook.address, nonce: 1n })));
+assert.ok(isAddressEqual(bankerBook.cashoutRules, getContractAddress({ from: bankerBook.address, nonce: 2n })));
+const [payout, bankerRulesBook] = await Promise.all([
+  publicClient.readContract({ ...systemPayout, functionName: 'calculate', args: [[2_000_000, 2_000_000, 0], 2, 2, 1_000_001n] }),
+  publicClient.readContract({ address: bankerBook.cashoutRules, abi: rulesAbi, functionName: 'sportsbook' }),
+]);
+assert.equal(payout, 2_000_004n);
+assert.ok(isAddressEqual(bankerRulesBook, bankerBook.address));
 
 const client = await studio();
 async function verifyStudio(record, source) {
@@ -214,4 +250,5 @@ const freshRegulation = await verifyStudio(refreshStudio, readFileSync(new URL('
 const freshHalfTime = await verifyStudio(refreshHalfStudio, halfTimeResolverCode());
 console.log(JSON.stringify({ litvmChainId, litvm, studio: regulation, halfTimeStudio: halfTime,
   refresh: { litvm: fresh, studio: freshRegulation, halfTimeStudio: freshHalfTime },
+  stagedBankerBook: { ...banker, systemPayout: systemPayout.address },
 }, null, 2));

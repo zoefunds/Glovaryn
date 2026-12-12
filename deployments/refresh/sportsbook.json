@@ -11,5 +11,11 @@
   "halfTimeResults": "0x4062795b861f926fe5eff4d7a191f519f2740b83",
   "periodPrices": "0x1bb6c5dfaf9573479bfbb80b29ad97a7c72c483d",
   "periods": 2,
-  "cashoutRules": "0xFB3298B3Ecc56273c393B23AfD50C204E10427E1"
+  "cashoutRules": "0xFB3298B3Ecc56273c393B23AfD50C204E10427E1",
+  "verifiedBuild": {
+    "sourceRevision": "5b619ca13fd1d1e50261473501929c83dae8f1aa",
+    "creationHash": "0xbf2cbbad9354e1c5f56f9b698fcbb0800625a78e5e519cbce0947c95757c8c40",
+    "runtimeHash": "0xcfd65625401578279de474db2f38af6e5d3279260dfbf87ff2ab2eea0e9b8ebc"
+  },
+  "cashoutRulesRuntimeHash": "0xcb6a919430eedd758fa25598df354c6b3099a98195832b146f3cd0844973ba7c"
 }

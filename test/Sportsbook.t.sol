@@ -262,7 +262,7 @@ contract SportsbookTest {
     function testSystemSplitsStakeReservesReturnAndPaysOnlySuccessfulCombinations() public {
         vm.prank(PLAYER);
         uint256 id = book.placeSystem(_multiple(), 2, 10e6);
-        (, uint8 size,) = book.ticketDetails(id);
+        (, uint8 size,,) = book.ticketDetails(id);
         require(size == 2 && book.reserved() == 40e6 && token.balanceOf(PLAYER) == 990e6);
         vm.warp(KICKOFF + 2 hours);
         _score(1, SportsHub.Result.Complete, 2, 0);
@@ -285,6 +285,61 @@ contract SportsbookTest {
         book.placeSystem(legs, 2, 10e6);
     }
 
+    function testBankerSystemSplitsOneStakeAndEnforcesTheBankerInEveryCombo() public {
+        vm.prank(PLAYER);
+        uint256 id = book.placeSystemWithBankers(_multiple(), 2, 2, 10_000_001);
+        (,,, uint16 bankers) = book.ticketDetails(id);
+        require(bankers == 2 && book.reserved() == 40_000_004);
+        require(token.balanceOf(PLAYER) == 989_999_999);
+        vm.warp(KICKOFF + 2 hours);
+        _score(1, SportsHub.Result.Complete, 2, 0);
+        _score(2, SportsHub.Result.Complete, 2, 0);
+        _score(3, SportsHub.Result.Complete, 0, 2);
+        (Sportsbook.Grade grade, uint256 amount) = book.currentGrade(id);
+        require(grade == Sportsbook.Grade.Won && amount == 20_000_004);
+        book.settle(id);
+        require(book.reserved() == 0 && token.balanceOf(PLAYER) == 1_010_000_003);
+    }
+
+    function testBankerLossSettlesImmediatelyAndRetainsTheStake() public {
+        vm.prank(PLAYER);
+        uint256 id = book.placeSystemWithBankers(_multiple(), 2, 2, 10e6);
+        vm.warp(KICKOFF + 2 hours);
+        _score(2, SportsHub.Result.Complete, 0, 2);
+        (Sportsbook.Grade grade, uint256 amount) = book.currentGrade(id);
+        require(grade == Sportsbook.Grade.Lost && amount == 0);
+        LossSettlement helper = new LossSettlement();
+        require(helper.findLosses(book, id, 1) == 1);
+        uint256[] memory ids = new uint256[](1);
+        ids[0] = id;
+        helper.release(book, ids);
+        require(book.freeReserve() == 1_010e6 && book.reserved() == 0 && token.balanceOf(PLAYER) == 990e6);
+    }
+
+    function testVoidedBankerSettlesAtOne() public {
+        vm.prank(PLAYER);
+        uint256 winning = book.placeSystemWithBankers(_multiple(), 2, 2, 10e6);
+        vm.warp(KICKOFF + 2 hours);
+        _score(2, SportsHub.Result.Void, 0, 0);
+        _score(1, SportsHub.Result.Void, 0, 0);
+        _score(3, SportsHub.Result.Complete, 2, 0);
+        (Sportsbook.Grade grade, uint256 amount) = book.currentGrade(winning);
+        require(grade == Sportsbook.Grade.Won && amount == 15e6);
+        book.settle(winning);
+        require(book.reserved() == 0 && token.balanceOf(PLAYER) == 1_005e6);
+    }
+
+    function testBankerSystemRejectsAnOutOfRangeMaskOrTooManyBankers() public {
+        Sportsbook.Leg[] memory legs = _multiple();
+        vm.expectRevert(Sportsbook.InvalidSlip.selector);
+        vm.prank(PLAYER);
+        book.placeSystemWithBankers(legs, 2, 8, 10e6);
+        vm.expectRevert(Sportsbook.InvalidSlip.selector);
+        vm.prank(PLAYER);
+        book.placeSystemWithBankers(legs, 2, 3, 10e6);
+        require(book.betCount() == 0 && book.reserved() == 0 && token.balanceOf(PLAYER) == 1_000e6);
+    }
+
     function testSameMatchQuoteRejectsContradictionsAndEnforcesTheAcceptedPrice() public {
         Sportsbook.Offer[] memory offers = _offers(2e6);
         vm.prank(REGISTRAR);
@@ -305,7 +360,7 @@ contract SportsbookTest {
         vm.prank(PLAYER);
         uint256 id = book.placeGroupedMultiple(groups, 10e6);
         require(token.balanceOf(PLAYER) == 990e6 && book.reserved() == uint256(quote) * 10);
-        (, , uint16[][] memory saved) = book.ticketDetails(id);
+        (, , uint16[][] memory saved,) = book.ticketDetails(id);
         require(saved.length == 1 && saved[0].length == 2 && saved[0][1] == 213);
         _prices(1, 3e6);
         vm.warp(KICKOFF + 2 hours);

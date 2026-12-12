@@ -8,6 +8,7 @@ import {ReentrancyGuard} from "@openzeppelin/contracts/utils/ReentrancyGuard.sol
 import {SportsHub} from "./SportsHub.sol";
 import {FootballRules} from "./FootballRules.sol";
 import {ScoreModel} from "./ScoreModel.sol";
+import {ISystemBook, SystemPayout} from "./SystemPayout.sol";
 
 contract Sportsbook is ReentrancyGuard {
     string public constant BRAND = "Glovaryn";
@@ -46,10 +47,10 @@ contract Sportsbook is ReentrancyGuard {
         uint256 payout;
     }
 
-    struct SystemReturn {
-        uint256 remainder;
-        uint256 payout;
-        uint256 available;
+    struct TicketRules {
+        uint8 size;
+        uint16 bankers;
+        bool grouped;
     }
 
     struct CashoutState {
@@ -76,6 +77,7 @@ contract Sportsbook is ReentrancyGuard {
     SportsHub public immutable sports;
     address public immutable publisher;
     address public immutable treasury;
+    SystemPayout private immutable systemPayout;
     uint256 public reserved;
     uint256 public betCount;
 
@@ -84,7 +86,7 @@ contract Sportsbook is ReentrancyGuard {
     mapping(uint256 => Bet) public bets;
     mapping(uint256 => Leg[]) private placedLegs;
     mapping(address => uint256[]) private walletBets;
-    mapping(uint256 => uint8) private systemSizes;
+    mapping(uint256 => TicketRules) private ticketRules;
     mapping(uint64 => Goals) private goalModels;
     mapping(uint256 => mapping(uint64 => uint16[])) private combinedSelections;
     mapping(uint256 => CashoutState) public cashouts;
@@ -120,6 +122,7 @@ contract Sportsbook is ReentrancyGuard {
         sports = registry;
         publisher = pricePublisher;
         treasury = reserveTreasury;
+        systemPayout = new SystemPayout();
     }
 
     function publishPrices(uint64 fixtureId, Offer[] calldata offers) external {
@@ -178,7 +181,7 @@ contract Sportsbook is ReentrancyGuard {
         if (selections.length == 1) return price[fixtureId][selections[0]];
         Goals memory goals = goalModels[fixtureId];
         if (selections.length < 2 || selections.length > MAX_GROUP_PICKS || goals.home == 0) return 0;
-        uint16[] memory markets = new uint16[](selections.length);
+        uint16[MAX_GROUP_PICKS] memory markets;
         for (uint256 i; i < selections.length; ++i) {
             if (price[fixtureId][selections[i]] == 0) return 0;
             uint16 market = _selectionMarket(selections[i]);
@@ -230,12 +233,20 @@ contract Sportsbook is ReentrancyGuard {
         for (uint256 i; i < prices.length; ++i) payout = _backedPayout(_multiply(payout, prices[i]), available);
     }
 
-    function placeSystem(Leg[] calldata legs, uint8 size, uint128 stake) external nonReentrant returns (uint256 id) {
-        if (size < 2 || size >= legs.length || legs.length > MAX_SYSTEM_LEGS) revert InvalidSlip();
+    function placeSystem(Leg[] calldata legs, uint8 size, uint128 stake) external returns (uint256 id) {
+        return _placeSystem(legs, size, 0, stake);
+    }
+
+    function placeSystemWithBankers(Leg[] calldata legs, uint8 size, uint16 bankers, uint128 stake) external returns (uint256 id) {
+        return _placeSystem(legs, size, bankers, stake);
+    }
+
+    function _placeSystem(Leg[] calldata legs, uint8 size, uint16 bankers, uint128 stake) private nonReentrant returns (uint256 id) {
+        if (legs.length > MAX_SYSTEM_LEGS) revert InvalidSlip();
         _validateStake(stake);
         uint32[] memory prices = _verifiedPrices(legs);
-        id = _placeCombined(legs, stake, _systemPayout(prices, size, stake, freeReserve() + stake));
-        systemSizes[id] = size;
+        id = _placeCombined(legs, stake, systemPayout.calculate(prices, size, bankers, stake));
+        ticketRules[id] = TicketRules(size, bankers, false);
     }
 
     function placeGroupedMultiple(MatchGroup[] calldata groups, uint128 stake) external nonReentrant returns (uint256 id) {
@@ -259,6 +270,7 @@ contract Sportsbook is ReentrancyGuard {
         if (pickCount < 2) revert InvalidSlip();
         _reserve(stake, payout);
         id = _record(stake, payout, pickCount);
+        if (pickCount > groups.length) ticketRules[id].grouped = true;
         for (uint256 i; i < groups.length; ++i) {
             MatchGroup calldata group = groups[i];
             placedLegs[id].push(Leg(group.fixtureId, group.selections[0], group.price));
@@ -314,9 +326,11 @@ contract Sportsbook is ReentrancyGuard {
         return placedLegs[id];
     }
 
-    function ticketDetails(uint256 id) external view returns (Leg[] memory legs, uint8 size, uint16[][] memory groups) {
+    function ticketDetails(uint256 id) external view returns (Leg[] memory legs, uint8 size, uint16[][] memory groups, uint16 bankers) {
         legs = placedLegs[id];
-        size = systemSizes[id];
+        TicketRules memory rules = ticketRules[id];
+        size = rules.size;
+        bankers = rules.bankers;
         groups = new uint16[][](legs.length);
         for (uint256 i; i < legs.length; ++i) groups[i] = combinedSelections[id][legs[i].fixtureId];
     }
@@ -359,9 +373,12 @@ contract Sportsbook is ReentrancyGuard {
         if (ticket.bettor == address(0)) revert UnknownBet();
         if (ticket.grade != Grade.Pending) return (ticket.grade, ticket.payout);
 
+        TicketRules memory system = ticketRules[id];
+        if (system.size != 0) {
+            (ISystemBook.Grade result, uint256 amount) = systemPayout.grade(id, system.size, system.bankers, ticket.stake);
+            return (Grade(uint8(result)), _backedPayout(amount, ticket.potentialReturn));
+        }
         Leg[] storage legs = placedLegs[id];
-        uint8 size = systemSizes[id];
-        if (size != 0) return _gradeSystem(legs, size, ticket.stake, ticket.potentialReturn);
         bool pending;
         bool won;
         payout = ticket.stake;
@@ -378,58 +395,6 @@ contract Sportsbook is ReentrancyGuard {
         return (won ? Grade.Won : Grade.Void, _remainingValue(id, payout));
     }
 
-    function _gradeSystem(Leg[] storage legs, uint8 size, uint128 stake, uint256 backing) private view returns (Grade, uint256) {
-        uint32[] memory prices = new uint32[](legs.length);
-        uint256 viable = legs.length;
-        bool pending;
-        bool won;
-        for (uint256 i; i < legs.length; ++i) {
-            Grade grade = gradeLeg(legs[i]);
-            if (grade == Grade.Lost) --viable;
-            else if (grade == Grade.Pending) pending = true;
-            else if (grade == Grade.Void) prices[i] = ONE;
-            else {
-                won = true;
-                prices[i] = legs[i].price;
-            }
-        }
-        if (viable < size) return (Grade.Lost, 0);
-        if (pending) return (Grade.Pending, 0);
-        return (won ? Grade.Won : Grade.Void, _systemPayout(prices, size, stake, backing));
-    }
-
-    function _systemPayout(uint32[] memory prices, uint8 size, uint256 stake, uint256 backing) private pure returns (uint256) {
-        uint256 count = 1;
-        for (uint256 i; i < size; ++i) count = count * (prices.length - i) / (i + 1);
-        uint256 share = stake / count;
-        SystemReturn memory result = SystemReturn(stake % count, 0, backing);
-        _sumCombinations(prices, 0, size, share, share + 1, result);
-        return result.payout;
-    }
-
-    // The first combinations in fixture order receive the remainder in micro-zUSDC.
-    function _sumCombinations(
-        uint32[] memory prices, uint256 start, uint256 remaining, uint256 low, uint256 high, SystemReturn memory result
-    ) private pure {
-        // At most 6,435 combinations of at most 15 multipliers of 100 fit in uint256 at the maximum stake.
-        unchecked {
-            if (remaining == 0) {
-                uint256 payout = low;
-                if (result.remainder != 0) {
-                    --result.remainder;
-                    payout = high;
-                }
-                result.payout = _backedPayout(result.payout + payout, result.available);
-                return;
-            }
-            uint256 end = prices.length - remaining;
-            for (uint256 i = start; i <= end; ++i) {
-                uint32 odds = prices[i];
-                _sumCombinations(prices, i + 1, remaining - 1, low * odds / ONE, high * odds / ONE, result);
-            }
-        }
-    }
-
     function settle(uint256 id) external nonReentrant {
         Bet storage ticket = bets[id];
         if (ticket.grade != Grade.Pending) revert AlreadySettled();
@@ -444,17 +409,21 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function _remainingValue(uint256 id, uint256 fullValue) internal view returns (uint256) {
-        return Math.mulDiv(fullValue, BPS - cashouts[id].retired, BPS);
+        unchecked {
+            return Math.mulDiv(fullValue, BPS - cashouts[id].retired, BPS);
+        }
     }
 
     function cashoutQuote(uint256 id, uint16 fraction) public view returns (uint256 amount, uint16 units) {
         Bet storage ticket = bets[id];
-        if (ticket.bettor == address(0) || ticket.grade != Grade.Pending || systemSizes[id] != 0 || fraction == 0 || fraction > BPS) return (0, 0);
+        if (ticket.grade != Grade.Pending || !_supportsCashout(id) || fraction > BPS) return (0, 0);
         Leg[] storage legs = placedLegs[id];
         CashoutState memory state = cashouts[id];
         if (fraction < BPS && state.partials >= (legs.length == 1 ? 10 : 5)) return (0, 0);
-        uint256 remaining = BPS - state.retired;
-        units = uint16(remaining * fraction / BPS);
+        // Retired units never exceed BPS, and the requested fraction is bounded above.
+        unchecked {
+            units = uint16(uint256(BPS - state.retired) * fraction / BPS);
+        }
         if (units == 0) return (0, 0);
 
         (uint256 potential, uint256 probability) = _cashoutValue(id, ticket.stake, legs);
@@ -469,20 +438,21 @@ contract Sportsbook is ReentrancyGuard {
         bool pending;
         for (uint256 i; i < legs.length; ++i) {
             Leg memory leg = legs[i];
-            uint16[] storage selections = combinedSelections[id][leg.fixtureId];
-            if (selections.length != 0) return (0, 0);
             SportsHub.Fixture memory fixture = sports.fixture(leg.fixtureId);
             if (fixture.result == SportsHub.Result.Void ||
                 (fixture.result == SportsHub.Result.Pending && block.timestamp >= uint256(fixture.kickoff) + 7 days)) continue;
             if (fixture.result == SportsHub.Result.Complete) {
-                Grade grade = _gradeCompleted(leg, selections, fixture);
+                Grade grade = _gradeCompleted(leg, combinedSelections[id][leg.fixtureId], fixture);
                 if (grade == Grade.Void) continue;
                 if (grade != Grade.Won) return (0, 0);
             } else {
                 uint32 currentPrice = price[leg.fixtureId][leg.selection];
                 if (!_marketOpen(leg.fixtureId, fixture) || currentPrice < MIN_PRICE) return (0, 0);
                 pending = true;
-                probability = probability * ONE / currentPrice;
+                // Each price is above ONE, so probability stays at or below PROBABILITY_SCALE.
+                unchecked {
+                    probability = probability * ONE / currentPrice;
+                }
             }
             potential = _multiply(potential, leg.price);
         }
@@ -525,19 +495,17 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function _supportsCashout(uint256 id) internal view returns (bool) {
-        if (systemSizes[id] != 0) return false;
-        Leg[] storage legs = placedLegs[id];
-        for (uint256 i; i < legs.length; ++i) {
-            if (combinedSelections[id][legs[i].fixtureId].length != 0) return false;
-        }
-        return true;
+        TicketRules memory rules = ticketRules[id];
+        return rules.size == 0 && !rules.grouped;
     }
 
     function _applyCashout(uint256 id, uint256 amount, uint16 units) internal {
         Bet storage ticket = bets[id];
         CashoutState storage state = cashouts[id];
         uint256 oldLiability = _remainingValue(id, ticket.potentialReturn);
-        state.retired += units;
+        unchecked {
+            state.retired += units;
+        }
         state.credited += amount;
         reserved -= oldLiability - _remainingValue(id, ticket.potentialReturn);
         _clearCashoutRule(id);
@@ -580,7 +548,7 @@ contract Sportsbook is ReentrancyGuard {
     }
 
     function _checkDistinctMarkets(Leg[] calldata legs) private pure {
-        uint256[] memory keys = new uint256[](legs.length);
+        uint256[MAX_SINGLES] memory keys;
         for (uint256 i; i < legs.length; ++i) {
             Leg calldata leg = legs[i];
             uint16 group = _selectionMarket(leg.selection);

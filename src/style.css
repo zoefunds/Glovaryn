@@ -384,6 +384,8 @@ select { padding: 0 8px; font-size: 13px; }
 .slip-pick > div:nth-child(2) { text-align: right; color: var(--accent); font: 12px var(--mono); }
 .slip-pick small { display: block; font-size: 11px; color: var(--mute); margin-top: 3px; }
 .slip-pick .slip-conflict { color: #ffc2aa; }
+.slip-banker { display: block; margin-top: 5px; padding: 3px 7px; color: var(--mute); background: transparent; border: 1px solid var(--line); border-radius: 5px; font-size: 11px; cursor: pointer; }
+.slip-banker[aria-pressed="true"] { color: var(--accent); border-color: var(--accent); }
 .slip-stake-table {
   display: grid; grid-template-columns: 1fr .55fr minmax(95px,1fr); align-items: center;
   gap: 7px; margin-top: 14px; font-size: 12px;

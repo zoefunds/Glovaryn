@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowUpRight, ChevronDown, Copy } from 'lucide-react';
 import { encodeFunctionData, isAddressEqual, type Address } from 'viem';
-import { bookFor, bookHistoryPath, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, readBookRegistry, readMyTickets, readWinningBooks, supportsInPlay, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
+import { bookFor, bookHistoryPath, bookKinds, bookLabel, canClaimTicket, decimalOdds, gradeNames, isBanker, readBookRegistry, readMyTickets, readWinningBooks, supportsInPlay, ticketBookingCode, ticketViews, TICKET_UNITS, winClaims, type BookKind, type TicketCursor, type TicketView } from './book-data';
 import { CashoutPanel } from './cashout';
 import { useQuery } from './hooks';
 import { readFixtureGroup, legLabel, matchPath, matchRoute, sportSourceLink, sportsHub, type Fixture } from './sports-data';
@@ -196,6 +196,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
               const selections = ticket.groups[index]?.length ? ticket.groups[index] : [leg.selection];
               return <div className="history-leg" key={String(leg.fixtureId)}><div>
                 <strong>{selections.map(selection => match ? legLabel(selection, match) : `Selection ${selection}`).join(' + ')}</strong>
+                {isBanker(ticket.bankers, index) && <small>Banker</small>}
                 {fixture ? <small>#{String(ticket.id)}</small> : match ? <a className="text-link" {...fixtureLink(match)}>{match.home} vs {match.away}</a> : null}
               </div><span className="history-price">{decimalOdds(leg.price)}</span></div>;
             })}</div>

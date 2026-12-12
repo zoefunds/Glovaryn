@@ -1808,6 +1808,57 @@ export const SportsbookAbi = [
   },
   {
     "type": "function",
+    "name": "placeSystemWithBankers",
+    "inputs": [
+      {
+        "name": "legs",
+        "type": "tuple[]",
+        "internalType": "struct Sportsbook.Leg[]",
+        "components": [
+          {
+            "name": "fixtureId",
+            "type": "uint64",
+            "internalType": "uint64"
+          },
+          {
+            "name": "selection",
+            "type": "uint16",
+            "internalType": "uint16"
+          },
+          {
+            "name": "price",
+            "type": "uint32",
+            "internalType": "uint32"
+          }
+        ]
+      },
+      {
+        "name": "size",
+        "type": "uint8",
+        "internalType": "uint8"
+      },
+      {
+        "name": "bankers",
+        "type": "uint16",
+        "internalType": "uint16"
+      },
+      {
+        "name": "stake",
+        "type": "uint128",
+        "internalType": "uint128"
+      }
+    ],
+    "outputs": [
+      {
+        "name": "id",
+        "type": "uint256",
+        "internalType": "uint256"
+      }
+    ],
+    "stateMutability": "nonpayable"
+  },
+  {
+    "type": "function",
     "name": "price",
     "inputs": [
       {
@@ -2001,6 +2052,11 @@ export const SportsbookAbi = [
         "name": "groups",
         "type": "uint16[][]",
         "internalType": "uint16[][]"
+      },
+      {
+        "name": "bankers",
+        "type": "uint16",
+        "internalType": "uint16"
       }
     ],
     "stateMutability": "view"

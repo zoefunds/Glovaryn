@@ -39,6 +39,8 @@ The public registry supports 40 competitions, including the UEFA and CAF Champio
 
 Tap a price to add a selection. Singles default to one total stake split over all tickets, with an optional per-selection stake. Multiples take up to 50 picks. A compatible group of up to eight picks from one fixture uses one jointly calculated price and can be combined with other fixtures. System tickets split one total stake over every combination of the selected size, using up to 15 distinct fixtures. Bets close five minutes before kickoff.
 
+A staged sportsbook supports Bankers in System bets. A Banker is included in every combination, and a loss on it loses the whole ticket. The installed contract and public slip enable Bankers together when the current deployment manifest declares support. [Staged Banker sportsbook](deployments/banker-sportsbook.json)
+
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet. The fixture registry address identifies each booking and saved slip so a fresh deployment starts with a clean slate.
 
 Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the wallet's tickets in the current sportsbook and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.
