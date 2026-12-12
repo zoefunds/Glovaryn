@@ -1,0 +1,38 @@
+{
+  "chainId": 4441,
+  "address": "0x6b806484e938e8bf5ed65d1841543931240834ef",
+  "tx": "0xbd886117f42aaa8505d6d8e5be6303af6a050cca3d9755b143cea0c55388bdc3",
+  "block": "80443675",
+  "treasury": "0xD1B9f0f6997089522d64f6a728A2c8F340009bfF",
+  "runtimeHash": "0xe192eb598d610900e9e8f54fa6c271cc6d50a305935fb4704822ca00b5d4602a",
+  "initialFunding": {
+    "transaction": "0x7e6dfca77bba63e80c5ccc8c0005e201525ab9c91671a488a9087ccf25a14086",
+    "zkLTC": "0.05"
+  },
+  "operators": [
+    {
+      "role": "odds",
+      "wallet": "0xC97184dD0561fCEB8e978D8100E523E62Db6387b",
+      "minimum": "0.02",
+      "target": "0.05"
+    },
+    {
+      "role": "certification",
+      "wallet": "0xa676326A66c8Ff131B89426fcC6F3416076f6e33",
+      "minimum": "0.01",
+      "target": "0.035"
+    },
+    {
+      "role": "fixture imports",
+      "wallet": "0xC64a4C5Ce139db7e757D1B2C2113f8b8a30e9c27",
+      "minimum": "0.012",
+      "target": "0.04"
+    },
+    {
+      "role": "reserve and cashout",
+      "wallet": "0x7861144C50a2BCDb975649182a0Ca746D19d61B6",
+      "minimum": "0.008",
+      "target": "0.025"
+    }
+  ]
+}

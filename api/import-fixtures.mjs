@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { importFixtures } from '../scripts/fixture-import.mjs';
 import { footballHub, hub, refreshHub, settlementTarget } from '../scripts/automatic-settlement.mjs';
 import { footballBookActive, refreshBookActive } from '../scripts/in-play-operator.mjs';
+import { maintainOperatorGas } from '../scripts/operator-gas.mjs';
 import { scheduleInPlay } from '../scripts/price-queue.mjs';
 import { recoverFirstHalf, recoverFootballSettlement, recoverHighlights, scheduleAutoCashout, scheduleFixturePrices, scheduleFixtures, scheduleRecentFixtures, scheduleRecentFootballFixtures, scheduleReserveSweep, scheduleStagedPeriodPrices } from '../scripts/settlement-queue.mjs';
 import { workerDestination } from '../scripts/worker-release.mjs';
@@ -20,9 +21,10 @@ export default async function handler(request, response) {
   if (target !== undefined && (!['football', 'refresh'].includes(target) || (!fixtureGroups.includes(group) && !recovery))) {
     return response.status(400).json({ error: 'Invalid fixture import target.' });
   }
-  if (!fixtureGroups.includes(group) && !['settlement', 'highlights', 'first-half-settlement', 'stage-period-prices', 'stage-football-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
+  if (!fixtureGroups.includes(group) && !['operator-gas', 'settlement', 'highlights', 'first-half-settlement', 'stage-period-prices', 'stage-football-settlement'].includes(group)) return response.status(400).json({ error: 'Invalid league group.' });
   try {
     if (await workerDestination()) return response.status(409).json({ error: 'Use the current Glovaryn deployment.' });
+    if (group === 'operator-gas') return response.status(200).json(await maintainOperatorGas());
     if (group === 'stage-period-prices') {
       const { fixture } = request.query;
       if (fixture !== undefined && (typeof fixture !== 'string' || !/^[1-9]\d{0,19}$/.test(fixture))) {
@@ -44,11 +46,15 @@ export default async function handler(request, response) {
       return response.status(200).json({ fixture, firstHalfQueued: true });
     }
     if (group === 'settlement') {
+      const operatorGas = await maintainOperatorGas().catch(error => {
+        console.error('Operator gas check failed', error.shortMessage ?? error.message);
+        return { status: 'unavailable' };
+      });
       await Promise.all([scheduleReserveSweep(), scheduleAutoCashout()]);
       const [report, highlightsQueued, stagedFootballQueued, refreshQueued] = await Promise.all([
         scheduleRecentFixtures(), recoverHighlights(), scheduleRecentFootballFixtures(), scheduleRecentFootballFixtures(refreshHub),
       ]);
-      return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued, refreshQueued });
+      return response.status(200).json({ ...report, highlightsQueued, stagedFootballQueued, refreshQueued, operatorGas });
     }
     const fixtures = [];
     const contract = target === 'refresh' || (!target && refreshBookActive()) ? refreshHub :
