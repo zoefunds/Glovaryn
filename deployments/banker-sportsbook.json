@@ -13,5 +13,10 @@
   "periods": 2,
   "bankerSystems": true,
   "systemPayout": "0xF555CBB144079F8b95905764e5Be901823aa3ae5",
-  "cashoutRules": "0xa1c8Eed4a428Bf4BDfB640B140E0353E9056929d"
+  "cashoutRules": "0xa1c8Eed4a428Bf4BDfB640B140E0353E9056929d",
+  "verifiedBuild": {
+    "sourceRevision": "ff883940e97438ee52d1ab5fb7253088116e9262",
+    "creationHash": "0x4ee6aed2efb54df5ba875a9cc8ebbba5007b98f22ee168e20f54e1ce6a9d5442",
+    "runtimeHash": "0x430942d34bb296042e1170e198d565271a0b67729af97fdcad3086b2eb93a641"
+  }
 }

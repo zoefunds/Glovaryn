@@ -157,7 +157,8 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
       const first = tickets[0];
       const fixture = key.startsWith('fixture-') ? data?.fixtures.get(first.legs[0].fixtureId) : undefined;
       const singleMatchGroup = first.legs.length === 1 && first.groups[0]?.length > 1;
-      const title = fixture ? `${fixture.home} vs ${fixture.away}` : first.size ? `System · ${first.size} of ${first.legs.length}`
+      const title = fixture ? `${fixture.home} vs ${fixture.away}` : first.flexi ? `Flexi · At least ${first.flexi} of ${first.legs.length}`
+        : first.size ? `System · ${first.size} of ${first.legs.length}`
         : singleMatchGroup ? 'Multiple · Same match' : `Multiple · ${first.legs.length} matches`;
       const collapsible = tickets.length > 1 || first.legs.length > 1 || singleMatchGroup;
       const expanded = !collapsible || expandedGroups.has(key);
@@ -218,7 +219,7 @@ function BookHistory({ session, account, book }: Props & { book: BookKind }) {
             </div>
             {cashoutId === ticket.id && !ticket.result && <CashoutPanel
               key={`${session.account}-${ticket.id}-${ticket.cashout.retired}`} id={ticket.id} legs={ticket.legs} stake={ticket.stake} potentialReturn={ticket.potentialReturn}
-              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={(book === 'prematch' || supportsInPlay(book)) && Boolean(data?.sameRegistry)} />}
+              retired={ticket.cashout.retired} partials={ticket.cashout.partials} session={session} book={book} canEdit={!ticket.flexi && (book === 'prematch' || supportsInPlay(book)) && Boolean(data?.sameRegistry)} />}
           </div>)}
         </div>
       </article>;

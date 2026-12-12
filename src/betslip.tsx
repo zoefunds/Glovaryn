@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from 're
 import { ArrowRight, Layers3, X } from 'lucide-react';
 import { encodeFunctionData, formatUnits, type Address } from 'viem';
 import { useQuery } from './hooks';
-import { activeBook, bankerSystemsAvailable, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, supportsInPlay, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
+import { activeBook, bankerSystemsAvailable, BOOKING_LIMIT, bookFor, bookHistoryPath, bookingCode, combinationCount, combinedOdds, decimalOdds, exactReturn, findScoreConflict, fixtureNamespace, flexiBookAbi, flexiReturn, flexiTicketsAvailable, groupByFixture, legFrom, MAX_FIXTURE_ID, MAX_GROUP_PICKS, MAX_LEGS, MAX_SINGLES, MAX_STAKE, MAX_SYSTEM_LEGS, MIN_STAKE, parseBooking, parseTicketBooking, readCashoutQuote, selectionKey, selectionMarket, supportsInPlay, systemReturn, ticketBookingCode, TICKET_UNITS, verifySlip, type BookKind, type Selection, type SlipMode } from './book-data';
 import { readSportsbookAllowance } from './data';
 import { MAX_FOOTBALL_SELECTION, selectionPeriod } from './football-periods';
 import { stakeAmount, token } from './network';
@@ -174,6 +174,7 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const contract = bookFor(kind);
   const [modeOverride, setMode] = useState(initialMode);
   const [systemChoice, setSystemChoice] = useState(initialSize);
+  const [flexiChoice, setFlexiChoice] = useState(initialSize);
   const [stakeInput, setStake] = useState(edit ? formatUnits(edit.stake, 6) : '');
   const [stakeStyle, setStakeStyle] = useState<'total' | 'each'>('total');
   const [retry, setRetry] = useState(0);
@@ -183,7 +184,10 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const duplicates = matchGroups.length !== picks.length;
   const canMultiple = picks.length >= 2;
   const canSystem = !duplicates && picks.length >= 3 && picks.length <= MAX_SYSTEM_LEGS;
-  const mode: SlipMode = (modeOverride === 'multiple' || edit) && canMultiple ? 'multiple' : modeOverride === 'system' && canSystem ? 'system' : 'singles';
+  const showFlexi = !edit && flexiTicketsAvailable && kind === activeBook;
+  const mode: SlipMode = (modeOverride === 'multiple' || edit) && canMultiple ? 'multiple' : modeOverride === 'system' && canSystem ? 'system' :
+    modeOverride === 'flexi' && showFlexi && canSystem ? 'flexi' : 'singles';
+  const flexiRequired = Math.min(Math.max(flexiChoice, 1), picks.length - 1);
   const canChooseBankers = mode === 'system' && bankerSystemsAvailable && kind === activeBook;
   const bankerCount = canChooseBankers ? picks.filter(pick => pick.banker).length : 0;
   const minSystemSize = Math.max(2, bankerCount + 1);
@@ -250,7 +254,8 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
   const singleReturns = picks.map((pick, index) => exactReturn(singleStakes[index], [pick]));
   const systemWin = useMemo(() => !systems ? 0n : systemReturn(stake,
     canChooseBankers ? ordered : ordered.map(({ price }) => ({ price })), systemSize), [canChooseBankers, systems, stake, ordered, systemSize]);
-  const expected = mode === 'system' ? systemWin : mode === 'multiple' ? exactReturn(stake, groups) : singleReturns.reduce((sum, amount) => sum + amount, 0n);
+  const expected = mode === 'flexi' ? flexiReturn(stake, ordered, flexiRequired) : mode === 'system' ? systemWin :
+    mode === 'multiple' ? exactReturn(stake, groups) : singleReturns.reduce((sum, amount) => sum + amount, 0n);
   const lowestSingle = singleReturns.reduce((lowest, amount) => amount < lowest ? amount : lowest, expected);
   const available = session.balance?.balance;
   const requiredFunds = committed > credit ? committed - credit : 0n;
@@ -294,7 +299,9 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       return;
     }
     const bankers = bankerCount ? ordered.reduce((mask, pick, index) => pick.banker ? mask | 1 << index : mask, 0) : 0;
-    const data = needsJointQuote
+    const data = mode === 'flexi'
+      ? encodeFunctionData({ abi: flexiBookAbi, functionName: 'placeFlexi', args: [legs, flexiRequired, stake, expected] })
+      : needsJointQuote
       ? encodeFunctionData({ abi: contract.abi, functionName: 'placeGroupedMultiple', args: [groups, stake] })
       : bankers
       ? encodeFunctionData({ abi: contract.abi, functionName: 'placeSystemWithBankers', args: [legs, systemSize, bankers, stake] })
@@ -303,12 +310,14 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
       : mode === 'multiple'
       ? encodeFunctionData({ abi: contract.abi, functionName: 'placeMultiple', args: [legs, stake] })
       : encodeFunctionData({ abi: contract.abi, functionName: 'placeSingles', args: [legs, stake, stakeStyle === 'total'] });
-    const ok = await session.send(`Place ${mode === 'system' ? 'System' : mode === 'multiple' ? 'Multiple' : 'Singles'}`, contract.address, data);
+    const label = { flexi: 'Flexi', system: 'System', multiple: 'Multiple', singles: 'Singles' }[mode];
+    const ok = await session.send(`Place ${label}`, contract.address, data);
     if (ok) {
       change([]);
       setStake('');
       setMode(undefined);
       setSystemChoice(2);
+      setFlexiChoice(2);
       setStakeStyle('total');
       setNotice('Your bet is booked. View its status in My bets.');
     }
@@ -331,6 +340,8 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
           <button aria-pressed={mode === 'singles'} className={mode === 'singles' ? 'selected' : ''} onClick={() => setMode('singles')}>Singles</button>
           <button aria-pressed={mode === 'multiple'} className={mode === 'multiple' ? 'selected' : ''} onClick={() => setMode('multiple')} disabled={!canMultiple} aria-describedby={!canMultiple ? 'multiple-availability' : undefined}>Multiple</button>
           <button aria-pressed={mode === 'system'} className={mode === 'system' ? 'selected' : ''} onClick={() => setMode('system')} disabled={!canSystem} title="System bets use picks from 3 to 15 different matches">System</button>
+          {showFlexi && <button aria-pressed={mode === 'flexi'} className={mode === 'flexi' ? 'selected' : ''}
+            onClick={() => setMode('flexi')} disabled={!canSystem} title="Flexi bets use picks from 3 to 15 different matches">Flexi</button>}
         </div>}
         {!edit && !canMultiple && <p className="slip-note" id="multiple-availability">Add a second selection to build a Multiple.</p>}
         {edit && duplicates && <ErrorBox>Choose one selection per fixture when editing a ticket.</ErrorBox>}
@@ -373,13 +384,18 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
             {size} of {picks.length} · {combinationCount(picks.length - bankerCount, size - bankerCount)} combinations
           </option>)}
         </select></label> : <ErrorBox>Leave at least two selections unmarked as Bankers.</ErrorBox>)}
+        {mode === 'flexi' && <label className="system-options">Correct picks needed <select value={flexiRequired} onChange={event => setFlexiChoice(Number(event.target.value))}>
+          {Array.from({ length: picks.length - 1 }, (_, index) => index + 1).map(required => <option key={required} value={required}>
+            At least {required} of {picks.length}
+          </option>)}
+        </select></label>}
         {mode === 'singles' && picks.length > 1 && <div className="filter-tabs slip-stake-options" role="group" aria-label="Apply the stake">
           <button className={stakeStyle === 'total' ? 'selected' : ''} aria-pressed={stakeStyle === 'total'} onClick={() => setStakeStyle('total')}>Total stake</button>
           <button className={stakeStyle === 'each' ? 'selected' : ''} aria-pressed={stakeStyle === 'each'} onClick={() => setStakeStyle('each')}>Per selection</button>
         </div>}
         <div className="slip-stake-table">
           <span>Type</span><span>Tickets</span><label htmlFor="book-stake">{mode === 'singles' && picks.length > 1 && stakeStyle === 'each' ? 'Stake per bet' : 'Total stake'}</label>
-          <strong>{mode === 'system' ? `${systemSize} of ${picks.length}` : mode === 'singles' ? 'Single' : 'Multiple'}</strong><strong>{mode === 'system' ? systems : mode === 'singles' ? picks.length : 1}</strong>
+          <strong>{mode === 'system' ? `${systemSize} of ${picks.length}` : mode === 'singles' ? 'Single' : mode === 'flexi' ? 'Flexi' : 'Multiple'}</strong><strong>{mode === 'system' ? systems : mode === 'singles' ? picks.length : 1}</strong>
           <input id="book-stake" className="amount-input" inputMode="decimal" placeholder="0.00" value={stakeInput} onChange={event => setStake(event.target.value)} />
         </div>
         <div className="quick-amounts">{[5, 10, 25, 50].map(amount => <button key={amount} onClick={() => setStake(String(amount))}>{amount}</button>)}</div>
@@ -395,11 +411,11 @@ function SlipPanel({ session, initialMode, initialSize = 2 }: { session: Session
         {available !== undefined && requiredFunds > available && <p>Insufficient zUSDC. <a href="/faucet">Get test funds</a></p>}
         {current && !solvent && <p>The available testnet reserve cannot cover this return. Reduce the stake or selections.</p>}
         {!session.ready ? <WalletGate session={session} /> : <button className="primary full" disabled={!valid} onClick={place}>{authorize ? 'Approve zUSDC' : edit ? 'Confirm edit' : 'Place bet'} <ArrowRight size={16} /></button>}
-        <p className="slip-note">{mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}{canChooseBankers && 'A Banker is included in every combination. '}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
+        <p className="slip-note">{mode === 'flexi' ? 'Reaching the threshold pays the full quoted return. Void picks can qualify the ticket for a recalculated return. ' : mode === 'system' ? 'Your total stake is split across all combinations. Successful combinations contribute to one payout. ' : mode === 'singles' && picks.length > 1 ? 'The range shows the smallest payout from one winning ticket up to all tickets winning. ' : ''}{canChooseBankers && 'A Banker is included in every combination. '}The LitVM reserve backs the full quoted return of every accepted ticket.</p>
         {current && <p className="slip-note">Available sportsbook reserve <strong><Amount value={current.reserve} /></strong></p>}
-        {!edit && <BookingTools key={`${mode}-${keys}-${systemSize}-${picks.map(pick => pick.banker ? '1' : '0').join('')}`}
+        {!edit && <BookingTools key={`${mode}-${keys}-${mode === 'flexi' ? flexiRequired : systemSize}-${picks.map(pick => pick.banker ? '1' : '0').join('')}`}
           code={!current || priceCheck.error || noJointQuote || unavailable || mode === 'system' && !validBankers ? undefined :
-            bookingCode(canChooseBankers ? picks : picks.map(pick => ({ ...pick, banker: undefined })), mode, systemSize)} close={() => setOpen(false)} />}
+            bookingCode(canChooseBankers ? picks : picks.map(pick => ({ ...pick, banker: undefined })), mode, mode === 'flexi' ? flexiRequired : systemSize)} close={() => setOpen(false)} />}
       </>}
     </div>
   </aside>;

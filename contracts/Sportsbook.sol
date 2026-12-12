@@ -278,7 +278,7 @@ contract Sportsbook is ReentrancyGuard {
         }
     }
 
-    function _verifiedPrices(Leg[] calldata legs) private view returns (uint32[] memory prices) {
+    function _verifiedPrices(Leg[] calldata legs) internal view returns (uint32[] memory prices) {
         prices = new uint32[](legs.length);
         uint64 previous;
         for (uint256 i; i < legs.length; ++i) {
@@ -291,7 +291,7 @@ contract Sportsbook is ReentrancyGuard {
         }
     }
 
-    function _placeCombined(Leg[] calldata legs, uint128 stake, uint256 payout) private returns (uint256 id) {
+    function _placeCombined(Leg[] calldata legs, uint128 stake, uint256 payout) internal returns (uint256 id) {
         _reserve(stake, payout);
         return _recordCombined(legs, stake, payout);
     }
@@ -368,7 +368,7 @@ contract Sportsbook is ReentrancyGuard {
         return FootballRules.winsSingle(leg.selection, fixture.homeGoals, fixture.awayGoals) ? Grade.Won : Grade.Lost;
     }
 
-    function currentGrade(uint256 id) public view returns (Grade grade, uint256 payout) {
+    function currentGrade(uint256 id) public view virtual returns (Grade grade, uint256 payout) {
         Bet storage ticket = bets[id];
         if (ticket.bettor == address(0)) revert UnknownBet();
         if (ticket.grade != Grade.Pending) return (ticket.grade, ticket.payout);
@@ -432,7 +432,7 @@ contract Sportsbook is ReentrancyGuard {
         if (amount < MIN_CASHOUT) return (0, 0);
     }
 
-    function _cashoutValue(uint256 id, uint256 stake, Leg[] storage legs) private view returns (uint256 potential, uint256 probability) {
+    function _cashoutValue(uint256 id, uint256 stake, Leg[] storage legs) internal view virtual returns (uint256 potential, uint256 probability) {
         potential = stake;
         probability = PROBABILITY_SCALE;
         bool pending;
@@ -467,6 +467,7 @@ contract Sportsbook is ReentrancyGuard {
     function editBet(uint256 original, Leg[] calldata legs, uint128 stake, uint16 expectedUnits, uint256 minimum, uint64 deadline) external nonReentrant returns (uint256 replacement) {
         if (legs.length == 0 || legs.length > MAX_LEGS) revert InvalidSlip();
         _validateStake(stake);
+        if (!_supportsEdit(original)) revert CashoutUnavailable();
         if (stake < _remainingValue(original, bets[original].stake)) revert StakeOutOfRange();
         uint256 credit = _retire(original, BPS, expectedUnits, minimum, deadline);
         uint256 payout = _verifiedReturn(legs, stake, freeReserve() - credit + stake);
@@ -497,6 +498,10 @@ contract Sportsbook is ReentrancyGuard {
     function _supportsCashout(uint256 id) internal view returns (bool) {
         TicketRules memory rules = ticketRules[id];
         return rules.size == 0 && !rules.grouped;
+    }
+
+    function _supportsEdit(uint256) internal view virtual returns (bool) {
+        return true;
     }
 
     function _applyCashout(uint256 id, uint256 amount, uint16 units) internal {
@@ -560,7 +565,7 @@ contract Sportsbook is ReentrancyGuard {
         }
     }
 
-    function _validateStake(uint128 stake) private pure {
+    function _validateStake(uint128 stake) internal pure {
         if (stake < MIN_STAKE || stake > MAX_STAKE) revert StakeOutOfRange();
     }
 

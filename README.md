@@ -41,6 +41,8 @@ Tap a price to add a selection. Singles default to one total stake split over al
 
 A staged sportsbook supports Bankers in System bets. A Banker is included in every combination, and a loss on it loses the whole ticket. The installed contract and public slip enable Bankers together when the current deployment manifest declares support. [Staged Banker sportsbook](deployments/banker-sportsbook.json)
 
+The staged Flexi sportsbook accepts one stake on 3 to 15 different matches. Choose how many selections must win to earn the fixed return. LitVM locks that return, applies void rules, and calculates eligible Cashout offers. The public bet slip gates Flexi on the active contract manifest. [Staged Flexi sportsbook](deployments/flexi-sportsbook.json) · [Testnet audit](docs/testnet-settlement-trace.md#staged-flexi-audit)
+
 Book bet copies a link that shares a draft's selections and ticket type. Opening the booking loads currently available odds from LitVM. The recipient supplies a stake and confirms placement in their wallet. The fixture registry address identifies each booking and saved slip so a fresh deployment starts with a clean slate.
 
 Placed tickets also have a **Copy booking code** action in My bets. A ticket code opens the selections recorded on LitVM with current odds and availability. **Claim all wins** scans the wallet's tickets in the current sportsbook and claims eligible wins in one wallet transaction. Voided tickets keep their own refund action.

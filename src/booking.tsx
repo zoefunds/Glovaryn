@@ -1,7 +1,7 @@
 import { useState } from 'react';
 import { ArrowRight, Layers3 } from 'lucide-react';
 import { encodeAbiParameters, isAddressEqual, keccak256, type Address } from 'viem';
-import { activeBook, bankerSystemsAvailable, decimalOdds, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, supportsInPlay, type BookKind, type PickId } from './book-data';
+import { activeBook, bankerSystemsAvailable, decimalOdds, flexiTicketsAvailable, parseBooking, parseTicketBooking, readSelectionPrices, readTicketBooking, selectionKey, supportsInPlay, type BookKind, type PickId } from './book-data';
 import { useSlip } from './betslip';
 import { useQuery } from './hooks';
 import { rpcClient } from './network';
@@ -80,7 +80,9 @@ export function BookingPage({ code, session }: { code: string; session: Session 
   const bookedBankers = draft?.picks.filter(pick => pick.banker).length ?? 0;
   const blockedBankers = bookedBankers > 0 && (!bankerSystemsAvailable || !size || picks.length <= size ||
     picks.filter(pick => pick.banker).length !== bookedBankers);
-  const mode = size && picks.length > size ? 'system' : draft?.mode === 'multiple' && picks.length >= 2 ? 'multiple' : 'singles';
+  const blockedFlexi = draft?.mode === 'flexi' && (!flexiTicketsAvailable || unavailable > 0);
+  const mode = draft?.mode === 'flexi' ? 'flexi' : size && picks.length > size ? 'system' :
+    draft?.mode === 'multiple' && picks.length >= 2 ? 'multiple' : 'singles';
 
   return <section className="utility">
     <div className="page-intro"><span className="section-label"><Layers3 size={17} /> Booking</span><h1>Booked slip</h1><p>Review current odds before adding these selections to your slip.</p></div>
@@ -90,14 +92,15 @@ export function BookingPage({ code, session }: { code: string; session: Session 
       : !booking.data ? <Loading count={1} />
       : picks.length === 0 ? <Empty title="These selections are closed"><a href="/">Browse open fixtures</a></Empty>
       : <div className="panel form-panel booking-panel">
-        <div className="booking-header"><h2>{mode === 'system' ? `System ${size} of ${picks.length}` : mode === 'multiple' ? 'Multiple' : 'Singles'}</h2>
+        <div className="booking-header"><h2>{mode === 'flexi' ? `Flexi · At least ${size} of ${draft.picks.length}` : mode === 'system' ? `System ${size} of ${picks.length}` : mode === 'multiple' ? 'Multiple' : 'Singles'}</h2>
           <span>{picks.length} {picks.length === 1 ? 'selection' : 'selections'}</span></div>
         <div className="booking-picks">{picks.map(pick => <div className="slip-pick booking-pick" key={selectionKey(pick)}>
           <div><strong>{pick.label}</strong><small>{pick.match}{pick.live ? ' · In-play' : ''}{pick.banker ? ' · Banker' : ''}</small></div><strong>{decimalOdds(pick.price)}</strong>
         </div>)}</div>
         {unavailable > 0 && <p>{unavailable} {unavailable === 1 ? 'selection is' : 'selections are'} closed or unavailable.</p>}
         {blockedBankers && <p>This System booking requires its Bankers and enough open selections for the saved System size.</p>}
-        <button type="button" className="primary full" disabled={session.busy || blockedBankers} onClick={() => {
+        {blockedFlexi && <p>A Flexi booking needs all its original selections to be open on a sportsbook that supports Flexi.</p>}
+        <button type="button" className="primary full" disabled={session.busy || blockedBankers || blockedFlexi} onClick={() => {
           slip.loadBooking(picks, mode, size);
           navigate('/');
         }}>{slip.picks.length ? 'Replace current slip' : 'Load into bet slip'} <ArrowRight size={16} /></button>

@@ -101,6 +101,12 @@ The staged sportsbook received a 1,000 zUSDC reserve deposit and accepted six 2-
 
 Run `node scripts/verify-banker-trace.mjs` to verify the reserve, published odds and accepted tickets. The audit is awaiting certified results and the associated settlement receipts.
 
+## Staged Flexi audit
+
+The isolated Flexi sportsbook received **100 zUSDC** from the test audit wallet and accepted two **1 zUSDC** tickets on the same three December 12 fixtures as the Banker audit. Each ticket needs two correct selections. One uses three Over 2.5 selections and locks **1.493910 zUSDC**. The other uses three Under 2.5 selections and locks **2.308120 zUSDC**. LitVM reserved **3.802030 zUSDC** and left **98.197970 zUSDC** free after placement. [Reserve funding](https://explorer.testnet.liteforge.zeeve.net/tx/0x49364a87895198ed786735faf89d057bf5c93fa23a2814a9dbf483de0377e568) · [Over ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0x895c03e0bc1c328f99b3ddf61eae566b3ca73e992130603439f660abae830950) · [Under ticket](https://explorer.testnet.liteforge.zeeve.net/tx/0xfaf958b7f9ef7ca06b3dd1c0bc26a5ce060fa4e0d2b6ae59950f71f915452bdb) · [Trace manifest](../deployments/flexi-trace.json)
+
+Run `forge build` and `node scripts/verify-flexi-trace.mjs` to replay the audit from public receipts. The certified results and associated settlement receipts are pending.
+
 ## Auto Cashout audit
 
 An isolated LiteForge deployment accepted a 10 zUSDC test ticket and an Auto Cashout threshold of 12 zUSDC. With a controlled starting quote of 9.7 zUSDC, the rule remained armed. A second controlled price publication brought the quote to 12.125 zUSDC. The hosted Vercel worker executed the rule on LiteForge and the contract transferred exactly 12.125 zUSDC to the bettor. The audit book then received normal fixture prices. [Rule transaction](https://explorer.testnet.liteforge.zeeve.net/tx/0x9d3f016261cceb07d1197e55f7a97932d0dd0169f0655c28d01513ec74c50cff) · [Hosted payout](https://explorer.testnet.liteforge.zeeve.net/tx/0x847ee44bc33ac1a820e0d377abc29fbb58d2c02deb8c9c2988d8f2805ad33495) · [Trace manifest](../deployments/glovaryn-auto-cashout-trace.json)

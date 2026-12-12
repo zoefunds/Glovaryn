@@ -2,6 +2,7 @@ import { deepEqual, equal } from 'node:assert/strict';
 import test from 'node:test';
 import { encodeAbiParameters, encodeEventTopics, parseAbi } from 'viem';
 import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
+import flexiBook from '../deployments/flexi-sportsbook.json' with { type: 'json' };
 import currentLossHelper from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
 import { releaseLosses, reserveBooks } from '../scripts/reserve-sweep.mjs';
 import { scanAutoCashout } from '../scripts/auto-cashout.mjs';
@@ -9,7 +10,7 @@ import { scanAutoCashout } from '../scripts/auto-cashout.mjs';
 const address = bankerBook.address;
 const eventAbi = parseAbi(['event BetSettled(uint256 indexed betId,uint8 grade,uint256 payout)']);
 
-function reserve(total, losses) {
+function reserve(total, losses, bookAddress = address) {
   const remaining = new Set(losses);
   const pages = [];
   const writes = [];
@@ -21,7 +22,7 @@ function reserve(total, losses) {
       equal(functionName, 'findLosses');
       equal(target, currentLossHelper.address);
       const [book, first, count] = args;
-      equal(book, address);
+      equal(book, bookAddress);
       pages.push([first, count]);
       let mask = 0;
       for (let offset = 0; offset < count; ++offset) {
@@ -32,11 +33,11 @@ function reserve(total, losses) {
     async simulateContract({ address: target, functionName, args }) {
       equal(functionName, 'release');
       equal(target, currentLossHelper.address);
-      equal(args[0], address);
+      equal(args[0], bookAddress);
       return { request: args[1] };
     },
     waitForTransactionReceipt: async () => ({ status: 'success', logs: writes.at(-1).map(betId => ({
-      address,
+      address: bookAddress,
       topics: encodeEventTopics({ abi: eventAbi, eventName: 'BetSettled', args: { betId } }),
       data: encodeAbiParameters([{ type: 'uint8' }, { type: 'uint256' }], [2, 0n]),
     })) }),
@@ -46,7 +47,7 @@ function reserve(total, losses) {
     for (const id of ids) remaining.delete(id);
     return '0x01';
   } };
-  return { sweep: through => releaseLosses({ address, through }, client, signer), pages, writes, remaining };
+  return { sweep: through => releaseLosses({ address: bookAddress, through }, client, signer), pages, writes, remaining };
 }
 
 test('one job scans four limited RPC pages and sends sparse losses together', async () => {
@@ -77,6 +78,13 @@ test('a full newest page leaves older RPC reads to the next job', async () => {
   equal(await sweep('10'), undefined);
   deepEqual(pages.slice(1), [[3n, 8n], [1n, 2n]]);
   equal(writes.length, 1);
+});
+
+test('the settlement worker discovers Flexi and releases its losing tickets through the current registry helper', async () => {
+  equal(reserveBooks.filter(book => book.address === flexiBook.address).length, 1);
+  const { sweep, writes } = reserve(2n, [1n], flexiBook.address);
+  equal(await sweep(), undefined);
+  deepEqual(writes, [[1n]]);
 });
 
 test('Auto Cashout keeps one armed-ticket index snapshot across bounded quote pages', async context => {

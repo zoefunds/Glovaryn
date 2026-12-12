@@ -8,4 +8,5 @@ additional_compiler_profiles = [{ name = "via-ir", via_ir = true }, { name = "vi
 compilation_restrictions = [
     { paths = "contracts/LiveSportsbook.sol", via_ir = true },
     { paths = "contracts/AutoCashoutSportsbook.sol", optimizer_runs = 1 },
+    { paths = "contracts/FlexiSportsbook.sol", optimizer_runs = 1 },
 ]

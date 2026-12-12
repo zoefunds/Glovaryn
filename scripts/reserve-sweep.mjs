@@ -9,6 +9,7 @@ import stagedAutoBook from '../deployments/football-auto-cashout.json' with { ty
 import refreshBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
 import refreshLoss from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
 import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
+import flexiBook from '../deployments/flexi-sportsbook.json' with { type: 'json' };
 import { configuredAutoCashout } from './auto-cashout.mjs';
 import { chain, publicClient, walletFor } from './litvm.mjs';
 
@@ -26,7 +27,9 @@ const pagesPerJob = 4;
 const releaseLimit = 8;
 const autoCashout = configuredAutoCashout();
 export const reserveBooks = [current, live, period, bothHalves, footballBook, stagedAutoBook, refreshBook];
-if (!isAddressEqual(bankerBook.address, refreshBook.address)) reserveBooks.push(bankerBook);
+for (const staged of [bankerBook, flexiBook]) {
+  if (!reserveBooks.some(book => isAddressEqual(book.address, staged.address))) reserveBooks.push(staged);
+}
 if (autoCashout && !reserveBooks.some(book => isAddressEqual(book.address, autoCashout.address))) {
   reserveBooks.push({ address: autoCashout.address, registry: footballBook.registry });
 }

@@ -35,6 +35,7 @@ import refreshStudio from '../deployments/refresh/football-studio.json' with { t
 import refreshHalfStudio from '../deployments/refresh/half-time-studio.json' with { type: 'json' };
 import operatorGas from '../deployments/refresh/operator-gas.json' with { type: 'json' };
 import bankerBook from '../deployments/banker-sportsbook.json' with { type: 'json' };
+import flexiBook from '../deployments/flexi-sportsbook.json' with { type: 'json' };
 import leagues from '../shared/leagues.json' with { type: 'json' };
 import { halfTimeResolverCode } from './football-half-time.mjs';
 import { artifact, chain, publicClient } from './litvm.mjs';
@@ -227,6 +228,19 @@ const [payout, bankerRulesBook] = await Promise.all([
 assert.equal(payout, 2_000_004n);
 assert.ok(isAddressEqual(bankerRulesBook, bankerBook.address));
 
+assert.equal(flexiBook.chainId, litvmChainId);
+assert.ok(flexiBook.flexiTickets && flexiBook.bankerSystems);
+const flexi = await verifyLitVM('FlexiSportsbook', flexiBook,
+  [flexiBook.registry, flexiBook.currency, flexiBook.publisher, flexiBook.treasury, flexiBook.halfTimeResults, flexiBook.periodPrices], {
+    sports: refreshBook.registry, token: refreshBook.currency, publisher: refreshBook.publisher, treasury: refreshBook.treasury,
+    halfTimeResults: refreshBook.halfTimeResults, periodPrices: refreshBook.periodPrices, flexiPayout: flexiBook.flexiPayout,
+    BRAND: 'Glovaryn', PERIODS: 2,
+  });
+assert.ok(isAddressEqual(flexiBook.systemPayout, getContractAddress({ from: flexiBook.address, nonce: 1n })));
+assert.ok(isAddressEqual(flexiBook.flexiPayout, getContractAddress({ from: flexiBook.address, nonce: 2n })));
+const flexiQuote = { address: flexiBook.flexiPayout, abi: artifact('FlexiPayout').abi };
+assert.equal(await publicClient.readContract({ ...flexiQuote, functionName: 'quote', args: [[2_000_000, 2_000_000, 2_000_000], 2, 10_000_000n] }), 20_000_000n);
+
 const client = await studio();
 async function verifyStudio(record, source) {
   assert.equal(record.chainId, 61997);
@@ -251,4 +265,5 @@ const freshHalfTime = await verifyStudio(refreshHalfStudio, halfTimeResolverCode
 console.log(JSON.stringify({ litvmChainId, litvm, studio: regulation, halfTimeStudio: halfTime,
   refresh: { litvm: fresh, studio: freshRegulation, halfTimeStudio: freshHalfTime },
   stagedBankerBook: { ...banker, systemPayout: systemPayout.address },
+  stagedFlexiBook: { ...flexi, flexiPayout: flexiQuote.address },
 }, null, 2));

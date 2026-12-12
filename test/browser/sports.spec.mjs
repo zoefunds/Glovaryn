@@ -493,6 +493,63 @@ test('a Banker System keeps the fixed selection in draft bookings and the on-cha
   }
 });
 
+test('Flexi shares its saved threshold and pays the fixed return when two of three picks win', async ({ page }) => {
+  const snapshot = await client.request({ method: 'evm_snapshot' });
+  const [owner, , signer, , , , , , , bettor] = await wallet.getAddresses();
+  const flexiBook = { address: getContractAddress({ from: owner, nonce: 16n }), abi: artifact('FlexiSportsbook').abi };
+  const site = 'http://127.0.0.1:15180';
+  const submissions = [];
+  try {
+    await connectTestWallet(page, bettor, hash => submissions.push(hash));
+    await page.goto(`${site}/faucet`);
+    await page.locator('main').getByRole('button', { name: 'Connect wallet' }).click();
+    await page.getByRole('button', { name: 'Claim 1,000 zUSDC' }).click();
+    await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+    for (const [id, name] of [[4, 'Eastgate'], [2, 'Westport'], [3, 'Milltown']]) {
+      await page.goto(`${site}/sports/${id}`);
+      await page.getByRole('button', { name: `${name} to win 2.00` }).click();
+    }
+    const slip = page.getByRole('complementary', { name: 'Bet slip' });
+    await slip.getByRole('button', { name: 'Flexi' }).click();
+    await slip.getByLabel('Correct picks needed').selectOption('1');
+    await slip.getByLabel('Correct picks needed').selectOption('2');
+    await slip.getByRole('button', { name: 'Book bet' }).click();
+    const link = await slip.getByLabel('Booking link').inputValue();
+    expect(link).toMatch(/F2-/);
+    await page.goto(link);
+    await expect(page.getByRole('heading', { name: 'Flexi · At least 2 of 3' })).toBeVisible();
+    await page.getByRole('button', { name: 'Replace current slip' }).click();
+    await expect(slip.getByLabel('Correct picks needed')).toHaveValue('2');
+    await slip.locator('#book-stake').fill('10');
+    await expect(slip.getByText('20 zUSDC', { exact: true })).toBeVisible();
+    await slip.getByRole('button', { name: 'Approve zUSDC' }).click();
+    await slip.getByRole('button', { name: 'Place bet' }).click();
+    await expect(slip).toContainText('Your bet is booked.');
+    const placement = await client.getTransaction({ hash: submissions.at(-1) });
+    expect(placement.to.toLowerCase()).toBe(flexiBook.address.toLowerCase());
+    expect(await client.readContract({ ...flexiBook, functionName: 'flexiRequired', args: [1n] })).toBe(2);
+
+    const fixture = await client.readContract({ ...hub, functionName: 'fixture', args: [3n] });
+    const latest = await client.getBlock();
+    await client.request({ method: 'evm_increaseTime', params: [Number(fixture.kickoff + 7200n - latest.timestamp)] });
+    await client.request({ method: 'evm_mine', params: [] });
+    for (const id of [2n, 3n]) {
+      const rules = await client.readContract({ ...hub, functionName: 'fixtureHash', args: [id] });
+      const hash = await wallet.writeContract({ ...hub, account: signer, functionName: 'certifyFixture',
+        args: [id, rules, 1, 2, 1, keccak256(stringToHex(`Flexi browser test ${id}`))] });
+      expect((await client.waitForTransactionReceipt({ hash })).status).toBe('success');
+    }
+    await page.goto(`${site}/portfolio`);
+    await page.getByRole('button', { name: 'Claim all wins' }).click();
+    await expect(page.locator('.toast')).toContainText('Confirmed on LitVM.');
+    await page.getByRole('button', { name: 'Expand Flexi · At least 2 of 3' }).click();
+    await expect(page.getByText('Paid', { exact: true })).toBeVisible();
+    expect(await client.readContract({ ...token, functionName: 'balanceOf', args: [bettor] })).toBe(1_010_000_000n);
+  } finally {
+    await client.request({ method: 'evm_revert', params: [snapshot] });
+  }
+});
+
 test('a bettor can partially cash out, edit the remaining ticket, and cash out the replacement', async ({ page }) => {
   const bettor = (await wallet.getAddresses())[6];
   await connectTestWallet(page, bettor);

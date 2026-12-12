@@ -1,0 +1,94 @@
+{
+  "liteForgeChainId": 4441,
+  "sportsbook": "0x3ef0ebbfeb9ea4bdd9d6e00873c164df043d37db",
+  "registry": "0x590083c42563a04e6bc2c1cb05ddaf19878b38de",
+  "token": "0xdb491ddd9e5cc37d54a03e07902e849fb489002e",
+  "bettor": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "reserveSource": "0x516f7d2F87239701B9Ea117E5314684274525325",
+  "freeReserveAtFunding": "100000000",
+  "fixtures": [
+    {
+      "id": "137",
+      "eventId": "401892124",
+      "kickoff": "1797064800",
+      "home": "Melbourne V",
+      "away": "Newcastle Jets",
+      "publication": "0xdd2bc425e915e24a7bfc9f2b5f3d7007d0572b895d01df9646575f44633a11eb",
+      "sourcePublication": "0x567dee40797f050610c69b225eb93141cbd096c7f19c8758baa395a2122a0a57"
+    },
+    {
+      "id": "140",
+      "eventId": "401885023",
+      "kickoff": "1797076800",
+      "home": "E Braunschweig",
+      "away": "Karlsruher",
+      "publication": "0x8feaa56031121f7f492699eaba1229a26167f66bc3a67c5be8b37bebea3a53b9",
+      "sourcePublication": "0xf7ea11b2ad0917d57ea798b5d2418eda923b6032df9b62e5130e2c3ea444d524"
+    },
+    {
+      "id": "190",
+      "eventId": "401888221",
+      "kickoff": "1797071400",
+      "home": "Erzurum",
+      "away": "Kasimpasa",
+      "publication": "0xa361cccde5ad96d3aa9fe2d09a8857092844d99839c9a195fa071f8d3214fdbb",
+      "sourcePublication": "0x6e7b60576fe9d8ec97ac0cd5120c026acac260bdbd1ffa1dd5deed6cba762047"
+    }
+  ],
+  "placements": [
+    {
+      "required": 2,
+      "stake": "1000000",
+      "expectedReturn": "1493910",
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 203,
+          "price": 1410161
+        },
+        {
+          "fixtureId": "140",
+          "selection": 203,
+          "price": 1588235
+        },
+        {
+          "fixtureId": "190",
+          "selection": 203,
+          "price": 2000000
+        }
+      ],
+      "transaction": "0x895c03e0bc1c328f99b3ddf61eae566b3ca73e992130603439f660abae830950",
+      "id": "1"
+    },
+    {
+      "required": 2,
+      "stake": "1000000",
+      "expectedReturn": "2308120",
+      "legs": [
+        {
+          "fixtureId": "137",
+          "selection": 213,
+          "price": 2786378
+        },
+        {
+          "fixtureId": "140",
+          "selection": 213,
+          "price": 2250000
+        },
+        {
+          "fixtureId": "190",
+          "selection": 213,
+          "price": 1769230
+        }
+      ],
+      "transaction": "0xfaf958b7f9ef7ca06b3dd1c0bc26a5ce060fa4e0d2b6ae59950f71f915452bdb",
+      "id": "2"
+    }
+  ],
+  "resolutions": [],
+  "settlements": [],
+  "approval": "0x847b5071fc3d90c060fc9b12ee11dac2fdc06f46bd5812820df417c5fdb3bd8a",
+  "reserveFunding": "0x49364a87895198ed786735faf89d057bf5c93fa23a2814a9dbf483de0377e568",
+  "freeReserveAfterPlacement": "98197970",
+  "reservedAfterPlacement": "3802030"
+}

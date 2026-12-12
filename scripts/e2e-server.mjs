@@ -8,7 +8,7 @@ const chain = defineChain({
   nativeCurrency: { name: 'Test zkLTC', symbol: 'zkLTC', decimals: 18 },
   rpcUrls: { default: { http: [rpc] } },
 });
-const evm = spawn('anvil', ['--chain-id', '4441', '--port', '18545', '--silent'], { stdio: 'inherit' });
+const evm = spawn('anvil', ['--chain-id', '4441', '--port', '18545', '--accounts', '11', '--silent'], { stdio: 'inherit' });
 const client = createPublicClient({ chain, transport: http(rpc, { retryCount: 0, timeout: 1000 }) });
 const deployer = createWalletClient({ chain, transport: http(rpc) });
 const servers = [];
@@ -23,7 +23,7 @@ for (let attempts = 0; ; ++attempts) {
     await new Promise(resolve => setTimeout(resolve, 200));
   }
 }
-const [owner, registrar, signer, , , legacyHolder, , , livePublisher] = await deployer.getAddresses();
+const [owner, registrar, signer, , , legacyHolder, , , livePublisher, , flexiReserve] = await deployer.getAddresses();
 async function deploy(contract, args) {
   const { abi, bytecode } = artifact(contract);
   const hash = await deployer.deployContract({ account: owner, abi, bytecode: bytecode.object, args });
@@ -47,6 +47,7 @@ const footballRegistry = await deploy('FootballRegistry', [signer, registrar]);
 const footballResults = await deploy('HalfTimeResults', [footballRegistry.address]);
 const footballBook = await deploy('PeriodSportsbook', [footballRegistry.address, token.address, livePublisher, owner, footballResults.address, periodPrices.address]);
 const autoBook = await deploy('AutoCashoutSportsbook', [footballRegistry.address, token.address, livePublisher, owner, footballResults.address, periodPrices.address]);
+const flexiBook = await deploy('FlexiSportsbook', [hub.address, token.address, livePublisher, owner, periodResults.address, periodPrices.address]);
 const kickoff = (await client.getBlock()).timestamp + 3600n;
 const offers = [
   { selection: 100, price: 2_000_000 },
@@ -70,13 +71,17 @@ for (const [target, functionName, args, account] of [
   [old, 'claim', [], legacyHolder],
   [token, 'approve', [book.address, 2_000_000_000_000_000n], owner],
   [book, 'depositReserve', [2_000_000_000_000_000n], owner],
+  [token, 'claim', [], flexiReserve],
+  [token, 'approve', [flexiBook.address, 1_000_000_000n], flexiReserve],
+  [flexiBook, 'depositReserve', [1_000_000_000n], flexiReserve],
+  ...[2n, 3n, 4n].map(id => [flexiBook, 'publishModeledPrices', [id, offers, { home: 1400, away: 1100 }], livePublisher]),
 ]) {
   const hash = await deployer.writeContract({ ...target, account, functionName, args });
   if ((await client.waitForTransactionReceipt({ hash })).status !== 'success') throw new Error(`Could not seed ${functionName}.`);
 }
 for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], ['15173', '', hub], ['15175', expandedBook.address, expandedHub],
   ['15176', periodBook.address, hub], ['15177', periodBook.address, hub], ['15178', footballBook.address, footballRegistry],
-  ['15179', autoBook.address, footballRegistry]]) {
+  ['15179', autoBook.address, footballRegistry], ['15180', flexiBook.address, hub]]) {
   const migrated = registry.address === expandedHub.address;
   const footballCutover = registry.address === footballRegistry.address;
   const earlierBooks = port === '15177' || footballCutover;
@@ -85,6 +90,7 @@ for (const [port, liveAddress, registry] of [['15174', liveBook.address, hub], [
     env: { ...process.env, VITE_LITVM_RPC: rpc, VITE_ZUSD: token.address, VITE_LEGACY_ZUSD: old.address, VITE_SPORTS_HUB: registry.address, VITE_MULTI_BOOK_WIN_CLAIMS: winClaims.address, VITE_BANKER_SYSTEMS: '1',
       VITE_SPORTSBOOK: migrated ? expandedBook.address : book.address, VITE_IN_PLAY_SPORTSBOOK: migrated ? '' : liveAddress,
       VITE_AUTO_CASHOUT_SPORTSBOOK: liveAddress === autoBook.address ? liveAddress : '',
+      VITE_FLEXI_TICKETS: liveAddress === flexiBook.address ? '1' : '',
       VITE_EARLIER_SPORTSBOOK: earlierBooks ? earlierPeriodBook.address : migrated ? book.address : liveAddress === periodBook.address ? liveBook.address : '',
       VITE_ORIGINAL_SPORTSBOOK: earlierBooks ? liveBook.address : '',
       VITE_PREVIOUS_BOTH_HALVES_SPORTSBOOK: footballCutover ? periodBook.address : '',
