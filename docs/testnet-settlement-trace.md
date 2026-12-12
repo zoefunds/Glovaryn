@@ -1,8 +1,23 @@
 # Public testnet settlement trace
 
-## Fresh reserve funding
+## Current production deployment
 
-Glovaryn starts with a fresh fixture registry, zUSDC token and sportsbook. The treasury supplied 2,000,000,000 test zUSDC in one deposit. At the funding block, the registry contained zero fixtures and the sportsbook contained zero tickets and zero locked payouts. [Funding transaction](https://explorer.testnet.liteforge.zeeve.net/tx/0x393eb426a5a30f4a0fe8a0159a4d7d110f522dbf6804c76992b95ba59764eb25) · [Funding manifest](../deployments/glovaryn-fresh-reserve.json)
+The current sportsbook opened with **2,000,000,000 zUSDC** in free reserve and zero tickets or locked payouts. The Dec 8 Barcelona vs Man City fixture provides a complete trace from the new contracts. The bettor entered **50 zUSDC total** for 13 Singles. Ticket #4 received a **3.846154 zUSDC** stake at fixed odds of **2.10** on Under 3.5 goals. GenLayer finalized **2–1**, and the bettor received **8.076923 zUSDC** for that ticket in a batch claim. The losing draw ticket paid zero and its stake stayed in the reserve. [Current genesis record](../deployments/refresh/genesis.json) · [Trace manifest](../deployments/refresh/barcelona-man-city-trace.json)
+
+| Step | Verified testnet transaction |
+| --- | --- |
+| Funded the reserve before the first ticket | [LitVM reserve funding](https://explorer.testnet.liteforge.zeeve.net/tx/0x52b6b5ebdc91ff14efe2dbc47c3cb8c239d24a2e5a52d4d2bdfd2b82720a16dc) |
+| Accepted and split the 50 zUSDC stake on chain | [LitVM placement](https://explorer.testnet.liteforge.zeeve.net/tx/0xd6e41329488b803b0885f4b1af964ea41e86b409089e2d858583c66d3f219b2a) |
+| Finalized the regulation score from match evidence | [GenLayer Studio Next verdict](https://explorer-studio-dev.genlayer.com/tx/0x074102281dbc2693a5f94f177d62089c69f510226ce9fc4516c99312a60f675a) |
+| Certified that same Studio hash after its appeal deadline | [LitVM certification](https://explorer.testnet.liteforge.zeeve.net/tx/0x8ba61466be7ab5f27eb717126fd174cf036071c0141c4cf7942659d8c0fc6093) |
+| Settled the losing draw ticket and released its reserved liability | [LitVM loss settlement](https://explorer.testnet.liteforge.zeeve.net/tx/0xdd87745ac93070b4fdecaa9128552a8f1028e7d80ad1014a67287ae738c45c8a) |
+| Settled the winning ticket and sent zUSDC to the bettor | [LitVM batch claim](https://explorer.testnet.liteforge.zeeve.net/tx/0x569bcfe3c66119a93c70f184cb9e245428b6740b290ebfa58aa5dc5fb1f91326) |
+
+Run `node scripts/verify-testnet-trace.mjs deployments/refresh/barcelona-man-city-trace.json` to verify the public receipts. The command checks the original reserve and faucet, the on-chain stake split and accepted odds, the successful finalized Studio decision, the shared transaction hash, the zero-payout loss and the winning transfer.
+
+## December 6 reserve funding
+
+The December 6 audit used a separate fixture registry, zUSDC token and sportsbook. The treasury supplied 2,000,000,000 test zUSDC in one deposit. At the funding block, the registry contained zero fixtures and the sportsbook contained zero tickets and zero locked payouts. [Funding transaction](https://explorer.testnet.liteforge.zeeve.net/tx/0x393eb426a5a30f4a0fe8a0159a4d7d110f522dbf6804c76992b95ba59764eb25) · [Funding manifest](../deployments/glovaryn-fresh-reserve.json)
 
 ## Deployed resolver
 

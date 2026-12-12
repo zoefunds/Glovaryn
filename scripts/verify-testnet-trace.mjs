@@ -1,10 +1,12 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { decodeFunctionData, formatUnits, isAddressEqual, parseAbi, parseAbiItem, parseEventLogs, zeroAddress } from 'viem';
-import halfTimeResolverDeployment from '../deployments/football-half-time-studio.json' with { type: 'json' };
-import lossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
-import multiBookClaimsDeployment from '../deployments/multi-book-win-claims.json' with { type: 'json' };
+import originalLossDeployment from '../deployments/loss-settlement.json' with { type: 'json' };
+import originalMultiBookClaims from '../deployments/multi-book-win-claims.json' with { type: 'json' };
 import winClaimsDeployment from '../deployments/win-claims.json' with { type: 'json' };
+import currentBook from '../deployments/refresh/sportsbook.json' with { type: 'json' };
+import currentLossDeployment from '../deployments/refresh/loss-settlement.json' with { type: 'json' };
+import currentMultiBookClaims from '../deployments/refresh/win-claims.json' with { type: 'json' };
 import registryAbi from '../shared/settlement-abi.json' with { type: 'json' };
 import { liteForgeMaxLogRange } from '../shared/rpc.mjs';
 import { halfTimeResultsAbi, verifiedHalfTimeScore, verifyHalfTimeCertificate } from './football-half-time.mjs';
@@ -15,9 +17,12 @@ import { studio } from './studio.mjs';
 
 if (!process.argv[2]) throw new Error('Usage: node scripts/verify-testnet-trace.mjs <manifest.json>');
 const trace = JSON.parse(await readFile(process.argv[2], 'utf8'));
-const marketBase = new Map([[undefined, 100], ['half-time-result', 800], ['second-half-result', 1500]]).get(trace.market);
+const marketBase = new Map([[undefined, 100], ['under-goals', 210], ['half-time-result', 800], ['second-half-result', 1500]]).get(trace.market);
 assert.ok(marketBase, 'Unsupported market in testnet trace');
-const periodMarket = marketBase !== 100;
+const periodMarket = marketBase >= 800;
+const isCurrentBook = isAddressEqual(trace.sportsbook, currentBook.address);
+const lossDeployment = isCurrentBook ? currentLossDeployment : originalLossDeployment;
+const multiBookClaimsDeployment = isCurrentBook ? currentMultiBookClaims : originalMultiBookClaims;
 const book = {
   address: trace.sportsbook,
   abi: parseAbi([
@@ -43,7 +48,9 @@ const lossSettlement = { address: lossDeployment.address, abi: parseAbi(['functi
 const winClaims = { address: winClaimsDeployment.address, abi: parseAbi(['function claimWins(address sportsbook,uint256[] ids) returns (uint256 claimed)']) };
 const multiBookClaims = { address: multiBookClaimsDeployment.address,
   abi: parseAbi(['function claimAcrossBooks((address sportsbook,uint256[] ids)[] books) returns (uint256 claimed)']) };
-const halfTimeResultsDeployment = settlementTarget(trace.registry)?.halves;
+const target = settlementTarget(trace.registry);
+assert.ok(target && isAddressEqual(trace.resolver, target.regulation.resolver.address), 'Expected the registered regulation resolver');
+const halfTimeResultsDeployment = target.halves;
 if (periodMarket) assert.ok(halfTimeResultsDeployment, 'Unrecognized period settlement registry');
 const halfTimeResults = { address: halfTimeResultsDeployment?.address, abi: halfTimeResultsAbi };
 const certified = parseAbiItem('event FixtureCertified(uint256 indexed fixtureId,uint8 result,uint8 homeGoals,uint8 awayGoals,bytes32 indexed resolutionTx)');
@@ -58,8 +65,12 @@ const id = BigInt(trace.fixtureId);
 const amount = value => formatUnits(value, 6);
 const utc = value => new Date(Number(value) * 1000).toISOString();
 
+function eventLogs(receipt, contract, eventName) {
+  return parseEventLogs({ abi: contract.abi, eventName, logs: receipt.logs.filter(log => isAddressEqual(log.address, contract.address)) });
+}
+
 function getEvent(receipt, contract, eventName) {
-  const logs = parseEventLogs({ abi: contract.abi, eventName, logs: receipt.logs.filter(log => isAddressEqual(log.address, contract.address)) });
+  const logs = eventLogs(receipt, contract, eventName);
   assert.equal(logs.length, 1, `Expected one ${eventName} event in ${receipt.transactionHash}`);
   return logs[0].args;
 }
@@ -131,33 +142,39 @@ async function verifyPrematchPrices(fixture) {
 }
 
 async function verifyPlacement(placement, fixture, funded, market) {
-  const { tx, receipt, args: [legs, stake, split] } = await transaction(placement.transaction, book, 'placeSingles');
+  const { tx, receipt, args: [legs, enteredAmount, split] } = await transaction(placement.transaction, book, 'placeSingles');
   assert.ok(isAddressEqual(tx.from, trace.bettor));
-  assert.equal(split, false);
-  assert.equal(legs.length, 1);
-  assert.equal(legs[0].fixtureId, id);
-  assert.equal(legs[0].selection, placement.selection);
+  const placements = eventLogs(receipt, book, 'BetPlaced');
+  assert.equal(placements.length, legs.length);
+  const index = placements.findIndex(({ args }) => args.betId === BigInt(placement.id));
+  assert.ok(index >= 0, 'Expected a placement event for the recorded ticket');
+  const leg = legs[index];
+  assert.equal(leg.fixtureId, id);
+  assert.equal(leg.selection, placement.selection);
   if (periodMarket) {
     assert.ok(placement.selection >= marketBase && placement.selection <= marketBase + 2, 'Expected the selected period result');
-    assert.equal(legs[0].price, placement.price);
   }
+  if (placement.price !== undefined) assert.equal(leg.price, placement.price);
+  const count = BigInt(legs.length);
+  const stake = split ? enteredAmount / count + (BigInt(index) < enteredAmount % count ? 1n : 0n) : enteredAmount;
   const paid = getEvent(receipt, token, 'Transfer');
-  const placed = getEvent(receipt, book, 'BetPlaced');
+  const { args: placed } = placements[index];
   assert.ok(isAddressEqual(paid.from, trace.bettor) && isAddressEqual(paid.to, book.address));
   assert.ok(isAddressEqual(placed.bettor, trace.bettor));
-  assert.equal(placed.betId, BigInt(placement.id));
-  assert.equal(paid.value, stake);
+  assert.equal(placed.legs, 1n);
+  assert.equal(paid.value, split ? enteredAmount : enteredAmount * count);
   assert.equal(placed.stake, stake);
-  assert.equal(placed.potentialReturn, stake * BigInt(legs[0].price) / 1_000_000n);
+  assert.equal(placed.potentialReturn, stake * BigInt(leg.price) / 1_000_000n);
   assert.ok(receipt.blockNumber > BigInt(funded.block));
   const { timestamp } = await litvm.getBlock({ blockNumber: receipt.blockNumber });
   const cutoff = market?.expires ?? (fixture.kickoff - 300n);
   assert.ok(timestamp < cutoff, 'The ticket was placed before betting closed');
   if (market) {
     assert.ok(receipt.blockNumber > market.block && timestamp >= market.timestamp, 'The price was published before placement');
-    assert.equal(legs[0].price, market.offers.find(offer => offer.selection === placement.selection)?.price);
+    assert.equal(leg.price, market.offers.find(offer => offer.selection === placement.selection)?.price);
   }
   return { ...placement, block: String(receipt.blockNumber), placedAt: utc(timestamp),
+    ...(legs.length > 1 ? { batchTickets: legs.length, batchStake: amount(paid.value), splitTotal: split } : {}),
     stake: amount(stake), potentialReturn: amount(placed.potentialReturn) };
 }
 
@@ -195,6 +212,7 @@ async function verifyCompletion(fixture, placements) {
   assert.equal(fixtureId, id);
   assert.equal(certifiedRules, rules);
   assert.equal(studioHash, fixture.resolutionTx);
+  if (trace.completion.studio) assert.equal(studioHash, trace.completion.studio);
   assert.equal(result, refunds ? 2 : 1, 'The recorded claim type must match the certified result');
   assert.deepEqual([result, home, away], [fixture.result, fixture.homeGoals, fixture.awayGoals]);
   assert.deepEqual(getEvent(relay.receipt, { address: hub.address, abi: [certified] }, 'FixtureCertified'),
@@ -229,7 +247,11 @@ async function verifyCompletion(fixture, placements) {
   const [gradeHome, gradeAway] = secondHalf ?? period?.score ?? [home, away];
   const settlementBlock = period ? BigInt(period.certificationBlock) : relay.receipt.blockNumber;
   const winner = placements.find(placement => placement.id === ticketId);
-  assert.equal(winner?.selection, marketBase + (gradeHome > gradeAway ? 0 : gradeHome === gradeAway ? 1 : 2));
+  if (trace.market === 'under-goals') {
+    assert.ok(winner && winner.selection >= 211 && winner.selection <= 215 && gradeHome + gradeAway < winner.selection - 210);
+  } else {
+    assert.equal(winner?.selection, marketBase + (gradeHome > gradeAway ? 0 : gradeHome === gradeAway ? 1 : 2));
+  }
   return { ...claimProof, result: 'full time', score: [home, away],
     ...(period ? { halfTime: period } : {}), ...(secondHalf ? { secondHalf } : {}),
     ...await verifyClaim({ claim, claimMethod, ticketId }, placements, settlementBlock, 1),
@@ -238,6 +260,7 @@ async function verifyCompletion(fixture, placements) {
 }
 
 async function verifyHalfTime({ studio: studioHash, certification }, fixture, rules, signer, regulation, client) {
+  const halfTimeResolverDeployment = target.halfTime;
   assert.equal(halfTimeResolverDeployment.chainId, trace.studioChainId);
   const [receipt, decision] = await Promise.all([
     litvm.getTransactionReceipt({ hash: certification }),
@@ -293,22 +316,26 @@ async function verifyClaim({ claim, claimMethod = 'settle', ticketId }, placemen
   assert.ok(isAddressEqual(payout.tx.from, trace.bettor));
   if (claimMethod === 'claimAcrossBooks') {
     assert.equal(multiBookClaimsDeployment.chainId, trace.liteForgeChainId);
-    const [single, extra] = payout.args[0];
-    assert.ok(single && !extra && isAddressEqual(single.sportsbook, book.address));
-    assert.deepEqual(single.ids, [BigInt(ticketId)]);
+    assert.ok(payout.args[0].some(({ sportsbook, ids }) => isAddressEqual(sportsbook, book.address) && ids.includes(BigInt(ticketId))));
   } else if (claimMethod === 'claimWins') {
     assert.equal(winClaimsDeployment.chainId, trace.liteForgeChainId);
     assert.ok(isAddressEqual(payout.args[0], book.address));
-    assert.deepEqual(payout.args[1], [BigInt(ticketId)]);
+    assert.ok(payout.args[1].includes(BigInt(ticketId)));
   } else {
     assert.equal(payout.args[0], BigInt(ticketId));
   }
   assert.ok(payout.receipt.blockNumber > certificationBlock);
-  const paid = getEvent(payout.receipt, token, 'Transfer');
-  const settled = getEvent(payout.receipt, book, 'BetSettled');
+  const settlements = eventLogs(payout.receipt, book, 'BetSettled');
+  const index = settlements.findIndex(({ args }) => args.betId === BigInt(ticketId));
+  assert.ok(index >= 0, 'Expected the ticket to settle in the claim');
+  const { args: settled, logIndex } = settlements[index];
+  const previous = settlements[index - 1]?.logIndex ?? -1;
+  const transfers = eventLogs(payout.receipt, token, 'Transfer').filter(log => log.logIndex > previous && log.logIndex < logIndex &&
+    isAddressEqual(log.args.from, book.address) && isAddressEqual(log.args.to, trace.bettor));
+  assert.equal(transfers.length, 1, 'Expected one payout transfer for the ticket');
+  const { args: paid } = transfers[0];
   const ticket = placements.find(placement => placement.id === ticketId);
-  assert.ok(ticket && isAddressEqual(paid.from, book.address) && isAddressEqual(paid.to, trace.bettor));
-  assert.equal(settled.betId, BigInt(ticketId));
+  assert.ok(ticket);
   assert.equal(settled.grade, grade);
   assert.equal(paid.value, settled.payout);
   assert.equal(amount(paid.value), grade === 3 ? ticket.stake : ticket.potentialReturn);

@@ -1,0 +1,43 @@
+{
+  "fixture": "Barcelona vs Man City",
+  "market": "under-goals",
+  "liteForgeChainId": 4441,
+  "studioChainId": 61997,
+  "fixtureId": "36",
+  "eventId": "401915285",
+  "kickoff": "1796760000",
+  "sportsbook": "0x5ccc7a98ca527f3825d9e920a0617709a03752c8",
+  "sportsbookDeployment": "0x441ede3f2d075c4777e61832f21c6f5fcb0fef5aa8f4f1026b29715568bb93d4",
+  "registry": "0x590083c42563a04e6bc2c1cb05ddaf19878b38de",
+  "token": "0xdb491ddd9e5cc37d54a03e07902e849fb489002e",
+  "resolver": "0x319AC4C8bF2ee4eCcc1A2A2E18F9BB24a7b7294E",
+  "reserveFunding": "0x52b6b5ebdc91ff14efe2dbc47c3cb8c239d24a2e5a52d4d2bdfd2b82720a16dc",
+  "freeReserveAtFunding": "2000000000000000",
+  "bettor": "0x7401c129EDfc26E68FE19309fE461eb3Db1058Eb",
+  "faucetClaim": "0xa0ccef91069179aa7ffe3de0f67af6e23c15e6c85a335902bf3e2a696258f9df",
+  "stakeApproval": "0x3bace2d8b007314b49e3541ab2bff51e75d8fbef4e5616b18658047d55b08bf2",
+  "placements": [
+    {
+      "id": "4",
+      "selection": 214,
+      "price": 2100000,
+      "transaction": "0xd6e41329488b803b0885f4b1af964ea41e86b409089e2d858583c66d3f219b2a"
+    },
+    {
+      "id": "1",
+      "selection": 101,
+      "price": 4300000,
+      "transaction": "0xd6e41329488b803b0885f4b1af964ea41e86b409089e2d858583c66d3f219b2a"
+    }
+  ],
+  "completion": {
+    "studio": "0x074102281dbc2693a5f94f177d62089c69f510226ce9fc4516c99312a60f675a",
+    "certification": "0x8ba61466be7ab5f27eb717126fd174cf036071c0141c4cf7942659d8c0fc6093",
+    "claim": "0x569bcfe3c66119a93c70f184cb9e245428b6740b290ebfa58aa5dc5fb1f91326",
+    "ticketId": "4",
+    "claimMethod": "claimAcrossBooks",
+    "lossReleases": [
+      "0xdd87745ac93070b4fdecaa9128552a8f1028e7d80ad1014a67287ae738c45c8a"
+    ]
+  }
+}
