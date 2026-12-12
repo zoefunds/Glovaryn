@@ -226,15 +226,18 @@ export async function scheduleFixtures(fixtures, contract = hub) {
 async function recentFixtures(contract, includeComplete = false) {
   const block = await publicClient.getBlock();
   const count = await publicClient.readContract({ ...contract, functionName: 'fixtureCount', blockNumber: block.number });
+  const limit = Math.min(144, Number(count));
   const candidates = [];
-  for (let offset = 0n; offset < count && offset < 144n; offset += 18n) {
-    const size = Math.min(18, Number(count - offset));
-    const rows = await Promise.all(Array.from({ length: size }, async (_, index) => {
-      const id = count - offset - BigInt(index);
-      return { id, blockNumber: block.number, ...await publicClient.readContract({ ...contract, functionName: 'fixture', args: [id], blockNumber: block.number }) };
-    }));
-    candidates.push(...rows.filter(fixture => (fixture.result === 0 || includeComplete && fixture.result === 1) &&
-      block.timestamp < fixture.kickoff + BigInt(settlementWindow)));
+  for (let offset = 0; offset < limit; offset += 32) {
+    const ids = Array.from({ length: Math.min(32, limit - offset) }, (_, index) => count - BigInt(offset + index));
+    const rows = await publicClient.multicall({
+      deployless: true, allowFailure: false, batchSize: 0, blockNumber: block.number,
+      contracts: ids.map(id => ({ ...contract, functionName: 'fixture', args: [id] })),
+    });
+    rows.forEach((fixture, index) => {
+      if ((fixture.result === 0 || includeComplete && fixture.result === 1) &&
+        block.timestamp < fixture.kickoff + BigInt(settlementWindow)) candidates.push({ ...fixture, id: ids[index] });
+    });
   }
   return candidates;
 }

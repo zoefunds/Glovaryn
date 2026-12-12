@@ -1,4 +1,4 @@
-import { isAddressEqual, NonceTooLowError } from 'viem';
+import { ContractFunctionRevertedError, formatEther, isAddressEqual, NonceTooLowError } from 'viem';
 import sports from '../deployments/sports.json' with { type: 'json' };
 import deployment from '../deployments/sportsbook.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
@@ -22,7 +22,25 @@ const sameOffers = (left, right) => left.length === right.length && left.every((
   offer.selection === right[index].selection && offer.price === right[index].price);
 
 export async function sendFixtureTransaction(wallet, contract, functionName, args, client = publicClient) {
-  const simulate = () => client.simulateContract({ ...contract, functionName, args, account: wallet.account });
+  const call = { ...contract, functionName, args };
+  const simulate = async () => {
+    try {
+      return await client.simulateContract({ ...call, account: wallet.account });
+    } catch (error) {
+      const revert = error?.walk?.(cause => cause instanceof ContractFunctionRevertedError && cause.raw === '0x');
+      if (revert instanceof ContractFunctionRevertedError && revert.raw === '0x') {
+        const address = wallet.account.address;
+        // LiteForge can return an empty revert for a wallet that cannot cover the call's gas.
+        const [balance, gasPrice, gas] = await Promise.all([
+          client.getBalance({ address }), client.getGasPrice(), client.estimateContractGas({ ...call, account: address }),
+        ]).catch(() => []);
+        if (balance !== undefined && gasPrice !== undefined && gas !== undefined && balance < gasPrice * gas) {
+          throw new Error(`LitVM publisher ${address} has ${formatEther(balance)} zkLTC. ${functionName} needs about ${formatEther(gasPrice * gas)} zkLTC in gas.`, { cause: error });
+        }
+      }
+      throw error;
+    }
+  };
   const { request } = await simulate();
   let hash;
   try {

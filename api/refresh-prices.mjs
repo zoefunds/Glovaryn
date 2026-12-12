@@ -45,7 +45,7 @@ export default priceQueue.handleNodeCallback(async (job, metadata) => {
       await refreshFixturePrices(BigInt(job.id), queueFirstHalf, target.contract.address));
     await scheduleAutoCashout(target.contract.address);
   } catch (error) {
-    console.error('Pre-match price check failed', job.id, error.shortMessage ?? error.message);
+    console.error('Pre-match price check failed', target.contract.address, job.id, error.shortMessage ?? error.message);
     throw new Error('Pre-match price check will retry.');
   }
 }, { retry: (error, metadata) => metadata.deliveryCount >= 3 ? { acknowledge: true } : {

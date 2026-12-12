@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { abi } from 'genlayer-js';
-import { NonceTooLowError } from 'viem';
+import { ContractFunctionRevertedError, NonceTooLowError } from 'viem';
 import earlierBook from '../deployments/sportsbook-in-play.json' with { type: 'json' };
 import periodBook from '../deployments/sportsbook-period.json' with { type: 'json' };
 import bothHalvesBook from '../deployments/sportsbook-both-halves.json' with { type: 'json' };
@@ -56,6 +56,27 @@ test('price publication refreshes a rejected nonce once and leaves ambiguous wri
     assert.equal(client.simulateContract.mock.callCount(), retry ? 2 : 1);
     assert.equal(client.getTransactionCount.mock.callCount(), retry ? 1 : 0);
   }
+});
+
+test('an empty LiteForge revert identifies a publisher balance below the estimated transaction fee', async context => {
+  const account = { address: `0x${'1'.repeat(40)}` };
+  const contract = { address: `0x${'2'.repeat(40)}` };
+  const revert = new ContractFunctionRevertedError({ abi: [], functionName: 'publishModeledPrices', data: '0x' });
+  const wallet = { account, writeContract: context.mock.fn() };
+  const client = {
+    async simulateContract() { throw revert; },
+    async getBalance() { return 1_000_000_000_000n; },
+    async getGasPrice() { return 10_000_000n; },
+    async estimateContractGas({ account: sender }) {
+      assert.equal(sender, account.address);
+      return 2_500_000n;
+    },
+  };
+  await assert.rejects(sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [1n, []], client),
+    error => error.cause === revert && error.message.includes(account.address) && error.message.includes('0.000025 zkLTC'));
+  await assert.rejects(sendFixtureTransaction(wallet, contract, 'publishModeledPrices', [1n, []],
+    { ...client, getBalance: async () => 25_000_000_000_000n }), error => error === revert);
+  assert.equal(wallet.writeContract.mock.callCount(), 0);
 });
 
 test('a first-half cutover mirrors regulation odds to the earlier book only through the fixture cutoff', () => {
